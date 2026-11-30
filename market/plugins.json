@@ -9,7 +9,7 @@
         "en": "Conversation map with per-workspace file checkpoints: branch, rewind, restore files and delete-after on one canvas.",
         "zh": "带工作区文件快照的对话地图：分支、回溯、文件恢复与删除节点之后内容一体。"
       },
-      "git": "git+https://github.com/ppmchen/dsh-timeback.git#v0.5.10"
+      "git": "git+https://github.com/ppmchen/dsh-timeback.git#v0.5.11"
     }
   ]
 }

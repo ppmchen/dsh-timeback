@@ -84,17 +84,21 @@ test('a corrupt document starts a fresh registry instead of throwing', async () 
   assert.equal(registry.session('session-ok').cwd, '/tmp/ws')
 })
 
-test('workspace opt-in survives reload and matches nested directories', async () => {
+test('workspace opt-in is exact per directory and survives reload', async () => {
   const registry = new CheckpointRegistry({ dataDir: path.join(dataDir, 'ws-optin') })
   await registry.open()
   assert.equal(registry.isWorkspaceEnabled('/tmp/ws'), false)
   await registry.setWorkspaceEnabled('/tmp/ws', true)
   assert.equal(registry.isWorkspaceEnabled('/tmp/ws'), true)
-  assert.equal(registry.isWorkspaceEnabled('/tmp/ws/sub/dir'), true)
+  // A parent opt-in must NOT make the subdirectory (or a new workspace under
+  // it) look recorded: that was the "new workspace defaults to checked" bug.
+  assert.equal(registry.isWorkspaceEnabled('/tmp/ws/sub/dir'), false)
+  assert.equal(registry.isWorkspaceEnabled('/tmp/ws/sub'), false)
   assert.equal(registry.isWorkspaceEnabled('/tmp/other'), false)
-  assert.equal(registry.workspaceRootFor('/tmp/ws/sub/dir'), '/tmp/ws')
+  assert.equal(registry.workspaceRootFor('/tmp/ws/sub/dir'), null)
   await registry.setWorkspaceEnabled('/tmp/ws/sub', true)
-  assert.equal(registry.workspaceRootFor('/tmp/ws/sub/dir'), '/tmp/ws/sub')
+  assert.equal(registry.workspaceRootFor('/tmp/ws/sub'), '/tmp/ws/sub')
+  assert.equal(registry.isWorkspaceEnabled('/tmp/ws'), true)
 
   const reloaded = new CheckpointRegistry({ dataDir: path.join(dataDir, 'ws-optin') })
   await reloaded.open()
@@ -102,7 +106,13 @@ test('workspace opt-in survives reload and matches nested directories', async ()
     reloaded.workspaces().map((entry) => entry.path),
     ['/tmp/ws', '/tmp/ws/sub'],
   )
-  assert.equal(reloaded.isWorkspaceEnabled('/tmp/ws/sub/dir'), true)
+  assert.equal(reloaded.isWorkspaceEnabled('/tmp/ws'), true)
+  assert.equal(reloaded.isWorkspaceEnabled('/tmp/ws/sub/dir'), false)
+
+  // Unchecking the exact directory really turns it off.
+  await reloaded.setWorkspaceEnabled('/tmp/ws', false)
+  assert.equal(reloaded.isWorkspaceEnabled('/tmp/ws'), false)
+  assert.equal(reloaded.isWorkspaceEnabled('/tmp/ws/sub'), true)
 })
 
 test('disabling a workspace removes it and clears capture errors inside it', async () => {

@@ -211,14 +211,16 @@ export class CheckpointRegistry {
       .sort((left, right) => left.path.localeCompare(right.path))
   }
 
-  /** @returns {string|null} the longest opted-in workspace root containing `cwd`. */
+  /**
+   * @returns {string|null} the opted-in workspace root for exactly `cwd`.
+   * Recording is opt-in per directory: enabling a parent does not enable the
+   * workspaces created under it (that made new workspaces appear recorded by
+   * default, and made unchecking a child look like it did nothing).
+   */
   workspaceRootFor(cwd) {
-    let matched = null
-    for (const workspacePath of Object.keys(this.state?.workspaces ?? {})) {
-      if (!workspaceContains(workspacePath, cwd)) continue
-      if (matched === null || workspacePath.length > matched.length) matched = workspacePath
-    }
-    return matched
+    if (!cwd) return null
+    const key = workspaceKey(cwd)
+    return this.state?.workspaces && Object.prototype.hasOwnProperty.call(this.state.workspaces, key) ? key : null
   }
 
   /** @returns {boolean} whether recording is enabled for this directory. */

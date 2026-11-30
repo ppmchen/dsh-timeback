@@ -21,7 +21,7 @@ window.__ModuleLoader__.load({
     const REFRESH_MS = 3000
     const MAX_ROWS = 240
     /** Bump together with package.json so a stale browser bundle is obvious. */
-    const BUILD = '0.5.10+hero'
+    const BUILD = '0.5.11+exact'
     /** Set by apply(): opens another Session in the main column. */
     let openSessionBridge = null
     /** Set by apply(): opens the Timeback tab in the right sidebar. */
@@ -84,7 +84,7 @@ window.__ModuleLoader__.load({
         'panel.reasonBusy': '正在执行其他操作',
         'panel.recording': '记录设置',
         'panel.recordThis': '记录此工作区并保存文件快照',
-        'panel.recordThisHint': '该开关属于工作区目录（含子目录）：开启后该工作区里的所有会话都会保存检查点，随时可以关闭。',
+        'panel.recordThisHint': '该开关按工作区目录精确匹配：只对当前目录的会话生效，不自动包含子目录；随时可以关闭。',
         'panel.recordOff': '未开启记录',
         'panel.recordOn': '记录中',
         'panel.recordAll': '插件配置 capture=all：所有工作区自动记录',
@@ -95,6 +95,7 @@ window.__ModuleLoader__.load({
         'panel.disableThis': '关闭',
         'panel.workspaceEnabled': '已开启此工作区的自动记录',
         'panel.workspaceDisabled': '已关闭此工作区的自动记录',
+        'panel.workspaceStillOn': '操作已提交，但该目录仍被其它记录设置覆盖；请在上方已开启列表里取消对应路径。',
         'panel.emptyNotRecording': '此工作区尚未开启记录。勾选上方的「记录此工作区并保存文件快照」后，之后的回合才会保存检查点。',
         'view.tree': '树视图',
         'view.list': '列表视图',
@@ -221,7 +222,7 @@ window.__ModuleLoader__.load({
         'panel.reasonBusy': 'Another action is running',
         'panel.recording': 'Recording',
         'panel.recordThis': 'Record this workspace and keep file snapshots',
-        'panel.recordThisHint': 'This switch belongs to the workspace directory (including subdirectories): every session in it saves checkpoints while enabled. Turn it off anytime.',
+        'panel.recordThisHint': 'This switch matches the workspace directory exactly: only sessions in this directory save checkpoints; subdirectories are not included. Turn it off anytime.',
         'panel.recordOff': 'Not recording',
         'panel.recordOn': 'Recording',
         'panel.recordAll': 'Plugin config capture=all records every workspace automatically',
@@ -1412,7 +1413,12 @@ window.__ModuleLoader__.load({
               enabled,
             },
           })
-          setFeedback({ tone: 'ok', text: enabled ? t('panel.workspaceEnabled') : t('panel.workspaceDisabled') })
+          const stillOn = result?.workspace?.enabled === true
+          setFeedback(
+            stillOn
+              ? { tone: 'warn', text: t('panel.workspaceStillOn') }
+              : { tone: 'ok', text: enabled ? t('panel.workspaceEnabled') : t('panel.workspaceDisabled') },
+          )
           setTick((value) => value + 1)
           return result
         } catch (error) {

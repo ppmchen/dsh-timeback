@@ -129,11 +129,21 @@ export class TimebackService {
    * @param cwd - absolute directory.
    * @returns {Promise<boolean>}
    */
+  /** Canonical directory for workspace lookups, falling back to the raw path. */
+  async canonicalDir(cwd) {
+    if (!cwd) return ''
+    try {
+      return await fs.realpath(cwd)
+    } catch {
+      return cwd
+    }
+  }
+
   async recordingEnabled(cwd) {
     if (!cwd || this.captureMode === 'off') return false
     if (this.captureMode === 'all') return true
     await this.registry.open()
-    return this.registry.isWorkspaceEnabled(cwd)
+    return this.registry.isWorkspaceEnabled(await this.canonicalDir(cwd))
   }
 
   /**
@@ -151,7 +161,7 @@ export class TimebackService {
       } catch {
         exists = false
       }
-      root = this.registry.workspaceRootFor(cwd)
+      root = this.registry.workspaceRootFor(await this.canonicalDir(cwd))
     }
     return {
       cwd: cwd ?? null,
