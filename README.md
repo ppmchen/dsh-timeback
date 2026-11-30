@@ -103,7 +103,7 @@ npm pack && dsh plugin --profile web add ./dsh-timeback-0.5.9.tgz
 Or in the Web GUI: **Plugins → Add plugin → local directory**. After installation
 restart `dsh web` (or the desktop app), hard-refresh the page, and open a new
 session: the Host plugin row is `timeback`, and the panel build marker should
-match `package.json` (e.g. `0.5.9+pan`). Recording is **off by default** — enable
+match `package.json` (e.g. `0.5.10+hero`). Recording is **off by default** — enable
 it for a workspace first.
 
 Publishing this repository (GitHub → npm → plugin market) is documented step by

@@ -21,7 +21,7 @@ window.__ModuleLoader__.load({
     const REFRESH_MS = 3000
     const MAX_ROWS = 240
     /** Bump together with package.json so a stale browser bundle is obvious. */
-    const BUILD = '0.5.9+pan'
+    const BUILD = '0.5.10+hero'
     /** Set by apply(): opens another Session in the main column. */
     let openSessionBridge = null
     /** Set by apply(): opens the Timeback tab in the right sidebar. */
@@ -429,6 +429,7 @@ window.__ModuleLoader__.load({
 .tb-hero:hover{color:var(--dsw-alias-label-primary,#e6e6e6)}
 .tb-hero input{margin:0;flex:none;accent-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6)}
 .tb-hero input:disabled{cursor:default}
+.tb-hero-err{font-size:11px;color:var(--dsw-alias-state-error-primary,#e5484d);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px}
 .tb-hero-name{max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-tertiary,#8a919c)}
 .tb-pill{appearance:none;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.04));color:var(--dsw-alias-label-secondary,#9aa0a6);border-radius:999px;padding:2px 9px;font-size:11.5px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;line-height:1.5;white-space:nowrap}
 .tb-pill:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.1));color:var(--dsw-alias-label-primary,#e6e6e6)}
@@ -2214,7 +2215,14 @@ window.__ModuleLoader__.load({
         if (busy) return
         setBusy(true)
         try {
-          const result = await request('action', { method: 'POST', body: { action: 'set-workspace', sessionId, enabled } })
+          // A brand-new Session may not be persisted yet, so resolving its cwd by
+          // session id can fail. The workspace path is already known from the tree
+          // payload, and an explicit cwd always wins on the host side.
+          const cwd = state.workspace?.cwd || ''
+          const result = await request('action', {
+            method: 'POST',
+            body: { action: 'set-workspace', ...(cwd ? { cwd } : { sessionId }), enabled },
+          })
           setState({ workspace: result.workspace ?? state.workspace, error: null })
         } catch (error) {
           setState({ workspace: state.workspace, error: error?.message || String(error) })
@@ -2244,6 +2252,7 @@ window.__ModuleLoader__.load({
         }),
         h('span', null, t('hero.record')),
         h('span', { className: 'tb-hero-name', title: workspace.cwd }, baseName(workspace.cwd)),
+        state.error ? h('span', { className: 'tb-hero-err', title: state.error }, state.error) : null,
       )
     }
 
