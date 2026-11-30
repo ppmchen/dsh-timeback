@@ -1,0 +1,45 @@
+{
+  "format": 1,
+  "title": "ppmchen DSH plugins",
+  "description": "DeepSeek Harness plugins by ppmchen.",
+  "plugins": [
+    {
+      "name": "dsh-timeback",
+      "title": "Timeback",
+      "description": "Conversation map with per-workspace file checkpoints: branch, rewind, restore files and delete-after, all from one canvas.",
+      "author": "ppmchen",
+      "homepage": "https://github.com/ppmchen/dsh-timeback#readme",
+      "repository": {
+        "url": "https://github.com/ppmchen/dsh-timeback.git"
+      },
+      "metadata": {
+        "category": "session",
+        "keywords": [
+          "dsh",
+          "dsh-plugin",
+          "deepseek-harness",
+          "conversation-tree",
+          "branch",
+          "checkpoint",
+          "rewind",
+          "rollback",
+          "time-travel"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.5.9",
+          "publishTimestamp": 1796038353,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/ppmchen/dsh-timeback.git",
+            "commit": "f1f1e9641abf6fedeb4c811cd27d2826c8f0250f"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.1 <0.3.0-0"
+          }
+        }
+      ]
+    }
+  ]
+}
