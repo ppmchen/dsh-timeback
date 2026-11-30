@@ -1,8 +1,17 @@
 # 进入 DSH 插件市场
 
-DSH 没有官方中央商店：Web 的 **Discover** 读取用户添加的 format-1 JSON 索引，社区目录
-（awesome-dsh-plugin / dshbase / dshhub / dshplugin.online）也读同一种格式。所以“进入插件市场”
-有三种互相补充的方式，按投入从低到高排列：
+DSH 里有两个“市场”入口，收录机制不同：
+
+- **DSH Discover**（宿主自带）：读取用户添加的 **format-1 JSON 索引**；本仓库已生成
+  `market/index.json`（见下文第 1 节），加索引源即可搜到，无需审核。
+- **dshmarket 应用 / dshmarket.com**：只用**精选目录** awesome-dsh-plugin 的
+  `plugins.json`（市场每次打开实时拉取），所以上架 dshmarket = 向 awesome-dsh-plugin 提 PR
+  （见下文第 2 节）。dshmarket 可以安装 GitHub 源码条目（`github:` / git 源），**不强制要 npm 包**。
+
+另外，dshmarket 支持用户自己添加 catalog（形状是 `{plugins:[...]}` 的 JSON，不是 format-1 索引），
+本仓库的 `market/plugins.json` 就是给这种用法准备的（见下文第 1.5 节）。
+
+所以"进入插件市场"有三条互相补充的路，按投入从低到高排列：
 
 ## 0. 前提：仓库公开 + topic
 
@@ -35,13 +44,28 @@ Timeback 并一键安装；他们的机器上不会出现域名限制（https + 
 > 每次发版：先 push 代码/tag，再跑 `npm run market:index` 并 push，索引里的 git commit 永远指向
 > 已验证的代码。若已发 npm，可执行 `npm run market:index -- --npm`，索引改用 npm 源。
 
-## 2. 社区目录（awesome-dsh-plugin，推荐）
+## 1.5 立即在你自己的 dshmarket 里搜到（无需等 PR）
+
+dshmarket 的 **设置 → 插件市场 → 目录/catalogs** 支持添加自定义 catalog（URL 指向
+`{ "plugins": [ ... ] }` 形状的 JSON）。本仓库提供了
+[`market/plugins.json`](../market/plugins.json)，安装源是 git（固定 tag `v0.5.9`，无需 npm）：
+
+```
+https://raw.githubusercontent.com/ppmchen/dsh-timeback/main/market/plugins.json
+```
+
+把它加进 dshmarket 的 catalog 列表后，市场里就能搜到并安装 Timeback。这条只影响你自己的
+dshmarket；要让所有人的 dshmarket 搜到，必须走下一节的公共目录 PR。
+
+## 2. 社区目录（awesome-dsh-plugin，dshmarket 的唯一公共收录方式，推荐）
 
 1. Fork <https://github.com/awesome-dsh-plugin/awesome-dsh-plugin>；
 2. 把本仓库的 [`market/awesome-dsh-plugin.yml`](../market/awesome-dsh-plugin.yml) 复制为
    `data/plugins/ppmchen__dsh-timeback.yml`；
 3. 提 PR 到 main。要求：仓库有 `dsh.bundle`、真实代码、topic `dsh-plugin`、描述准确、仓库创建
-   ≥1 天；许可证以仓库 LICENSE 为准（本项目 MIT）。
+   **≥1 天**（`check-submission.mjs` 的 `MIN_AGE_DAYS = 1`，刚建的仓库 PR 会红叉，等满 24 小时后
+   自动/重跑通过）；许可证以仓库 LICENSE 为准（本项目 MIT）。公共目录 merges 后，目录 CI 每日重建
+   `plugins.json`，dshmarket 下次打开即可搜到（通常合并后 ≤1 天）。
 4. PR 合并后会被索引到
    `https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json`（awesome-dsh-plugin.com、dshmarket.com
    等镜像同步），所有添加了这个索引的用户都能搜索安装。
