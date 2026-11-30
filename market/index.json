@@ -28,12 +28,12 @@
       },
       "versions": [
         {
-          "version": "0.5.9",
-          "publishTimestamp": 1796038353,
+          "version": "0.5.10",
+          "publishTimestamp": 1796040814,
           "source": {
             "type": "git",
             "url": "https://github.com/ppmchen/dsh-timeback.git",
-            "commit": "f1f1e9641abf6fedeb4c811cd27d2826c8f0250f"
+            "commit": "5ad6a77fdad136fee9babfd218cb23dbab7d2d02"
           },
           "engines": {
             "dsh": ">=0.2.2-rc.1 <0.3.0-0"
