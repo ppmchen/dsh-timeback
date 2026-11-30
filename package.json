@@ -38,7 +38,8 @@
     "ACKNOWLEDGEMENTS.md"
   ],
   "scripts": {
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "market:index": "node scripts/build-market-index.mjs"
   },
   "dsh": {
     "bundle": {
@@ -56,5 +57,16 @@
         "@deepseek-ai/dsh-client-ui-context-menu"
       ]
     }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ppmchen/dsh-timeback.git"
+  },
+  "homepage": "https://github.com/ppmchen/dsh-timeback#readme",
+  "bugs": {
+    "url": "https://github.com/ppmchen/dsh-timeback/issues"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/"
   }
 }

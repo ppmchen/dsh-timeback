@@ -107,8 +107,10 @@ match `package.json` (e.g. `0.5.9+pan`). Recording is **off by default** — ena
 it for a workspace first.
 
 Publishing this repository (GitHub → npm → plugin market) is documented step by
-step in [docs/PUBLISHING.md](docs/PUBLISHING.md); license and marketplace-index
-details are in [docs/LICENSES-AND-PUBLISHING.md](docs/LICENSES-AND-PUBLISHING.md).
+step in [docs/PUBLISHING.md](docs/PUBLISHING.md); the self-hosted index, awesome
+catalog PR and community directory steps are in [docs/MARKET.md](docs/MARKET.md).
+License and marketplace-index details are in
+[docs/LICENSES-AND-PUBLISHING.md](docs/LICENSES-AND-PUBLISHING.md).
 
 ## Delete after a node (prune)
 
