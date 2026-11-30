@@ -454,7 +454,7 @@ export function apply(ctx, rawConfig) {
     ctx.tools.register(
       tool(
         'timeback_workspace',
-        '查看或修改 timeback 的工作区记录开关。默认所有工作区都不记录；只有显式开启过的那个工作区目录才会在每回合保存文件快照（精确匹配，不自动包含子目录）。只有用户明确要求开启/关闭时才调用 enable/disable，不要自行开启记录。',
+        '查看或修改 timeback 的工作区记录开关。默认所有工作区都不记录；只有显式开启过的工作区目录（含其子目录）才会在每回合保存文件快照；子目录可以单独关闭以覆盖父目录的继承。只有用户明确要求开启/关闭时才调用 enable/disable，不要自行开启记录。',
         {
           action: { type: 'string', enum: ['list', 'enable', 'disable'], description: 'list 查看状态；enable/disable 修改记录开关' },
           cwd: { type: 'string', description: '工作区目录（绝对路径）；省略时使用当前会话的工作目录' },

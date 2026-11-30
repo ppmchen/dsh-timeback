@@ -170,6 +170,7 @@ export class TimebackService {
       mode: this.captureMode,
       enabled: await this.recordingEnabled(cwd),
       enabledWorkspaces: this.captureMode === 'workspace' ? this.registry.workspaces() : [],
+      excludedWorkspaces: this.captureMode === 'workspace' ? this.registry.excludedWorkspaces() : [],
     }
   }
 

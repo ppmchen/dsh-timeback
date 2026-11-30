@@ -212,15 +212,41 @@ export class CheckpointRegistry {
   }
 
   /**
-   * @returns {string|null} the opted-in workspace root for exactly `cwd`.
-   * Recording is opt-in per directory: enabling a parent does not enable the
-   * workspaces created under it (that made new workspaces appear recorded by
-   * default, and made unchecking a child look like it did nothing).
+   * The most specific recording policy that covers `cwd`: the longest matching
+   * enabled root or explicitly disabled subdirectory.
+   * @returns {{path: string, enabled: boolean}|null}
    */
-  workspaceRootFor(cwd) {
+  policyFor(cwd) {
     if (!cwd) return null
     const key = workspaceKey(cwd)
-    return this.state?.workspaces && Object.prototype.hasOwnProperty.call(this.state.workspaces, key) ? key : null
+    let matched = null
+    const consider = (workspacePath, enabled) => {
+      if (!workspaceContains(workspacePath, key)) return
+      if (matched === null || workspacePath.length > matched.path.length) {
+        matched = { path: workspacePath, enabled }
+      } else if (workspacePath.length === matched.path.length && enabled) {
+        matched = { path: workspacePath, enabled }
+      }
+    }
+    for (const workspacePath of Object.keys(this.state?.workspaces ?? {})) consider(workspacePath, true)
+    for (const workspacePath of Object.keys(this.state?.excluded ?? {})) consider(workspacePath, false)
+    return matched
+  }
+
+  /**
+   * @returns {string|null} the enabled workspace root that covers `cwd`, or null
+   * when `cwd` was explicitly disabled or nothing covers it.
+   */
+  workspaceRootFor(cwd) {
+    const policy = this.policyFor(cwd)
+    return policy && policy.enabled ? policy.path : null
+  }
+
+  /** @returns {{path: string, disabledAt: number|null}[]} subdirectories opted out. */
+  excludedWorkspaces() {
+    return Object.entries(this.state?.excluded ?? {})
+      .map(([workspacePath, record]) => ({ path: workspacePath, disabledAt: record?.disabledAt ?? null }))
+      .sort((left, right) => left.path.localeCompare(right.path))
   }
 
   /** @returns {boolean} whether recording is enabled for this directory. */
@@ -237,10 +263,15 @@ export class CheckpointRegistry {
   async setWorkspaceEnabled(cwd, enabled) {
     await this.open()
     const key = workspaceKey(cwd)
+    this.state.excluded ||= {}
     if (enabled) {
+      delete this.state.excluded[key]
       this.state.workspaces[key] = { enabledAt: this.now() }
     } else {
       delete this.state.workspaces[key]
+      // An explicit off on a subdirectory overrides an enabled parent, so the
+      // switch really stays off there instead of being inherited back on.
+      this.state.excluded[key] = { disabledAt: this.now() }
       // A disabled workspace should not keep showing an old capture failure.
       for (const session of Object.values(this.state.sessions)) {
         if (typeof session.cwd === 'string' && workspaceContains(key, session.cwd)) session.captureError = null
@@ -277,12 +308,19 @@ function normalizeState(parsed) {
   const state = parsed && typeof parsed === 'object' ? parsed : {}
   if (!state.sessions || typeof state.sessions !== 'object' || Array.isArray(state.sessions)) state.sessions = {}
   if (!state.workspaces || typeof state.workspaces !== 'object' || Array.isArray(state.workspaces)) state.workspaces = {}
-  for (const [workspacePath, record] of Object.entries(state.workspaces)) {
-    if (typeof workspacePath !== 'string' || workspacePath === '' || !path.isAbsolute(workspacePath)) {
-      delete state.workspaces[workspacePath]
-      continue
+  if (!state.excluded || typeof state.excluded !== 'object' || Array.isArray(state.excluded)) state.excluded = {}
+  for (const map of [state.workspaces, state.excluded]) {
+    for (const [workspacePath, record] of Object.entries(map)) {
+      if (typeof workspacePath !== 'string' || workspacePath === '' || !path.isAbsolute(workspacePath)) {
+        delete map[workspacePath]
+        continue
+      }
+      if (!record || typeof record !== 'object') map[workspacePath] = map === state.workspaces ? { enabledAt: Date.now() } : { disabledAt: Date.now() }
     }
-    if (!record || typeof record !== 'object') state.workspaces[workspacePath] = { enabledAt: Date.now() }
+  }
+  // A path cannot be both enabled and excluded; latest write wins on load.
+  for (const workspacePath of Object.keys(state.excluded)) {
+    if (Object.prototype.hasOwnProperty.call(state.workspaces, workspacePath)) delete state.excluded[workspacePath]
   }
   state.version = REGISTRY_VERSION
   for (const [sessionId, session] of Object.entries(state.sessions)) {

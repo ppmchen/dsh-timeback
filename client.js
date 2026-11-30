@@ -21,7 +21,7 @@ window.__ModuleLoader__.load({
     const REFRESH_MS = 3000
     const MAX_ROWS = 240
     /** Bump together with package.json so a stale browser bundle is obvious. */
-    const BUILD = '0.5.11+exact'
+    const BUILD = '0.5.12+over'
     /** Set by apply(): opens another Session in the main column. */
     let openSessionBridge = null
     /** Set by apply(): opens the Timeback tab in the right sidebar. */
@@ -84,7 +84,7 @@ window.__ModuleLoader__.load({
         'panel.reasonBusy': '正在执行其他操作',
         'panel.recording': '记录设置',
         'panel.recordThis': '记录此工作区并保存文件快照',
-        'panel.recordThisHint': '该开关按工作区目录精确匹配：只对当前目录的会话生效，不自动包含子目录；随时可以关闭。',
+        'panel.recordThisHint': '该开关按工作区目录生效（含子目录）：父目录开启后子目录默认继承；在子目录取消勾选可单独关闭该子目录，不影响父目录。',
         'panel.recordOff': '未开启记录',
         'panel.recordOn': '记录中',
         'panel.recordAll': '插件配置 capture=all：所有工作区自动记录',
@@ -92,6 +92,8 @@ window.__ModuleLoader__.load({
         'panel.recordDisabledNoGit': 'git 不可用，无法记录文件快照',
         'panel.recordMissing': '当前会话没有可用工作目录，无法记录',
         'panel.enabledWorkspaces': '已开启记录的工作区',
+        'panel.excludedWorkspaces': '已单独关闭记录的子目录',
+        'panel.restoreThis': '恢复继承',
         'panel.disableThis': '关闭',
         'panel.workspaceEnabled': '已开启此工作区的自动记录',
         'panel.workspaceDisabled': '已关闭此工作区的自动记录',
@@ -222,7 +224,7 @@ window.__ModuleLoader__.load({
         'panel.reasonBusy': 'Another action is running',
         'panel.recording': 'Recording',
         'panel.recordThis': 'Record this workspace and keep file snapshots',
-        'panel.recordThisHint': 'This switch matches the workspace directory exactly: only sessions in this directory save checkpoints; subdirectories are not included. Turn it off anytime.',
+        'panel.recordThisHint': 'Applies to the workspace directory and its subdirectories: a parent opt-in is inherited; unchecking in a subdirectory opts that subdirectory out without affecting the parent.',
         'panel.recordOff': 'Not recording',
         'panel.recordOn': 'Recording',
         'panel.recordAll': 'Plugin config capture=all records every workspace automatically',
@@ -230,6 +232,8 @@ window.__ModuleLoader__.load({
         'panel.recordDisabledNoGit': 'git is unavailable, so file snapshots cannot be recorded',
         'panel.recordMissing': 'This session has no usable working directory',
         'panel.enabledWorkspaces': 'Workspaces with recording enabled',
+        'panel.excludedWorkspaces': 'Subdirectories opted out of recording',
+        'panel.restoreThis': 'Restore inherited',
         'panel.disableThis': 'Turn off',
         'panel.workspaceEnabled': 'Recording enabled for this workspace',
         'panel.workspaceDisabled': 'Recording disabled for this workspace',
@@ -2005,6 +2009,30 @@ window.__ModuleLoader__.load({
                       onClick: () => toggleWorkspace(false, entry.path),
                     },
                     t('panel.disableThis'),
+                  ),
+                ),
+              ),
+            )
+          : null,
+        mode === 'workspace' && workspace.excludedWorkspaces?.length > 0
+          ? h(
+              'div',
+              { className: 'tb-ws-list' },
+              h('span', { className: 'tb-ws-hint' }, t('panel.excludedWorkspaces')),
+              ...workspace.excludedWorkspaces.map((entry) =>
+                h(
+                  'div',
+                  { key: `x:${entry.path}`, className: 'tb-ws-item' },
+                  h('span', { className: 'tb-ws-path', title: entry.path }, entry.path),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'tb-btn',
+                      disabled: busy !== '',
+                      onClick: () => toggleWorkspace(true, entry.path),
+                    },
+                    t('panel.restoreThis'),
                   ),
                 ),
               ),

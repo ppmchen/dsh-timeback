@@ -9,11 +9,13 @@ A DeepSeek Harness plugin that combines two things the built-in UI keeps apart:
    also restores the files the agent had at that point.
 
 Recording is **opt-in per workspace and off by default**. The switch is a
-**workspace-level flag stored against the workspace directory**: it matches that
-directory exactly, so enabling it covers the Sessions that run in it, while
-subdirectories and newly created workspaces under it stay off until enabled
-themselves. This keeps unrelated workspaces (a home directory, a dataset folder)
-untouched.
+**workspace-level flag stored against the workspace directory**: enabling a
+directory covers the Sessions in it **and its subdirectories** (a nested
+workspace inherits it, so a rewind never misses files). A subdirectory can be
+turned off individually: unchecking it stores an override and it stays off even
+while the parent keeps recording; the panel lists such opt-outs with a
+“restore inherited” button. This keeps unrelated workspaces (a home directory, a
+dataset folder) untouched.
 
 You can set it in three workspace-level places:
 

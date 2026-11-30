@@ -84,35 +84,49 @@ test('a corrupt document starts a fresh registry instead of throwing', async () 
   assert.equal(registry.session('session-ok').cwd, '/tmp/ws')
 })
 
-test('workspace opt-in is exact per directory and survives reload', async () => {
+test('workspace opt-in is inherited by subdirectories and survives reload', async () => {
   const registry = new CheckpointRegistry({ dataDir: path.join(dataDir, 'ws-optin') })
   await registry.open()
   assert.equal(registry.isWorkspaceEnabled('/tmp/ws'), false)
   await registry.setWorkspaceEnabled('/tmp/ws', true)
   assert.equal(registry.isWorkspaceEnabled('/tmp/ws'), true)
-  // A parent opt-in must NOT make the subdirectory (or a new workspace under
-  // it) look recorded: that was the "new workspace defaults to checked" bug.
-  assert.equal(registry.isWorkspaceEnabled('/tmp/ws/sub/dir'), false)
-  assert.equal(registry.isWorkspaceEnabled('/tmp/ws/sub'), false)
+  // A parent opt-in is inherited, so a nested workspace can never lose files.
+  assert.equal(registry.isWorkspaceEnabled('/tmp/ws/sub'), true)
+  assert.equal(registry.isWorkspaceEnabled('/tmp/ws/sub/dir'), true)
+  assert.equal(registry.workspaceRootFor('/tmp/ws/sub/dir'), '/tmp/ws')
   assert.equal(registry.isWorkspaceEnabled('/tmp/other'), false)
-  assert.equal(registry.workspaceRootFor('/tmp/ws/sub/dir'), null)
-  await registry.setWorkspaceEnabled('/tmp/ws/sub', true)
-  assert.equal(registry.workspaceRootFor('/tmp/ws/sub'), '/tmp/ws/sub')
-  assert.equal(registry.isWorkspaceEnabled('/tmp/ws'), true)
 
   const reloaded = new CheckpointRegistry({ dataDir: path.join(dataDir, 'ws-optin') })
   await reloaded.open()
-  assert.deepEqual(
-    reloaded.workspaces().map((entry) => entry.path),
-    ['/tmp/ws', '/tmp/ws/sub'],
-  )
-  assert.equal(reloaded.isWorkspaceEnabled('/tmp/ws'), true)
-  assert.equal(reloaded.isWorkspaceEnabled('/tmp/ws/sub/dir'), false)
+  assert.deepEqual(reloaded.workspaces().map((entry) => entry.path), ['/tmp/ws'])
+  assert.equal(reloaded.isWorkspaceEnabled('/tmp/ws/sub/dir'), true)
+})
 
-  // Unchecking the exact directory really turns it off.
-  await reloaded.setWorkspaceEnabled('/tmp/ws', false)
-  assert.equal(reloaded.isWorkspaceEnabled('/tmp/ws'), false)
-  assert.equal(reloaded.isWorkspaceEnabled('/tmp/ws/sub'), true)
+test('a subdirectory can opt out of an inherited parent switch', async () => {
+  const registry = new CheckpointRegistry({ dataDir: path.join(dataDir, 'ws-override') })
+  await registry.setWorkspaceEnabled('/tmp/parent', true)
+  assert.equal(registry.isWorkspaceEnabled('/tmp/parent/child'), true)
+
+  // Unchecking in the nested workspace stores an override; it must not silently
+  // stay checked (that was the "already off but still ticked" bug).
+  const result = await registry.setWorkspaceEnabled('/tmp/parent/child', false)
+  assert.deepEqual(result, { path: '/tmp/parent/child', enabled: false })
+  assert.equal(registry.isWorkspaceEnabled('/tmp/parent/child'), false)
+  assert.equal(registry.isWorkspaceEnabled('/tmp/parent/child/nested'), false)
+  assert.equal(registry.isWorkspaceEnabled('/tmp/parent'), true)
+  assert.equal(registry.isWorkspaceEnabled('/tmp/parent/sibling'), true)
+  assert.equal(registry.workspaceRootFor('/tmp/parent/child'), null)
+
+  const reloaded = new CheckpointRegistry({ dataDir: path.join(dataDir, 'ws-override') })
+  await reloaded.open()
+  assert.deepEqual(reloaded.excludedWorkspaces().map((entry) => entry.path), ['/tmp/parent/child'])
+  assert.equal(reloaded.isWorkspaceEnabled('/tmp/parent/child'), false)
+  assert.equal(reloaded.isWorkspaceEnabled('/tmp/parent'), true)
+
+  // Re-checking the subdirectory clears the override and restores recording.
+  await reloaded.setWorkspaceEnabled('/tmp/parent/child', true)
+  assert.equal(reloaded.isWorkspaceEnabled('/tmp/parent/child'), true)
+  assert.deepEqual(reloaded.excludedWorkspaces(), [])
 })
 
 test('disabling a workspace removes it and clears capture errors inside it', async () => {
