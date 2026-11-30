@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Timeback",
+    "description": "Conversation tree with per-turn workspace snapshots. Recording is opt-in per workspace: tick the switch in the Timeback panel and each following turn saves a checkpoint of the workspace; rewinding then creates a new branch at that turn and restores the files as they were, so a mistake can be undone without losing history or dragging the whole context along.",
+    "detail": "docs/DETAIL.md"
+  }
+}

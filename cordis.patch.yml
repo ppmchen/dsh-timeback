@@ -1,0 +1,23 @@
+# Timeback bundle patch.
+#
+# One Host row: the checkpoint service, the capture hooks, the timeback_* tools,
+# and the browser JSON routes. The browser half is loaded from the `./client`
+# export declared in package.json (dsh.client).
+#
+# Configuration (all optional):
+#   dataDir              snapshot/registry directory; defaults to <DSH_HOME>/timeback
+#   capture              "workspace" (default) records only in workspaces the user enabled
+#                        from the panel; "all" records every workspace; "off" disables capture
+#   exclude              extra gitignore-style patterns kept out of snapshots
+#   timeoutMs            per-git-command deadline (default 30000)
+#   maxCheckpoints       checkpoints retained per Session before the oldest are forgotten (default 400)
+#   restoreDeletesExtra  delete files created after the target checkpoint on restore (default true)
+#   routePath            HTTP mount path (default /timeback)
+- insert:
+    - id: timeback
+      name: 'dsh-timeback'
+      config:
+        capture: workspace
+        timeoutMs: 30000
+        maxCheckpoints: 400
+        restoreDeletesExtra: true

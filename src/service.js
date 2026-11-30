@@ -1,0 +1,909 @@
+/**
+ * Timeback service: capture a workspace snapshot at every conversation turn,
+ * expose the conversation/branch tree, and rewind conversation and files
+ * together by forking the Session and restoring the matching snapshot.
+ *
+ * The Session log remains the only authority for conversation state. The
+ * registry and the snapshot store are derived sidecars keyed by Session id and
+ * event sequence numbers; nothing here appends Session events.
+ */
+
+import { randomUUID } from 'node:crypto'
+import { promises as fs } from 'node:fs'
+import path from 'node:path'
+import { workspaceContains, workspaceKey } from './registry.js'
+
+/** A user-facing operation failure. */
+export class TimebackError extends Error {
+  constructor(message, code = 'timeback/failed', details = {}) {
+    super(message)
+    this.name = 'TimebackError'
+    this.code = code
+    this.details = details
+  }
+}
+
+/** The text of one direct human prompt, bounded for a tree label. */
+function promptText(message, limit = 96) {
+  const blocks = Array.isArray(message?.content) ? message.content : []
+  for (const block of blocks) {
+    if (block?.type === 'text' && typeof block.text === 'string' && block.text.trim() !== '') {
+      const collapsed = block.text.replace(/\s+/g, ' ').trim()
+      return collapsed.length <= limit ? collapsed : `${collapsed.slice(0, limit - 1)}…`
+    }
+  }
+  return null
+}
+
+/** Whether a session is a top-level conversation timeback should record. */
+function eligible(session) {
+  const header = session?.header
+  if (!header) return false
+  if (header.origin === 'subagent' || (header.delegationDepth ?? 0) > 0) return false
+  return typeof header.cwd === 'string' && header.cwd !== ''
+}
+
+/** Shorten a session id for labels. */
+function shortSession(sessionId) {
+  return String(sessionId).slice(0, 8)
+}
+
+/**
+ * Orchestrates checkpoints, the branch tree, and rewinds.
+ */
+export class TimebackService {
+  /**
+   * @param options - Host context, resolved config, store, registry.
+   */
+  constructor(options) {
+    this.ctx = options.ctx
+    this.config = options.config
+    this.store = options.store
+    this.registry = options.registry
+    this.logger = options.logger
+    this.gitAvailable = false
+    this.captureMode = this.config.capture === 'off' ? 'off' : this.config.capture === 'all' ? 'all' : 'workspace'
+    this.started = false
+    this.records = new Map()
+    this.summaryCache = { at: 0, map: new Map() }
+    this.lifetime = options.lifetime
+    this.sessionController = options.sessionController
+    this.workingDirectory = options.workingDirectory ?? null
+    this.liveSessions = options.sessions ?? null
+    this.sessionTitle = options.sessionTitle ?? null
+    this.workspaceRegistry = options.workspaceRegistry ?? null
+  }
+
+  /** Prepare persistent state and probe git availability. */
+  async start() {
+    if (this.started) return
+    this.started = true
+    await this.registry.open()
+    this.gitAvailable = await this.store.available()
+    if (!this.gitAvailable) {
+      this.logger?.warn?.('timeback: git is unavailable, so file snapshots and restores are disabled; conversation branching stays available')
+    }
+  }
+
+  /** @returns {Promise<object>} plugin health and storage facts. */
+  async status() {
+    await this.start()
+    const sessions = this.registry.sessions()
+    return {
+      ok: true,
+      version: this.config.version ?? '0.0.0',
+      service: 'timeback',
+      git: this.gitAvailable,
+      dataDir: this.config.dataDir,
+      capture: this.captureMode,
+      workspaces: this.registry.workspaces().length,
+      sessions: sessions.length,
+      checkpoints: sessions.reduce((total, session) => total + session.checkpoints.length, 0),
+      pruneDependencies: this.config.exclude,
+    }
+  }
+
+  /** The effective working directory for one live Session. */
+  cwdOf(session) {
+    if (this.workingDirectory?.get) {
+      try {
+        return this.workingDirectory.get(session)
+      } catch {
+        // Fall through to the immutable header directory.
+      }
+    }
+    return session?.header?.cwd
+  }
+
+  /** The live Session object for one id, when this Host holds it. */
+  liveSession(sessionId) {
+    try {
+      return this.liveSessions?.get?.(sessionId) ?? undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
+   * Whether automatic snapshots are enabled for one workspace.
+   * @param cwd - absolute directory.
+   * @returns {Promise<boolean>}
+   */
+  async recordingEnabled(cwd) {
+    if (!cwd || this.captureMode === 'off') return false
+    if (this.captureMode === 'all') return true
+    await this.registry.open()
+    return this.registry.isWorkspaceEnabled(cwd)
+  }
+
+  /**
+   * Describe the workspace of one directory for the panel.
+   * @param cwd - absolute directory, or null when the session has none.
+   * @returns {Promise<object>}
+   */
+  async workspaceStatus(cwd) {
+    let root = null
+    let exists = false
+    if (cwd) {
+      try {
+        const stat = await fs.stat(cwd)
+        exists = stat.isDirectory()
+      } catch {
+        exists = false
+      }
+      root = this.registry.workspaceRootFor(cwd)
+    }
+    return {
+      cwd: cwd ?? null,
+      exists,
+      root,
+      mode: this.captureMode,
+      enabled: await this.recordingEnabled(cwd),
+      enabledWorkspaces: this.captureMode === 'workspace' ? this.registry.workspaces() : [],
+    }
+  }
+
+  /** Persist the reason a workspace could not be snapshotted for this Session. */
+  noteCaptureError(sessionId, message) {
+    this.registry
+      .updateSession(sessionId, { captureError: message ? String(message).slice(0, 400) : null })
+      .catch(() => {})
+  }
+
+  /** In-memory capture state for one live Session. */
+  record(session) {
+    const sessionId = String(session.id)
+    let record = this.records.get(sessionId)
+    if (!record) {
+      record = {
+        session,
+        sessionId,
+        turn: null,
+        prompt: null,
+        beforePromise: null,
+        beforeCheckpoint: null,
+        afterPending: null,
+        lastTree: null,
+        lastError: null,
+      }
+      this.records.set(sessionId, record)
+    }
+    record.session = session
+    return record
+  }
+
+  /** Start a baseline snapshot when a turn opens. */
+  onTurnStart(session, turn) {
+    if (!eligible(session)) return
+    const record = this.record(session)
+    record.turn = turn
+    record.prompt = null
+    record.afterPromise = null
+    record.afterSnapshot = null
+    record.afterCheckpoint = null
+    record.turnEndPromise = null
+    const cwd = this.cwdOf(session)
+    if (!cwd) return
+    const boundarySeq = Number.isSafeInteger(record.lastEndSeq) ? record.lastEndSeq : null
+    record.recording = false
+    record.beforePromise = this.recordingEnabled(cwd)
+      .then((enabled) => {
+        record.recording = enabled
+        if (!enabled) return null
+        return this.capture({
+          session,
+          cwd,
+          phase: 'before',
+          turn,
+          seq: boundarySeq,
+          label: null,
+          prompt: null,
+          previousTree: record.lastTree,
+        })
+      })
+      .then((checkpoint) => {
+        record.beforeCheckpoint = checkpoint
+        record.lastTree = checkpoint?.snapshot?.tree ?? record.lastTree
+        record.lastError = null
+        return checkpoint
+      })
+      .catch((error) => {
+        record.beforePromise = null
+        record.lastError = messageOf(error)
+        this.noteCaptureError(record.sessionId, record.lastError)
+        this.logger?.warn?.(`timeback: baseline snapshot failed for ${shortSession(session.id)} turn ${turn}: ${record.lastError}`)
+        return null
+      })
+  }
+
+  /** Remember the direct human prompt of the current turn for tree labels. */
+  onUserMessage(session, event) {
+    if (!eligible(session)) return
+    if (event?.data?.source?.kind !== 'user') return
+    const record = this.records.get(String(session.id))
+    if (!record) return
+    record.prompt = promptText(event.data)
+  }
+
+  /** Snapshot the settled work tree before the turn closes. */
+  async onTurnStopping(session, turn) {
+    if (!eligible(session)) return
+    const record = this.records.get(String(session.id))
+    if (!record || record.turn !== turn) return
+    await this.captureAfter(record)
+  }
+
+  /** Finish the turn checkpoint once its event sequence is known. */
+  onTurnEnd(session, turn, seq) {
+    if (!eligible(session)) return
+    const record = this.record(session)
+    record.lastEndSeq = seq
+    if (!record.beforePromise && record.turn === null) record.turn = turn
+    const pending = (async () => {
+      const after = await this.captureAfter(record)
+      if (!after) return
+      const checkpoint = await this.registry.addCheckpoint(String(session.id), {
+        id: after.checkpointId,
+        turn,
+        phase: 'after',
+        seq,
+        label: null,
+        prompt: record.prompt,
+        snapshot: after.snapshot,
+        files: after.files,
+        lastEndSeq: seq,
+      })
+      record.lastTree = checkpoint?.snapshot?.tree ?? record.lastTree
+      record.afterCheckpoint = checkpoint
+    })().catch((error) => {
+      record.lastError = messageOf(error)
+      this.noteCaptureError(record.sessionId, record.lastError)
+      this.logger?.warn?.(`timeback: turn checkpoint failed for ${shortSession(session.id)} turn ${turn}: ${record.lastError}`)
+    })
+    record.turnEndPromise = pending
+  }
+
+  /** Capture the after-turn tree once per turn. */
+  async captureAfter(record) {
+    if (record.beforePromise) {
+      try {
+        await record.beforePromise
+      } catch {
+        // The baseline failure is logged where it happens.
+      }
+    }
+    if (!record.recording) return null
+    if (record.afterSnapshot) return record.afterSnapshot
+    if (record.afterPromise) return record.afterPromise
+    record.afterPromise = (async () => {
+      const session = record.session
+      const cwd = this.cwdOf(session)
+      if (!cwd) return null
+      const checkpointId = `cp-${randomUUID()}`
+      await this.registry.ensureSession({ sessionId: record.sessionId, cwd })
+      const snapshot = await this.store.capture({
+        cwd,
+        sessionId: record.sessionId,
+        checkpointId,
+        previousTree: record.beforeCheckpoint?.snapshot?.tree ?? record.lastTree,
+        signal: this.lifetime?.signal,
+      })
+      const result = { checkpointId, snapshot: { tree: snapshot.tree, cwd: snapshot.cwd, repoId: snapshot.repoId }, files: snapshot.files }
+      record.afterSnapshot = result
+      return result
+    })().catch((error) => {
+      record.afterPromise = null
+      throw error
+    })
+    return record.afterPromise
+  }
+
+  /**
+   * Capture one snapshot and persist its checkpoint.
+   * @returns {Promise<object>} the stored checkpoint.
+   */
+  async capture(input) {
+    const sessionId = String(input.session.id)
+    await this.registry.ensureSession({ sessionId, cwd: input.cwd })
+    const checkpointId = `cp-${randomUUID()}`
+    const snapshot = await this.store.capture({
+      cwd: input.cwd,
+      sessionId,
+      checkpointId,
+      previousTree: input.previousTree,
+      signal: this.lifetime?.signal,
+    })
+    const checkpoint = await this.registry.addCheckpoint(sessionId, {
+      id: checkpointId,
+      turn: input.turn,
+      phase: input.phase,
+      seq: input.seq,
+      label: input.label,
+      prompt: input.prompt,
+      snapshot: { tree: snapshot.tree, cwd: snapshot.cwd, repoId: snapshot.repoId },
+      files: snapshot.files,
+    })
+    return checkpoint
+  }
+
+  /** Await the baseline snapshot before a tool can mutate the work tree. */
+  async gateTool(exec) {
+    const session = exec?.agent?.session
+    if (!session) return
+    const record = this.records.get(String(session.id))
+    if (!record?.beforePromise) return
+    try {
+      await record.beforePromise
+    } catch {
+      // Already logged; a missing baseline must not block the tool.
+    }
+  }
+
+  /** Drop in-memory capture state for a disposed Session. */
+  onSessionDisposed(session) {
+    this.records.delete(String(session.id))
+  }
+
+  /** Wrap a snapshot failure as a user-facing Timeback failure. */
+  toUserError(error) {
+    if (error instanceof TimebackError) return error
+    if (error?.code === 'snapshot/workspace-too-large') {
+      return new TimebackError(error.message, 'timeback/workspace-too-large', error.details ?? {})
+    }
+    if (error?.name === 'SnapshotError') return new TimebackError(error.message, error.code, error.details ?? {})
+    return error
+  }
+
+  /** One manual checkpoint at the current conversation position. */
+  async createCheckpoint(input) {
+    await this.start()
+    const sessionId = String(input.sessionId)
+    const session = this.liveSession(sessionId)
+    if (!session) throw new TimebackError(`会话 ${shortSession(sessionId)} 当前未打开，无法创建检查点`, 'timeback/session-closed')
+    const cwd = this.cwdOf(session)
+    if (!cwd) throw new TimebackError('该会话没有工作目录，无法创建文件快照', 'timeback/no-cwd')
+    if (this.captureMode === 'workspace' && !(await this.recordingEnabled(cwd))) {
+      throw new TimebackError(
+        '该工作区尚未开启记录。请在「时间回溯」面板勾选「记录此工作区并保存文件快照」后再创建检查点。',
+        'timeback/workspace-not-recording',
+      )
+    }
+    const lastSeq = session.seq > 0 ? session.seq - 1 : null
+    let checkpoint
+    try {
+      checkpoint = await this.capture({
+        session,
+        cwd,
+        phase: 'manual',
+        turn: this.records.get(sessionId)?.turn ?? null,
+        seq: lastSeq,
+        label: input.label ?? null,
+        prompt: null,
+        previousTree: this.records.get(sessionId)?.lastTree ?? null,
+      })
+    } catch (error) {
+      const wrapped = this.toUserError(error)
+      this.noteCaptureError(sessionId, wrapped.message)
+      throw wrapped
+    }
+    return { checkpoint: presentCheckpoint(checkpoint, true) }
+  }
+
+  /** Sessions and checkpoints in the current Session's branch family. */
+  async tree(input) {
+    await this.start()
+    let currentSessionId = String(input.sessionId)
+    const liveAtStart = this.liveSession(currentSessionId)
+    if (liveAtStart?.header?.origin === 'subagent' && liveAtStart.header.parentSession) {
+      // A subagent inspecting its own tree means the conversation it was
+      // delegated from; do not register agent-scoped child sessions.
+      currentSessionId = String(liveAtStart.header.parentSession)
+    }
+    const summaries = await this.summaryMap()
+    const archivedIds = this.archivedSessionIds()
+    const live = this.liveSession(currentSessionId)
+    if (!this.registry.session(currentSessionId)) {
+      const summary = summaries.get(currentSessionId)
+      if (!summary && !live) throw new TimebackError(`未知会话：${shortSession(currentSessionId)}`, 'timeback/session-unknown')
+      await this.registry.ensureSession({
+        sessionId: currentSessionId,
+        cwd: summary?.cwd ?? live?.header?.cwd ?? null,
+        title: this.titleOf(live, summary),
+      })
+    }
+    const current = this.registry.session(currentSessionId)
+    if (current && archivedIds.has(String(current.id))) {
+      throw new TimebackError('该会话已归档，无法在时间回溯中显示；请切换到未归档的会话', 'timeback/session-archived')
+    }
+    let root = current
+    const visited = new Set()
+    while (root?.parentSessionId && !visited.has(root.parentSessionId)) {
+      visited.add(root.id)
+      if (archivedIds.has(String(root.parentSessionId))) break
+      const parent = this.registry.session(root.parentSessionId)
+      if (!parent) break
+      root = parent
+    }
+    const visibleSessions = this.registry.sessions().filter((session) => !archivedIds.has(String(session.id)))
+    const visibleIds = new Set(visibleSessions.map((session) => String(session.id)))
+    const children = new Map()
+    for (const session of visibleSessions) {
+      const key = session.parentSessionId ?? null
+      if (!children.has(key)) children.set(key, [])
+      children.get(key).push(session)
+    }
+    for (const list of children.values()) list.sort((left, right) => (left.forkAtSeq ?? 0) - (right.forkAtSeq ?? 0) || left.createdAt - right.createdAt)
+    const ordered = []
+    const walk = (session, depth) => {
+      ordered.push({ session, depth })
+      for (const child of children.get(session.id) ?? []) walk(child, depth + 1)
+    }
+    walk(root, 0)
+    const sessions = ordered.map(({ session, depth }) => {
+      const liveSession = this.liveSession(session.id)
+      const summary = summaries.get(session.id)
+      const captureRecord = this.records.get(session.id)
+      const recordingHere = this.captureMode === 'all' || (this.captureMode === 'workspace' && this.registry.workspaceRootFor(session.cwd ?? '') !== null)
+      return {
+        sessionId: session.id,
+        title: this.titleOf(liveSession, summary) ?? session.title ?? null,
+        cwd: session.cwd ?? summary?.cwd ?? null,
+        parentSessionId: session.parentSessionId && visibleIds.has(String(session.parentSessionId)) ? session.parentSessionId : null,
+        forkAtSeq: session.parentSessionId && visibleIds.has(String(session.parentSessionId)) ? session.forkAtSeq ?? null : null,
+        depth,
+        isCurrent: session.id === currentSessionId,
+        createdAt: session.createdAt,
+        running: summary?.running === true,
+        checkpointCount: session.checkpoints.length,
+        recording: recordingHere,
+        status: { error: recordingHere ? captureRecord?.lastError ?? session.captureError ?? null : null },
+        checkpoints: session.checkpoints.map((checkpoint) => presentCheckpoint(checkpoint, input.includeFiles === true)),
+      }
+    })
+    const currentCwd = live ? this.cwdOf(live) : current.cwd
+    const workspace = await this.workspaceStatus(currentCwd)
+    return {
+      ok: true,
+      git: this.gitAvailable,
+      version: this.config.version ?? '0.0.0',
+      dataDir: this.config.dataDir,
+      currentSessionId,
+      rootSessionId: root.id,
+      workspace,
+      sessions,
+      limits: {
+        restoreDeletesExtra: this.config.restoreDeletesExtra,
+        exclude: this.store?.exclude ?? this.config.exclude ?? [],
+        maxFiles: this.config.maxFiles ?? null,
+      },
+    }
+  }
+
+  /**
+   * Fork the conversation at one checkpoint and/or restore its file snapshot.
+   * @param input - source session, checkpoint id, and requested mode.
+   * @returns branch session identity and restore facts.
+   */
+  async rewind(input) {
+    await this.start()
+    const mode = input.mode === 'files-only' || input.mode === 'branch-only' ? input.mode : 'branch-and-files'
+    const found = this.registry.findCheckpoint(input.checkpointId)
+    if (!found) throw new TimebackError('找不到该检查点', 'timeback/checkpoint-unknown')
+    const sessionId = String(input.sessionId ?? found.sessionId)
+    if (found.sessionId !== sessionId) throw new TimebackError('该检查点不属于当前会话', 'timeback/checkpoint-mismatch')
+    const checkpoint = found.checkpoint
+    const session = this.registry.session(sessionId)
+    if (!session) throw new TimebackError('该会话未被 timeback 记录', 'timeback/session-unknown')
+    if (await this.isRunning(sessionId)) {
+      throw new TimebackError('会话正在运行，请等待本轮结束或先停止后再回退', 'timeback/session-running')
+    }
+    const wantsFiles = mode !== 'branch-only'
+    const wantsBranch = mode !== 'files-only'
+    if (wantsFiles && !checkpoint.snapshot?.tree) {
+      throw new TimebackError('该检查点没有可恢复的文件快照，只能分支会话', 'timeback/no-file-snapshot')
+    }
+    if (wantsBranch && !Number.isSafeInteger(checkpoint.seq)) {
+      throw new TimebackError('该检查点没有可用的会话位置，只能恢复文件', 'timeback/no-branch-position')
+    }
+    let childSessionId = null
+    if (wantsBranch) {
+      let value
+      try {
+        value = await this.sessionController.fork({ sessionId, atSeq: checkpoint.seq })
+      } catch (error) {
+        throw new TimebackError(
+          `创建分支会话失败：${error?.message ? String(error.message) : String(error)}`,
+          error?.code ?? 'timeback/fork-failed',
+          error?.details ?? {},
+        )
+      }
+      childSessionId = String(value.sessionId)
+      const cwd = checkpoint.snapshot?.cwd ?? session.cwd ?? null
+      await this.registry.ensureSession({
+        sessionId: childSessionId,
+        cwd,
+        parentSessionId: sessionId,
+        forkAtSeq: checkpoint.seq,
+        forkCheckpointId: checkpoint.id,
+      })
+      this.nameBranch(childSessionId, sessionId, checkpoint)
+      await this.registry.addCheckpoint(childSessionId, {
+        turn: checkpoint.turn,
+        phase: 'inherited',
+        seq: checkpoint.seq,
+        label: null,
+        prompt: checkpoint.prompt,
+        snapshot: checkpoint.snapshot,
+        files: null,
+      })
+    }
+    let safety = null
+    let restore = null
+    if (wantsFiles) {
+      const cwd = checkpoint.snapshot.cwd
+      const workingSession = this.liveSession(sessionId)
+      if (!workingSession) throw new TimebackError('源会话未打开，无法获取当前工作区状态；请先打开该会话再回退文件', 'timeback/source-closed')
+      const record = this.records.get(sessionId)
+      try {
+        safety = await this.capture({
+          session: workingSession,
+          cwd,
+          phase: 'safety',
+          turn: record?.turn ?? null,
+          seq: Number.isSafeInteger(checkpoint.seq) ? checkpoint.seq : null,
+          label: null,
+          prompt: null,
+          previousTree: record?.lastTree ?? null,
+        })
+      } catch (error) {
+        const wrapped = this.toUserError(error)
+        this.noteCaptureError(sessionId, wrapped.message)
+        throw wrapped
+      }
+      restore = await this.store.restore({
+        cwd,
+        targetTree: checkpoint.snapshot.tree,
+        currentTree: safety?.snapshot?.tree,
+        deleteExtra: this.config.restoreDeletesExtra,
+        signal: this.lifetime?.signal,
+      })
+      if (restore.failed.length > 0) {
+        this.logger?.warn?.(`timeback: restore left ${restore.failed.length} path(s) failed in ${cwd}`)
+      }
+    }
+    return {
+      ok: true,
+      mode,
+      childSessionId,
+      sourceSessionId: sessionId,
+      checkpointId: checkpoint.id,
+      checkpointTurn: checkpoint.turn,
+      safetyCheckpointId: safety?.id ?? null,
+      restore,
+      warning: wantsFiles && restore?.skipped > 0 ? `${restore.skipped} 个新增文件被保留（restoreDeletesExtra=false）` : null,
+    }
+  }
+
+  /** Give the forked Session a recognizable title when the title service exists. */
+  nameBranch(childSessionId, parentSessionId, checkpoint) {
+    try {
+      const child = this.liveSession(childSessionId)
+      const parent = this.liveSession(parentSessionId)
+      if (!child || !this.sessionTitle?.rename) return
+      const parentTitle = this.sessionTitle.get?.(parent) ?? this.registry.session(parentSessionId)?.title ?? '会话'
+      const suffix = checkpoint.turn === null || checkpoint.turn === undefined ? '' : ` · T${checkpoint.turn}`
+      const title = `${parentTitle} · 分支${suffix}`.slice(0, 120)
+      Promise.resolve(this.sessionTitle.rename(child, title)).catch(() => {})
+    } catch {
+      // Naming is a convenience; the branch already exists.
+    }
+  }
+
+  /**
+   * Resolve the concrete workspace directory for an action.
+   * @param input - `{ sessionId?, cwd? }`; the session's directory wins.
+   * @returns {Promise<string>} canonical absolute directory.
+   */
+  async resolveWorkspace(input) {
+    let target = null
+    // An explicit directory wins over the session default, so callers can
+    // manage another workspace from the same Session.
+    if (typeof input.cwd === 'string' && input.cwd !== '') {
+      target = input.cwd
+    } else if (input.sessionId) {
+      const sessionId = String(input.sessionId)
+      const live = this.liveSession(sessionId)
+      target = live ? this.cwdOf(live) : this.registry.session(sessionId)?.cwd ?? null
+      if (!target) {
+        const summary = (await this.summaryMap()).get(sessionId)
+        target = summary?.cwd ?? null
+      }
+    }
+    if (!target) throw new TimebackError('无法确定该会话的工作区目录；请先打开会话', 'timeback/workspace-unknown')
+    let resolved
+    try {
+      resolved = await fs.realpath(target)
+      const stat = await fs.stat(resolved)
+      if (!stat.isDirectory()) throw new Error('not a directory')
+    } catch {
+      throw new TimebackError(`工作区目录不存在或不可访问：${target}`, 'timeback/workspace-missing')
+    }
+    return resolved
+  }
+
+  /**
+   * List the recording mode, enabled workspaces, and one workspace's state.
+   * @param input - `{ sessionId?, cwd? }`.
+   * @returns {Promise<object>}
+   */
+  async listWorkspaces(input) {
+    await this.start()
+    let current = null
+    try {
+      current = await this.workspaceStatus(await this.resolveWorkspace(input ?? {}))
+    } catch {
+      current = null
+    }
+    return {
+      mode: this.captureMode,
+      workspaces: this.registry.workspaces(),
+      workspace: current,
+    }
+  }
+
+  /**
+   * Enable or disable automatic snapshots for one workspace.
+   * @param input - `{ sessionId?, cwd?, enabled }`; the session's directory wins.
+   * @returns {Promise<object>} the new workspace state.
+   */
+  async setWorkspace(input) {
+    await this.start()
+    const requested = typeof input.enabled === 'boolean' ? input.enabled : true
+    const resolved = await this.resolveWorkspace(input)
+    if (this.captureMode !== 'workspace') {
+      throw new TimebackError(
+        this.captureMode === 'off'
+          ? '插件配置 capture=off 已关闭自动记录；请修改插件配置后再开启'
+          : '插件配置 capture=all 已对所有工作区开启记录，无需单独勾选',
+        'timeback/capture-mode-fixed',
+      )
+    }
+    const result = await this.registry.setWorkspaceEnabled(resolved, requested)
+    const workspace = await this.workspaceStatus(resolved)
+    return { workspace, workspaces: workspace.enabledWorkspaces, ...result }
+  }
+
+  /** @returns {Set<string>} Session ids archived in the workspace registry. */
+  archivedSessionIds() {
+    try {
+      const ids = this.workspaceRegistry?.archivedSessionIds ?? []
+      return new Set(ids.map((id) => String(id)))
+    } catch {
+      return new Set()
+    }
+  }
+
+  /**
+   * Sessions a prune should archive: the source plus every branch forked after
+   * the cut, and all descendants of those discarded branches.
+   * @param sessionId - source Session.
+   * @param cutSeq - inclusive conversation position kept.
+   * @returns {string[]} sessions to archive, source first.
+   */
+  pruneTargets(sessionId, cutSeq) {
+    const children = new Map()
+    for (const session of this.registry.sessions()) {
+      const parent = session.parentSessionId ? String(session.parentSessionId) : null
+      if (parent === null) continue
+      if (!children.has(parent)) children.set(parent, [])
+      children.get(parent).push(session)
+    }
+    const targets = [sessionId]
+    const queue = [sessionId]
+    let first = true
+    while (queue.length > 0) {
+      const current = queue.shift()
+      for (const child of children.get(current) ?? []) {
+        // Direct children forked after the cut belong to the discarded segment;
+        // anything below an archived branch is discarded with it.
+        if (first && !(Number.isInteger(child.forkAtSeq) && child.forkAtSeq > cutSeq)) continue
+        targets.push(String(child.id))
+        queue.push(String(child.id))
+      }
+      first = false
+    }
+    return [...new Set(targets)]
+  }
+
+  /**
+   * Delete the conversation after one checkpoint: fork a truncated branch at
+   * the checkpoint, restore files (unless branch-only), then archive the
+   * discarded sessions. DSH logs are append-only, so deletion is archival; an
+   * archived Session remains recoverable from the DSH archive list.
+   * @param input - `{ sessionId, checkpointId, mode?, childSessionId? }`.
+   * @returns branch identity, restore facts, and archived sessions.
+   */
+  async prune(input) {
+    await this.start()
+    const found = this.registry.findCheckpoint(input.checkpointId)
+    if (!found) throw new TimebackError('找不到该检查点', 'timeback/checkpoint-unknown')
+    const sessionId = String(input.sessionId ?? found.sessionId)
+    if (found.sessionId !== sessionId) throw new TimebackError('该检查点不属于当前会话', 'timeback/checkpoint-mismatch')
+    const checkpoint = found.checkpoint
+    if (!Number.isSafeInteger(checkpoint.seq)) {
+      throw new TimebackError('该检查点没有可用的会话位置，无法删除其后内容', 'timeback/no-branch-position')
+    }
+    if (await this.isRunning(sessionId)) {
+      throw new TimebackError('会话正在运行，请等待本轮结束或先停止后再删除', 'timeback/session-running')
+    }
+    const mode = input.mode === 'branch-only' ? 'branch-only' : 'branch-and-files'
+    const targets = this.pruneTargets(sessionId, checkpoint.seq)
+    const hasLater = this.registry
+      .checkpoints(sessionId)
+      .some((candidate) => Number.isInteger(candidate.seq) && candidate.seq > checkpoint.seq)
+    if (!hasLater && targets.length === 1) {
+      throw new TimebackError(
+        '该节点之后没有可删除的内容（对话与分支都已经到此为止）',
+        'timeback/nothing-to-prune',
+      )
+    }
+    let childSessionId = typeof input.childSessionId === 'string' && input.childSessionId !== '' ? input.childSessionId : null
+    const registeredChild = childSessionId ? this.registry.session(childSessionId) : null
+    const childUsable =
+      registeredChild !== null &&
+      registeredChild !== undefined &&
+      String(registeredChild.parentSessionId) === sessionId &&
+      registeredChild.forkAtSeq === checkpoint.seq
+    let rewind = null
+    if (!childUsable) {
+      rewind = await this.rewind({ sessionId, checkpointId: checkpoint.id, mode })
+      childSessionId = rewind.childSessionId
+    }
+    // The truncated branch replaces the old session, so it should look like the
+    // same conversation cut short rather than a differently named new branch.
+    const sourceTitle =
+      this.sessionTitle?.get?.(this.liveSession(sessionId)) ??
+      this.registry.session(sessionId)?.title ??
+      (await this.summaryMap()).get(sessionId)?.projections?.values?.title ??
+      null
+    if (childSessionId && sourceTitle) {
+      try {
+        this.registry.updateSession(childSessionId, { title: sourceTitle }).catch(() => {})
+        const childLive = this.liveSession(childSessionId)
+        if (childLive && this.sessionTitle?.rename) await this.sessionTitle.rename(childLive, sourceTitle)
+      } catch {
+        // Naming is cosmetic; the truncated branch still exists.
+      }
+    }
+    const archived = []
+    const failed = []
+    if (!this.workspaceRegistry?.archiveSession) {
+      failed.push({ sessionId, error: '工作区服务不可用，无法归档旧会话；已创建截断分支' })
+    } else {
+      for (const target of targets) {
+        try {
+          await this.workspaceRegistry.archiveSession(target, { stopActivity: false })
+          archived.push(target)
+        } catch (error) {
+          failed.push({ sessionId: target, error: error?.message ? String(error.message) : String(error) })
+        }
+      }
+    }
+    const warnings = []
+    if (archived.length > 0) warnings.push(`已归档 ${archived.length} 个旧会话（可在 DSH 归档列表恢复）`)
+    if (failed.length > 0) warnings.push(`${failed.length} 个旧会话未能归档（可能正在运行）`)
+    return {
+      ok: true,
+      childSessionId,
+      sourceSessionId: sessionId,
+      checkpointId: checkpoint.id,
+      checkpointTurn: checkpoint.turn,
+      restore: rewind?.restore ?? null,
+      archived,
+      failed,
+      warning: warnings.length > 0 ? warnings.join('；') : null,
+    }
+  }
+
+  /** Whether the Session currently runs a turn. */
+  async isRunning(sessionId) {
+    try {
+      const value = await this.sessionController.list({}, AbortSignal.timeout(3000))
+      const row = (value?.items ?? []).find((item) => String(item.sessionId) === sessionId)
+      return row?.running === true
+    } catch {
+      return false
+    }
+  }
+
+  /** Cached Session summaries for titles and cold cwd. */
+  async summaryMap() {
+    const now = Date.now()
+    if (now - this.summaryCache.at < 2_000 && this.summaryCache.map.size > 0) return this.summaryCache.map
+    const map = new Map()
+    try {
+      const value = await this.sessionController.list({}, AbortSignal.timeout(4000))
+      for (const item of value?.items ?? []) map.set(String(item.sessionId), item)
+    } catch (error) {
+      this.logger?.warn?.(`timeback: session list unavailable: ${messageOf(error)}`)
+    }
+    this.summaryCache = { at: now, map }
+    return map
+  }
+
+  /** Best available display title for one Session. */
+  titleOf(liveSession, summary) {
+    if (liveSession) {
+      try {
+        const title = this.sessionTitle?.get?.(liveSession)
+        if (typeof title === 'string' && title.trim() !== '') return title
+      } catch {
+        // Optional service: fall through.
+      }
+    }
+    const hints = summary?.projections?.values
+    const projected = hints?.title ?? summary?.projections?.title
+    if (typeof projected === 'string' && projected.trim() !== '') return projected
+    return null
+  }
+}
+
+/** Present one stored checkpoint to the Client or a tool. */
+export function presentCheckpoint(checkpoint, includeFiles) {
+  const files = checkpoint.files
+  return {
+    id: checkpoint.id,
+    turn: checkpoint.turn,
+    phase: checkpoint.phase,
+    seq: checkpoint.seq,
+    createdAt: checkpoint.createdAt,
+    label: checkpoint.label,
+    prompt: checkpoint.prompt,
+    hasSnapshot: Boolean(checkpoint.snapshot?.tree),
+    snapshotCwd: checkpoint.snapshot?.cwd ?? null,
+    files: files
+      ? {
+          total: files.total ?? 0,
+          added: (files.added ?? []).length,
+          modified: (files.modified ?? []).length,
+          deleted: (files.deleted ?? []).length,
+          truncated: Boolean(files.truncated),
+          ...(includeFiles ? { paths: files.files ?? [] } : {}),
+        }
+      : null,
+    error: checkpoint.error,
+  }
+}
+
+/** One error message string. */
+function messageOf(error) {
+  return error?.message ? String(error.message) : String(error)
+}
+
+/** Read the plugin data directory from the environment. */
+export function defaultDataDir() {
+  const home = process.env.DSH_HOME || path.join(process.env.HOME || '/', '.dsh')
+  return path.join(home, 'timeback')
+}
+
+export default TimebackService

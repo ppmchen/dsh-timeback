@@ -1,0 +1,294 @@
+# dsh-timeback (时间回溯)
+
+A DeepSeek Harness plugin that combines two things the built-in UI keeps apart:
+
+1. **A conversation tree** — branch a conversation at any completed turn; the old
+   history stays intact.
+2. **Workspace snapshots tied to the conversation** — after you enable recording
+   for a workspace, every turn records the state of the work tree, so a rewind
+   also restores the files the agent had at that point.
+
+Recording is **opt-in per workspace and off by default**. The switch is a
+**workspace-level flag stored against the workspace directory**: enabling it once
+covers every Session that lives in that directory (and its subdirectories), not
+just the Session you happened to open. This keeps unrelated workspaces (a home
+directory, a dataset folder) untouched.
+
+You can set it in three workspace-level places:
+
+1. **Workspace menu** — the Workspace's “⋯” / right-click menu has
+   “时间回溯：开启/关闭此工作区记录”.
+2. **New Session row** — right after “Add workspace…” creates a Workspace and
+   opens its blank Session, a “时间回溯记录” checkbox appears in that row (next to
+   the Workspace/preset controls), so the flag can be chosen at creation time.
+3. **Timeback panel** — the “记录此工作区并保存文件快照” switch (same flag).
+
+DSH's “Add workspace…” directory chooser is a single-slot dialog supplied by the
+directory-picker package; a third-party plugin cannot add a field inside it
+without replacing that picker, so the checkbox appears in the same creation flow
+immediately after the Workspace exists, and in the Workspace's own menu for later
+changes.
+
+The result: when the agent does something wrong, go back to the turn before the
+mistake, get the files back, and continue in a branch that only carries the
+conversation up to that turn. Wrong turns stay on the old branch, out of context.
+
+```
+before a mistake                 rewind from the Timeback panel
+                                 ┌──────────────────────────────────────────┐
+conversation: A ─ B ─ C ─ D      │  A ─ B ─ C ─ D   (old branch, kept)      │
+files:        s0  s1  s2  s3     │          └─ C′   (new branch, context A─C)│
+                                 │  files restored to s2                    │
+                                 └──────────────────────────────────────────┘
+```
+
+## Where it appears
+
+- **Workspace menu / New Session row**: the workspace-level recording switch
+  (see above).
+- **Right sidebar → timeback tab**: the same recording switch, plus a
+  **card-based conversation map**: every turn is a card, cards of one branch run
+  left-to-right in their own coloured lane, forked branches start from the fork
+  turn with cubic connectors, and the current root→Session path is highlighted.
+  Drag empty space to pan, wheel or toolbar buttons to zoom, **适应** fits the map
+  to the viewport; click a card to open its checkpoint detail (before/after
+  snapshots, changed-file counts, “回到这里 / 仅恢复文件 / 仅分支”) below the map.
+  **Double-click a card or its lane name to jump back to that conversation**,
+  **drag cards anywhere** to arrange them (the canvas grows; near a border the
+  view pans gently — time-based and depth-damped, at most ~55 px/s — so a card
+  can be dropped far outside the current view without flying off; branch names
+  live inside the cards; positions are remembered per branch
+  family, **复位** restores the automatic layout; **⤢** expands the canvas
+  height). Every branchable card has
+  **⑂ 分支** (fork at the checkpoint without touching files) and **✕ 删后续**
+  (delete everything after the node, see below). A **Tree / List** toggle keeps
+  the flat list view for long histories.
+- **Three ways in**: the composer row pill “⏱ 时间回溯”, the clock button in the
+  conversation header, and the guide entry in the right sidebar. All three open
+  the panel; the panel's first card is the per-workspace recording switch.
+- **Model tools**: `timeback_tree`, `timeback_checkpoint`, `timeback_rewind`, so the
+  agent can inspect its own checkpoints and self-correct when asked.
+- The map is a pannable/zoomable canvas of cards: a lane per branch Session, one
+  card per turn (`T1`, `T2`, …) or branch-start marker, cubic connectors along a
+  branch and from the fork turn to the child branch, per-lane colours, and
+  current-path highlight. Manual checkpoints are folded into their turn card
+  (shown in the detail panel). Cards can be dragged (positions persist in the
+  browser per root Session) and double-clicked to return to their conversation.
+  Histories longer than 120 turns are truncated in the map and point at the List
+  view. The interaction model is inspired by the community conversation-map
+  plugins (see ACKNOWLEDGEMENTS); the implementation is original and depends on
+  no third-party canvas/layout library.
+- **Panel behavior**: after a rewind the panel shows a “打开新分支” / “Open new branch”
+  button (it does not switch the view by itself), and a “用安全快照恢复” / “Restore
+  the safety snapshot” button that undoes the restore.
+
+## Install
+
+Pick the profile you actually use (`web` for `dsh web`/browser, `desktop` for the
+desktop app):
+
+```bash
+# From npm (after the package is published)
+dsh plugin --profile web add dsh-timeback
+
+# Straight from GitHub (no npm release needed)
+dsh plugin --profile web add github:<owner>/dsh-timeback
+dsh plugin --profile web add github:<owner>/dsh-timeback#v0.5.9
+
+# From a local checkout or a packed tarball
+dsh plugin --profile web add /path/to/timeback
+npm pack && dsh plugin --profile web add ./dsh-timeback-0.5.9.tgz
+```
+
+Or in the Web GUI: **Plugins → Add plugin → local directory**. After installation
+restart `dsh web` (or the desktop app), hard-refresh the page, and open a new
+session: the Host plugin row is `timeback`, and the panel build marker should
+match `package.json` (e.g. `0.5.9+pan`). Recording is **off by default** — enable
+it for a workspace first.
+
+Publishing this repository (GitHub → npm → plugin market) is documented step by
+step in [docs/PUBLISHING.md](docs/PUBLISHING.md); license and marketplace-index
+details are in [docs/LICENSES-AND-PUBLISHING.md](docs/LICENSES-AND-PUBLISHING.md).
+
+## Delete after a node (prune)
+
+Every branchable card has a danger **✕ 删后续** action; after a normal rewind the
+result banner also offers **删除旧会话之后的记录**. Both perform the same
+transaction:
+
+1. fork a new branch at the selected checkpoint (and restore its file snapshot,
+   unless branch-only was requested);
+2. archive the old session, plus every branch that was forked *after* that
+   checkpoint and all of their descendants;
+3. hide archived sessions from the map.
+
+DSH session logs are **append-only**, so a conversation cannot be physically
+truncated. “Delete after” is therefore truncation-by-branch plus archival; the
+archived sessions stay recoverable from the DSH sidebar archive list (unarchive
+one and it can appear in the map again). The map reads the workspace archive set,
+so archiving or unarchiving a session through DSH is reflected immediately.
+
+## How a rewind works
+
+- At every turn boundary **in an enabled workspace** the Host records a
+  **checkpoint**: the inclusive Session event sequence (the conversation
+  position) plus a complete snapshot of the work tree. Before-turn and
+  after-turn snapshots are both kept.
+- **Rewind** asks the Session controller to fork the conversation at the
+  checkpoint's sequence — an append-only log is never rewritten, so the old
+  branch remains — and then restores the work tree from the checkpoint's snapshot.
+  Restore rewrites only differing paths, restores deleted files and modes,
+  recreates symlinks, and (by default) deletes files created after that point.
+- Before touching any file it records a **safety snapshot**, so the rewind itself
+  can be undone.
+- Branching only (`branch-only`) and file-only restore (`files-only`) are also
+  available.
+
+The enabled-workspace list and checkpoints are stored in a JSON registry under
+`<DSH_HOME>/timeback/`. Snapshots are stored in a **private git object store per
+workspace** under `<DSH_HOME>/timeback/repos/<hash>/`. The workspace's own `.git` directory, index,
+commits and refs are never read or written. `node_modules/`, virtualenvs and
+caches are excluded by default (configurable), keeping snapshots small and fast.
+
+## Using it
+
+1. Enable recording **for the workspace**: tick the “时间回溯记录” checkbox when the
+   new Workspace's Session opens, use the Workspace's “⋯” menu, or tick
+   **记录此工作区并保存文件快照** in the Timeback panel. Only enabled workspaces
+   record; switching it off stops every Session in that workspace while keeping
+   existing checkpoints rewindable.
+2. Work normally; each following turn in that workspace adds a checkpoint row.
+3. Notice a mistake.
+4. Find the turn **before** the mistake → **回到这里** (rewind): a new branch is
+   created, the files are restored, and the panel offers **打开新分支** to switch
+   to it.
+5. Continue in the new branch. The old branch is still listed in the tree for
+   comparison.
+6. Need to save a known-good point in the middle of a turn? **手动检查点**
+   (`timeback_checkpoint`). In the default `capture: workspace` mode this also
+   requires the workspace switch to be on; with the plugin configured as
+   `capture: off` it stays available as an explicit action.
+
+## Configuration
+
+Set fields in the bundle row's `config` (profile `cordis.patch.yml` override):
+
+| Field | Default | Meaning |
+|---|---|---|
+| `dataDir` | `<DSH_HOME>/timeback` | Snapshot repositories and the checkpoint registry |
+| `capture` | `workspace` | `workspace`: only workspaces enabled from the panel record; `all`: every workspace records automatically; `off`: no automatic recording (manual checkpoints still work) |
+| `exclude` | dependency/cache directories | Extra gitignore-style patterns kept out of snapshots |
+| `timeoutMs` | `30000` | Deadline for one git command |
+| `maxCheckpoints` | `400` | Retained checkpoints per Session (oldest are forgotten) |
+| `restoreDeletesExtra` | `true` | Delete files created after the target checkpoint on restore |
+| `maxFiles` | `20000` | Refuse snapshots of a workspace with more files (first-snapshot guard) |
+| `probeTimeoutMs` | `8000` | Deadline for that size probe |
+| `routePath` | `/timeback` | HTTP mount path for the panel API |
+
+The data directory resolves to `<DSH_HOME>/timeback` when `DSH_HOME` is set,
+otherwise to the directory beside the profile's `profiles/` folder (so
+recreating a profile from a template does not orphan snapshots). Registry files
+are `0600` inside a `0700` directory.
+
+### Huge workspaces
+
+Before the first snapshot of an **enabled** workspace, timeback runs
+`git add --dry-run` to count what would be stored. More than `maxFiles` files (or a probe that cannot
+finish in `probeTimeoutMs`) blocks snapshots for that workspace for the life of
+the Host process, with the reason shown in the panel. This is what stops a
+session whose working directory is your home directory from snapshotting
+gigabytes by accident. Raise `maxFiles`, add `exclude` patterns, or change the
+Session's working directory, then reload the plugin (config changes remount it).
+
+## Model tools
+
+| Tool | Purpose |
+|---|---|
+| `timeback_tree` | List the current Session's branch tree and checkpoints, plus whether the workspace is enabled for recording (ids, turns, changed-file counts, snapshot availability) |
+| `timeback_checkpoint` | Create a manual checkpoint (conversation position + workspace snapshot). In `capture: workspace` mode this requires the workspace to be enabled; with `capture: off` it stays available as an explicit action |
+| `timeback_rewind` | Rewind: `branch-and-files` (default), `branch-only`, or `files-only` |
+| `timeback_workspace` | `list` / `enable` / `disable` the recording switch for one workspace (or the current one). It is a user-only privacy decision: the agent may only change it after an explicit request |
+
+## Limitations
+
+- The recording flag is stored against the **workspace directory path**, not a
+  DSH Workspace id: deleting a Workspace keeps its directory flag, renaming or
+  moving a directory requires enabling the new path, and a Session whose working
+  directory leaves the enabled tree stops recording.
+- Automatic recording is **off until enabled per workspace**. The model cannot
+  enable a workspace (it is a user-only privacy decision); it can only report
+  that recording is off.
+- Snapshots are per **turn**, not per tool call. A rewind inside a turn restores
+  the turn's boundary state.
+- Sessions that were never captured (created before installation, in a workspace
+  that was never enabled, or with `capture: off`) have conversation positions but
+  no file snapshots; they can still be branched if a checkpoint exists.
+- Branches made by *other* tools (the built-in chat branch action, other
+  plugins) are ordinary Sessions without a timeback parent edge, so the tree lists
+  them as separate roots until a timeback rewind creates the relation.
+- Restoring deletes files created after the checkpoint by default. Files matching
+  the exclude patterns are never snapshotted, so they are not restored either.
+- Snapshot data grows with the number of turns and changed files; git
+  content-addressing deduplicates unchanged content. Old checkpoints are dropped
+  from the registry at `maxCheckpoints`, but git objects are not garbage-collected
+  by this version.
+- Only top-level Sessions are recorded; subagent Sessions are skipped.
+- A rewind while a turn is running is refused. A rewind does not stop shells or
+  jobs the old branch started.
+- Restore writes files directly through the Host (not through the agent's
+  sandbox/approval path); treat the panel as a trusted owner action.
+- Restore never deletes untracked or ignored content to make room: a non-empty
+  directory blocking a restored file is reported as a failed path instead.
+  Nested repositories appear as gitlinks and are left untouched.
+- `.gitattributes` text/eol conversions can make a restored file differ from the
+  bytes captured when the attribute forces conversion; binary files are exact.
+- Snapshot directories are `0700`, but a snapshot can still contain secrets that
+  were inside the workspace; exclude such paths if the profile is shared.
+- Two Host processes sharing one `dataDir` are not coordinated; run one Host per
+  data directory.
+
+## Verification status
+
+- Host + client tests (37 cases, `npm test`) cover snapshot/restore semantics
+  (add/edit/delete/symlink/mode, delete-extra policy, nested repositories,
+  file↔directory collisions, refusal to delete untracked content blocking a
+  restore, excludes, missing trees), registry persistence/trimming, and a
+  Host-plugin integration run that mounts `apply()` on a fake context and drives
+  real turn events, HTTP routes, model tools, file restores and branch
+  registration, and the opt-in workspace flow (nothing recorded before the switch
+  is ticked, checkpoints start after enabling, disabling stops new checkpoints
+  while keeping old ones). A separate client-contract test loads `client.js`
+  through the Web module-loader protocol and checks the tab type, panel/header/
+  composer/New-Session/workspace-menu registrations and zh/en dictionaries
+  without a browser, and render the card canvas (two lanes, fork curve, current
+  path highlight, lane labels) plus the selected-card detail actions from real
+  payload shapes, the double-click jump, the quick branch request body, and
+  drag-position persistence, and the delete-after flow (branch reuse + archive +
+  hidden-from-map).
+- Installed into the Web profile and exercised through the Host routes
+  (`/timeback/api/health`, `/timeback/api/tree`, `/timeback/api/action`) against a
+  real Session; the branch child Session is created through the Session
+  controller and appears in the Session list.
+- Installed live: the Host plugin's `timeback_tree`/`timeback_checkpoint` tools
+  are visible to the agent, the tree/health/action routes are reachable, git runs
+  through the Host subprocess capability, and the huge-workspace guard refused a
+  real `/home/kali` snapshot after the configured probe deadline instead of
+  writing anything.
+- **Not verified live:** visual rendering of the panel/header button (no browser
+  control in this environment), and a real `sessionController.fork` rewind while
+  this Agent runs (a live turn is refused by design; the fork call is verified
+  against the installed controller source and exercised with a test double).
+  Slot registration, module syntax and locale/icon files were checked instead.
+- An independent UI/UX review of the browser half was run and its findings were
+  applied (confirm text names the checkpoint and the deletion effect, busy and
+  sticky feedback states, “branch only” reachable on snapshot rows, disabled
+  reasons, stale-data guard on session switch, persisted capture-failure reason,
+  truncation indicators, localized checkpoint labels). Rendering itself remains
+  unverified here.
+  See docs/LICENSES-AND-PUBLISHING.md for the license/publishing research record.
+
+## License
+
+MIT. See [LICENSE](LICENSE) and [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md)
+(related community plugins and the DSH engineering reference — all permissive,
+no code copied).

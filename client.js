@@ -1,0 +1,2445 @@
+/**
+ * Timeback — browser half.
+ *
+ * Registers a right-sidebar tab that draws the conversation/checkpoint tree of
+ * the current Session, plus a conversation-header button that opens it. Every
+ * read and action goes through the Host route `/timeback/api/*`; the panel
+ * never folds Session events itself, so it stays correct across branches and
+ * cold Sessions.
+ */
+window.__ModuleLoader__.load({
+  id: 'dsh-timeback',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+
+    const ID = 'dsh-timeback'
+    const KIND = 'timeback'
+    const NS = 'timeback'
+    /** Document-relative on purpose: the GUI may be mounted under a path prefix. */
+    const API = 'timeback/api'
+    const REFRESH_MS = 3000
+    const MAX_ROWS = 240
+    /** Bump together with package.json so a stale browser bundle is obvious. */
+    const BUILD = '0.5.9+pan'
+    /** Set by apply(): opens another Session in the main column. */
+    let openSessionBridge = null
+    /** Set by apply(): opens the Timeback tab in the right sidebar. */
+    let openPanelBridge = null
+
+    const DICT = {
+      zh: {
+        'type.title': '时间回溯',
+        'guide.title': '时间回溯',
+        'guide.description': '对话树 + 文件快照：回到任意一轮并恢复工作区文件',
+        'header.open': '时间回溯：分支与文件回退',
+        'pill.open': '时间回溯',
+        'panel.title': '时间回溯',
+        'panel.current': '当前',
+        'panel.branch': '分支',
+        'panel.running': '运行中',
+        'panel.loading': '加载中…',
+        'panel.empty': '还没有快照。发送一条消息后，timeback 会在回合边界记录对话位置与文件快照。',
+        'panel.emptyWithError': '还没有快照，最近一次记录失败：',
+        'panel.noSession': '请先选择一个会话',
+        'panel.refresh': '刷新',
+        'panel.checkpoint': '手动检查点',
+        'panel.noGit': 'git 不可用：只能分支会话，无法保存或恢复文件',
+        'panel.branchCount': '{sessions} 分支 · {checkpoints} 检查点',
+        'panel.rewind': '回到这里',
+        'panel.rewindFiles': '仅恢复文件',
+        'panel.branchOnly': '仅分支',
+        'panel.safety': '回退前安全快照',
+        'panel.inherited': '分支起点',
+        'panel.before': '开始前',
+        'panel.after': '结束后',
+        'panel.manual': '手动',
+        'panel.warning': '回退会按快照覆盖工作区文件，并删除快照之后新增的文件；回退前会自动保存安全快照。',
+        'panel.confirmRewind': '将创建新分支并恢复工作区到：{who}\n\n{warning}\n\n确定继续？',
+        'panel.confirmFiles': '将把工作区文件恢复为：{who}\n\n{warning}\n\n确定继续？',
+        'panel.confirmBranchOnly': '将在该检查点创建新分支，不修改工作区文件：{who}\n\n确定继续？',
+        'panel.confirmCheckpoint': '将记录当前对话位置与工作区快照。确定继续？',
+        'panel.deleteWarning': '快照之后新增的文件会被删除，之后修改的文件会被覆盖。回退前会自动保存安全快照，可用它撤销本次恢复。',
+        'panel.acting': '执行中…',
+        'panel.doneCheckpoint': '检查点已创建',
+        'panel.doneRestore': '文件恢复完成：+{restored} / -{deleted}',
+        'panel.doneBranch': '新分支已创建',
+        'panel.openBranch': '打开新分支',
+        'panel.safetySaved': '安全快照已保存，可用它撤销本次恢复',
+        'panel.undoRestore': '用安全快照恢复',
+        'panel.undoUnavailable': '该安全快照不在当前列表里，请先刷新',
+        'panel.noSnapshot': '无文件快照',
+        'panel.seq': 'seq',
+        'panel.error': '操作失败',
+        'panel.errorCode': '{error}（{code}）',
+        'panel.captureError': '最近一次快照失败',
+        'panel.failedPaths': '有 {count} 个路径未能恢复（原因见 README 的恢复限制）',
+        'panel.keptFiles': '{count} 个新增文件被保留（restoreDeletesExtra=false）',
+        'panel.rowTruncated': '仅显示最近 {count} 条检查点',
+        'panel.noBranchHint': '这一行只能恢复文件；若要从此处分支，请用上一回合的「结束后」检查点。',
+        'panel.filesCapped': '文件计数最多显示 100 条',
+        'panel.reasonNotCurrent': '只能在当前打开的会话上操作',
+        'panel.reasonRunning': '会话正在运行，请等本轮结束或先停止',
+        'panel.reasonGit': 'git 不可用，无法恢复文件',
+        'panel.reasonBusy': '正在执行其他操作',
+        'panel.recording': '记录设置',
+        'panel.recordThis': '记录此工作区并保存文件快照',
+        'panel.recordThisHint': '该开关属于工作区目录（含子目录）：开启后该工作区里的所有会话都会保存检查点，随时可以关闭。',
+        'panel.recordOff': '未开启记录',
+        'panel.recordOn': '记录中',
+        'panel.recordAll': '插件配置 capture=all：所有工作区自动记录',
+        'panel.recordFixedOff': '插件配置 capture=off：自动记录已关闭，仍可手动创建检查点',
+        'panel.recordDisabledNoGit': 'git 不可用，无法记录文件快照',
+        'panel.recordMissing': '当前会话没有可用工作目录，无法记录',
+        'panel.enabledWorkspaces': '已开启记录的工作区',
+        'panel.disableThis': '关闭',
+        'panel.workspaceEnabled': '已开启此工作区的自动记录',
+        'panel.workspaceDisabled': '已关闭此工作区的自动记录',
+        'panel.emptyNotRecording': '此工作区尚未开启记录。勾选上方的「记录此工作区并保存文件快照」后，之后的回合才会保存检查点。',
+        'view.tree': '树视图',
+        'view.list': '列表视图',
+        'tree.legend.turn': '回合',
+        'tree.legend.manual': '手动',
+        'tree.legend.branch': '分支',
+        'tree.legend.current': '当前路径',
+        'tree.empty': '还没有可视化节点。发送消息或创建检查点后会出现在这里。',
+        'tree.truncated': '树中仅显示前 {count} 个回合；完整记录请切换到列表视图。',
+        'tree.hint': '点击节点查看该回合的检查点操作；连线表示分支从哪个回合分出。',
+        'tree.branchStart': '起点',
+        'tree.noPrompt': '（本轮没有提示词记录）',
+        'tree.zoomIn': '放大',
+        'tree.zoomOut': '缩小',
+        'tree.resetZoom': '重置缩放',
+        'tree.fit': '适应画布',
+        'tree.fitShort': '适应',
+        'tree.panHint': '拖动空白处平移，滚轮缩放；点击卡片查看详情',
+        'tree.dragHint': '拖动卡片可自由摆放；双击卡片或车道名跳回对应的会话',
+        'tree.openHint': '双击跳回该会话',
+        'tree.branch': '分支',
+        'tree.branchHint': '在此检查点创建一个新分支（不修改文件）',
+        'tree.resetLayout': '复位',
+        'tree.resetLayoutHint': '清除拖动过的卡片位置，恢复自动布局',
+        'tree.prune': '删后续',
+        'tree.pruneHint': '删除该节点之后的会话（创建截断分支并归档旧会话）',
+        'tree.expandHint': '展开/收起画布高度',
+        'tree.autoPanOn': '自动平移',
+        'tree.autoPanOff': '自动平移(关)',
+        'tree.autoPanHint': '拖动卡片到画布边缘时自动平移画布；可一键关闭',
+        'tree.panSpeedSlow': '慢速',
+        'tree.panSpeedNormal': '标准',
+        'tree.panSpeedFast': '快速',
+        'tree.panSpeedHint': '点击切换边缘自动平移速度（慢速 45 / 标准 90 / 快速 170 px/s）',
+        'panel.confirmPrune': '删除「{who}」之后的所有会话内容？\n\n将创建到该节点为止的截断分支（沿用原会话名称）并恢复工作区文件，然后归档原会话及其之后的后续分支。DSH 会话日志只追加、无法物理删除，删除以「归档」实现（可在侧栏归档列表恢复旧会话）。\n\n如果该节点已经是分支的最后一个节点，操作会被拒绝。\n\n确定继续？',
+        'panel.donePrune': '已删除该节点之后的会话',
+        'panel.pruneOld': '删除旧会话之后的记录',
+        'panel.pruneArchived': '已归档 {count} 个旧会话',
+        'panel.pruneFailed': '{count} 个旧会话未能归档（可能正在运行）',
+        'panel.staleBuild': '检测到插件已更新（页面运行 {client}，服务端 {server}）。请刷新页面以加载新版本。',
+        'panel.reloadPage': '立即刷新页面',
+
+
+        'detail.title': '检查点详情',
+        'detail.empty': '点击树上的节点查看可执行的回退操作。',
+        'detail.turn': '第 {turn} 回合',
+        'detail.start': '分支起点',
+        'detail.manual': '手动检查点',
+        'detail.before': '回合开始前',
+        'detail.after': '回合结束后',
+        'detail.safety': '回退前安全快照',
+        'detail.noSnapshot': '无文件快照',
+        'detail.beforeHint': '“开始前”节点只支持恢复文件；如需分支请用同一回合的“结束后”节点。',
+        'detail.notCurrent': '只能在当前打开的会话上操作',
+        'detail.running': '会话正在运行，请等本轮结束',
+
+        'menu.enable': '时间回溯：开启此工作区记录',
+        'menu.disable': '时间回溯：关闭此工作区记录',
+        'menu.stateOn': '时间回溯记录：已开启',
+        'menu.stateOff': '时间回溯记录：未开启',
+        'menu.notifyOn': '已开启此工作区的文件记录',
+        'menu.notifyOff': '已关闭此工作区的文件记录',
+        'menu.failure': '切换时间回溯记录失败',
+        'menu.unavailable': '时间回溯状态暂不可用',
+        'hero.record': '时间回溯记录',
+        'hero.recordHint': '为该工作区保存文件快照（按工作区生效，所有会话共用）',
+        'hero.recordAll': '插件配置已对所有工作区开启记录',
+        'hero.recordOff': '插件配置已关闭自动记录',
+        'hero.recordError': '记录状态读取失败：{error}',
+      },
+      en: {
+        'type.title': 'Timeback',
+        'guide.title': 'Timeback',
+        'guide.description': 'Conversation tree with file snapshots: return to any turn and restore the workspace',
+        'header.open': 'Timeback: branches and file rollback',
+        'pill.open': 'Timeback',
+        'panel.title': 'Timeback',
+        'panel.current': 'current',
+        'panel.branch': 'branch',
+        'panel.running': 'running',
+        'panel.loading': 'Loading…',
+        'panel.empty': 'No snapshots yet. After you send a message, timeback records a checkpoint at each turn boundary.',
+        'panel.emptyWithError': 'No snapshots yet; the latest record failed:',
+        'panel.noSession': 'Select a session first',
+        'panel.refresh': 'Refresh',
+        'panel.checkpoint': 'Checkpoint now',
+        'panel.noGit': 'git is unavailable: branching works, file snapshots do not',
+        'panel.branchCount': '{sessions} branches · {checkpoints} checkpoints',
+        'panel.rewind': 'Rewind here',
+        'panel.rewindFiles': 'Restore files',
+        'panel.branchOnly': 'Branch only',
+        'panel.safety': 'Pre-rewind safety snapshot',
+        'panel.inherited': 'Branch start',
+        'panel.before': 'before',
+        'panel.after': 'after',
+        'panel.manual': 'manual',
+        'panel.warning': 'Rewinding overwrites workspace files from the snapshot and deletes files created after it. A safety snapshot is taken first.',
+        'panel.confirmRewind': 'Create a new branch and restore the workspace to: {who}\n\n{warning}\n\nContinue?',
+        'panel.confirmFiles': 'Restore workspace files to: {who}\n\n{warning}\n\nContinue?',
+        'panel.confirmBranchOnly': 'Create a new branch at this checkpoint without touching files: {who}\n\nContinue?',
+        'panel.confirmCheckpoint': 'Record the current conversation position and a workspace snapshot?',
+        'panel.deleteWarning': 'Files created after the snapshot are deleted and files changed later are overwritten. A safety snapshot is taken first; it can undo this restore.',
+        'panel.acting': 'Working…',
+        'panel.doneCheckpoint': 'Checkpoint created',
+        'panel.doneRestore': 'Files restored: +{restored} / -{deleted}',
+        'panel.doneBranch': 'Branch created',
+        'panel.openBranch': 'Open new branch',
+        'panel.safetySaved': 'Safety snapshot saved; it can undo this restore',
+        'panel.undoRestore': 'Restore the safety snapshot',
+        'panel.undoUnavailable': 'That safety snapshot is not in the current list; refresh first',
+        'panel.noSnapshot': 'No file snapshot',
+        'panel.seq': 'seq',
+        'panel.error': 'Action failed',
+        'panel.errorCode': '{error} ({code})',
+        'panel.captureError': 'Latest snapshot failed',
+        'panel.failedPaths': '{count} path(s) could not be restored (see the README restore limits)',
+        'panel.keptFiles': '{count} new file(s) kept (restoreDeletesExtra=false)',
+        'panel.rowTruncated': 'Showing the newest {count} checkpoints only',
+        'panel.noBranchHint': 'This row can restore files only; to branch here, use the previous turn’s “after” checkpoint.',
+        'panel.filesCapped': 'File counts show at most 100 entries',
+        'panel.reasonNotCurrent': 'Only available on the session on screen',
+        'panel.reasonRunning': 'The session is running; wait for this turn or stop it first',
+        'panel.reasonGit': 'git is unavailable, so files cannot be restored',
+        'panel.reasonBusy': 'Another action is running',
+        'panel.recording': 'Recording',
+        'panel.recordThis': 'Record this workspace and keep file snapshots',
+        'panel.recordThisHint': 'This switch belongs to the workspace directory (including subdirectories): every session in it saves checkpoints while enabled. Turn it off anytime.',
+        'panel.recordOff': 'Not recording',
+        'panel.recordOn': 'Recording',
+        'panel.recordAll': 'Plugin config capture=all records every workspace automatically',
+        'panel.recordFixedOff': 'Plugin config capture=off disables automatic capture; manual checkpoints still work',
+        'panel.recordDisabledNoGit': 'git is unavailable, so file snapshots cannot be recorded',
+        'panel.recordMissing': 'This session has no usable working directory',
+        'panel.enabledWorkspaces': 'Workspaces with recording enabled',
+        'panel.disableThis': 'Turn off',
+        'panel.workspaceEnabled': 'Recording enabled for this workspace',
+        'panel.workspaceDisabled': 'Recording disabled for this workspace',
+        'panel.emptyNotRecording': 'Recording is off for this workspace. Check “Record this workspace and keep file snapshots” above to save checkpoints from later turns.',
+        'view.tree': 'Tree',
+        'view.list': 'List',
+        'tree.legend.turn': 'turn',
+        'tree.legend.manual': 'manual',
+        'tree.legend.branch': 'branch',
+        'tree.legend.current': 'current path',
+        'tree.empty': 'No visual nodes yet. Send a message or create a checkpoint and it appears here.',
+        'tree.truncated': 'The tree shows the first {count} turns; switch to List for the complete record.',
+        'tree.hint': 'Click a node to see its checkpoint actions; lines show which turn a branch came from.',
+        'tree.branchStart': 'start',
+        'tree.noPrompt': '(no prompt recorded for this turn)',
+        'tree.zoomIn': 'Zoom in',
+        'tree.zoomOut': 'Zoom out',
+        'tree.resetZoom': 'Reset zoom',
+        'tree.fit': 'Fit to canvas',
+        'tree.fitShort': 'Fit',
+        'tree.panHint': 'Drag empty space to pan, wheel to zoom; click a card for details',
+        'tree.dragHint': 'Drag cards to arrange them; double-click a card or lane name to jump to that conversation',
+        'tree.openHint': 'Double-click to jump to this conversation',
+        'tree.branch': 'Branch',
+        'tree.branchHint': 'Create a new branch at this checkpoint (files untouched)',
+        'tree.resetLayout': 'Reset',
+        'tree.resetLayoutHint': 'Clear dragged card positions and restore the automatic layout',
+        'tree.prune': 'Delete after',
+        'tree.pruneHint': 'Delete the conversation after this node (truncated branch + archived old sessions)',
+        'tree.expandHint': 'Expand/collapse the canvas height',
+        'tree.autoPanOn': 'Edge pan',
+        'tree.autoPanOff': 'Edge pan (off)',
+        'tree.autoPanHint': 'Auto-pan the canvas while dragging a card near an edge; turn it off here',
+        'tree.panSpeedSlow': 'Slow',
+        'tree.panSpeedNormal': 'Normal',
+        'tree.panSpeedFast': 'Fast',
+        'tree.panSpeedHint': 'Click to cycle the edge auto-pan speed (slow 45 / normal 90 / fast 170 px/s)',
+        'panel.confirmPrune': 'Delete every conversation turn after “{who}”?\n\nA truncated branch up to this node (keeping the original conversation name, files restored) replaces the session, then the old session and branches forked after it are archived. DSH session logs are append-only, so deletion is implemented as archival (recoverable from the sidebar archive list).\n\nIf this is already the last node of the branch the operation is refused.\n\nContinue?',
+        'panel.donePrune': 'Deleted the conversation after this node',
+        'panel.pruneOld': 'Delete the old session tail',
+        'panel.pruneArchived': '{count} old session(s) archived',
+        'panel.pruneFailed': '{count} old session(s) could not be archived (possibly running)',
+        'panel.staleBuild': 'The plugin was updated (page runs {client}, server serves {server}). Refresh the page to load it.',
+        'panel.reloadPage': 'Reload now',
+
+
+        'detail.title': 'Checkpoint details',
+        'detail.empty': 'Click a node in the tree to see its rewind actions.',
+        'detail.turn': 'Turn {turn}',
+        'detail.start': 'Branch start',
+        'detail.manual': 'Manual checkpoint',
+        'detail.before': 'Before turn',
+        'detail.after': 'After turn',
+        'detail.safety': 'Pre-rewind safety snapshot',
+        'detail.noSnapshot': 'No file snapshot',
+        'detail.beforeHint': 'A “before turn” node can restore files only; use the “after turn” node of the same turn to branch.',
+        'detail.notCurrent': 'Only available on the session on screen',
+        'detail.running': 'The session is running; wait for this turn',
+
+        'menu.enable': 'Timeback: record this workspace',
+        'menu.disable': 'Timeback: stop recording this workspace',
+        'menu.stateOn': 'Timeback recording: on',
+        'menu.stateOff': 'Timeback recording: off',
+        'menu.notifyOn': 'File recording enabled for this workspace',
+        'menu.notifyOff': 'File recording disabled for this workspace',
+        'menu.failure': 'Could not change Timeback recording',
+        'menu.unavailable': 'Timeback state unavailable',
+        'hero.record': 'Timeback recording',
+        'hero.recordHint': 'Keep file snapshots for this workspace (workspace-wide, shared by every session)',
+        'hero.recordAll': 'Plugin config already records every workspace',
+        'hero.recordOff': 'Plugin config disables automatic recording',
+        'hero.recordError': 'Recording state unavailable: {error}',
+      },
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* styles                                                            */
+    /* ---------------------------------------------------------------- */
+
+    const CSS = `
+.tb-panel{display:flex;flex-direction:column;height:100%;min-height:100%;width:100%;font-size:12.5px;color:var(--dsw-alias-label-primary,#e6e6e6);background:var(--dsw-alias-bg-base,#16181d)}
+.tb-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));flex-wrap:wrap}
+.tb-title{font-weight:600;font-size:13.5px;white-space:nowrap}
+.tb-muted{color:var(--dsw-alias-label-secondary,#9aa0a6)}
+.tb-small{font-size:11px}
+.tb-chip{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));font-size:11px;color:var(--dsw-alias-label-secondary,#9aa0a6);white-space:nowrap}
+.tb-chip.ok{color:var(--dsw-alias-state-success-primary,#3ecf8e);border-color:var(--dsw-alias-state-success-primary,rgba(62,207,142,.45))}
+.tb-chip.warn{color:var(--dsw-alias-state-warning-primary,#f0b23e);border-color:var(--dsw-alias-state-warning-primary,rgba(240,178,62,.45))}
+.tb-chip.run{color:var(--dsw-alias-label-secondary,#9aa0a6);border-style:dashed}
+.tb-btn{appearance:none;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.04));color:var(--dsw-alias-label-primary,#e6e6e6);border-radius:6px;padding:4px 9px;font-size:12px;cursor:pointer;line-height:1.4}
+.tb-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.1))}
+.tb-btn:disabled{opacity:.5;cursor:default}
+.tb-btn.primary{border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff)}
+.tb-btn.danger{border-color:var(--dsw-alias-state-warning-primary,rgba(240,178,62,.5));color:var(--dsw-alias-state-warning-primary,#f0b23e)}
+.tb-body{flex:1;min-height:120px;overflow:auto;padding:10px 12px 28px;display:flex;flex-direction:column;gap:8px}
+.tb-ws{border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:9px;padding:8px 10px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.03));display:flex;flex-direction:column;gap:6px}
+.tb-ws-row{display:flex;align-items:flex-start;gap:8px;cursor:pointer}
+.tb-ws-row.disabled{cursor:default;opacity:.65}
+.tb-ws-row input{margin:3px 0 0;flex:none;accent-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6)}
+.tb-ws-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.tb-ws-title{font-weight:600;font-size:12.5px}
+.tb-ws-path{font-size:11px;color:var(--dsw-alias-label-secondary,#9aa0a6);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.tb-ws-hint{font-size:11px;color:var(--dsw-alias-label-secondary,#9aa0a6);line-height:1.5}
+.tb-ws-list{display:flex;flex-direction:column;gap:4px;border-top:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.08));padding-top:6px}
+.tb-ws-item{display:flex;align-items:center;gap:6px;font-size:11.5px}
+.tb-ws-item .tb-ws-path{flex:1}
+.tb-note{margin:0;padding:7px 9px;border-radius:7px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));color:var(--dsw-alias-label-secondary,#9aa0a6);font-size:11px;line-height:1.5}
+.tb-feedback{position:sticky;top:0;z-index:2;padding:7px 9px;border-radius:7px;font-size:11.5px;line-height:1.55;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));background:var(--dsw-alias-bg-layer-1,rgba(28,32,40,.96));display:flex;flex-direction:column;gap:6px}
+.tb-feedback.ok{color:var(--dsw-alias-state-success-primary,#3ecf8e);border-color:var(--dsw-alias-state-success-primary,rgba(62,207,142,.4))}
+.tb-feedback.warn{color:var(--dsw-alias-state-warning-primary,#f0b23e);border-color:var(--dsw-alias-state-warning-primary,rgba(240,178,62,.45))}
+.tb-feedback.err{color:var(--dsw-alias-state-error-primary,#ff7a59);border-color:var(--dsw-alias-state-error-primary,rgba(255,122,89,.45))}
+.tb-feedback .tb-actions{display:flex;gap:6px;flex-wrap:wrap}
+.tb-session{border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));border-radius:9px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.03));overflow:hidden}
+.tb-session.current{border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);box-shadow:0 0 0 1px rgba(65,118,230,.2)}
+.tb-session-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.08))}
+.tb-session-title{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:240px}
+.tb-turn{display:flex;flex-direction:column;gap:4px;padding:7px 10px;border-top:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.06))}
+.tb-turn:first-child{border-top:0}
+.tb-turn-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tb-turn-label{font-weight:600;font-size:12px;white-space:nowrap}
+.tb-prompt{color:var(--dsw-alias-label-secondary,#9aa0a6);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;font-size:11.5px}
+.tb-delta{display:inline-flex;gap:5px;font-size:11px;color:var(--dsw-alias-label-secondary,#9aa0a6);flex-wrap:wrap}
+.tb-delta .add{color:var(--dsw-alias-state-success-primary,#3ecf8e)}.tb-delta .mod{color:var(--dsw-alias-state-warning-primary,#f0b23e)}.tb-delta .del{color:var(--dsw-alias-state-error-primary,#ff7a59)}
+.tb-actions{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+.tb-viewtabs{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.tb-viewtab{appearance:none;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));background:transparent;color:var(--dsw-alias-label-secondary,#9aa0a6);border-radius:6px;padding:3px 8px;font-size:11.5px;cursor:pointer;line-height:1.4}
+.tb-viewtab.on{background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.08));color:var(--dsw-alias-label-primary,#e6e6e6);border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6)}
+.tb-canvas{position:relative;overflow:hidden;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));border-radius:12px;background:radial-gradient(circle at 1px 1px, var(--dsw-alias-border-l2,rgba(255,255,255,.10)) 1px, transparent 0) 0 0/22px 22px, var(--dsw-alias-bg-layer-1,rgba(255,255,255,.02));height:clamp(320px,66vh,720px);min-height:240px;cursor:grab;touch-action:none;user-select:none}
+.tb-canvas.expanded{height:min(88vh,1100px);min-height:420px}
+.tb-canvas:active{cursor:grabbing}
+.tb-canvas-toolbar{position:absolute;top:8px;right:8px;z-index:3;display:flex;gap:4px;align-items:center;background:var(--dsw-alias-bg-layer-2,rgba(24,28,36,.85));border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:8px;padding:3px;backdrop-filter:blur(4px)}
+.tb-canvas-btn{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#9aa0a6);border-radius:6px;min-width:22px;height:22px;padding:0 6px;font-size:11.5px;cursor:pointer;line-height:1}
+.tb-canvas-btn.off{opacity:.5}
+.tb-canvas-btn.on{color:var(--dsw-alias-state-success-primary,#3ecf8e)}
+.tb-canvas-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.1));color:var(--dsw-alias-label-primary,#e6e6e6)}
+.tb-world{position:absolute;left:0;top:0;transform-origin:0 0}
+.tb-world-links{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
+.tb-link{fill:none;stroke-width:1.6;opacity:.55}
+.tb-link.fork{stroke-width:2;opacity:.75}
+.tb-link.current{stroke-width:2.6;opacity:1;filter:drop-shadow(0 0 3px currentColor)}
+.tb-lane-label{position:absolute;transform:translateY(-50%);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10.5px;line-height:16px;border:1px solid;border-radius:999px;padding:0 8px;background:var(--dsw-alias-bg-base,#16181d);color:var(--dsw-alias-label-secondary,#9aa0a6);opacity:.85}
+.tb-lane-label.current{opacity:1;font-weight:600}
+.tb-card{position:absolute;width:246px;height:116px;box-sizing:border-box;border-radius:12px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));background:var(--dsw-alias-bg-layer-2,rgba(28,32,40,.96));box-shadow:0 2px 8px rgba(0,0,0,.18);padding:8px 10px;display:flex;flex-direction:column;gap:5px;cursor:pointer;overflow:hidden;transition:box-shadow .12s, border-color .12s, transform .12s}
+.tb-card:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--tb-color,#4d7cfe);opacity:.55;border-radius:12px 0 0 12px}
+.tb-card:hover{transform:translateY(-1px);box-shadow:0 6px 16px rgba(0,0,0,.26)}
+.tb-card.onpath{border-color:color-mix(in srgb, var(--tb-color,#4d7cfe) 55%, transparent)}
+.tb-card.current{border-color:var(--tb-color,#4d7cfe);box-shadow:0 0 0 2px color-mix(in srgb, var(--tb-color,#4d7cfe) 32%, transparent), 0 6px 16px rgba(0,0,0,.24)}
+.tb-card.selected{border-color:var(--tb-color,#4d7cfe);box-shadow:0 0 0 3px color-mix(in srgb, var(--tb-color,#4d7cfe) 42%, transparent), 0 8px 20px rgba(0,0,0,.3)}
+.tb-card-head{display:flex;align-items:center;gap:6px;min-height:18px}
+.tb-card-branch{font-size:10.5px;color:var(--dsw-alias-label-secondary,#9aa0a6);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:96px;line-height:16px}
+.tb-card-badge{font-size:10.5px;font-weight:700;line-height:16px;border-radius:999px;padding:0 7px;color:var(--tb-color,#4d7cfe);border:1px solid color-mix(in srgb, var(--tb-color,#4d7cfe) 55%, transparent);background:color-mix(in srgb, var(--tb-color,#4d7cfe) 12%, transparent);white-space:nowrap}
+.tb-card-spacer{flex:1}
+.tb-card-time{font-size:10px;color:var(--dsw-alias-label-tertiary,#8a919c);white-space:nowrap}
+.tb-card-dot{width:7px;height:7px;border-radius:50%;background:var(--tb-color,#4d7cfe);box-shadow:0 0 0 3px color-mix(in srgb, var(--tb-color,#4d7cfe) 25%, transparent)}
+.tb-card-prompt{font-size:11.5px;line-height:1.45;color:var(--dsw-alias-label-secondary,#9aa0a6);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;flex:1;word-break:break-word}
+.tb-card-foot{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:10px;min-height:16px}
+.tb-card-chip{border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:4px;padding:0 4px;line-height:14px;color:var(--dsw-alias-label-tertiary,#8a919c)}
+.tb-card-chip.manual{border-style:dashed}
+.tb-card-chip.warn{color:var(--dsw-alias-state-warning-primary,#f0b23e);border-color:currentColor}
+.tb-card-action{margin-left:auto;appearance:none;border:1px solid color-mix(in srgb, var(--tb-color,#4d7cfe) 45%, transparent);background:color-mix(in srgb, var(--tb-color,#4d7cfe) 12%, transparent);color:var(--tb-color,#4d7cfe);border-radius:4px;padding:0 5px;line-height:15px;font-size:9.5px;cursor:pointer;white-space:nowrap}
+.tb-card-action:hover{background:color-mix(in srgb, var(--tb-color,#4d7cfe) 24%, transparent)}
+.tb-card-action.danger{border-color:color-mix(in srgb, var(--dsw-alias-state-error-primary,#ff7a59) 55%, transparent);background:color-mix(in srgb, var(--dsw-alias-state-error-primary,#ff7a59) 10%, transparent);color:var(--dsw-alias-state-error-primary,#ff7a59)}
+.tb-card-action.danger:hover{background:color-mix(in srgb, var(--dsw-alias-state-error-primary,#ff7a59) 22%, transparent)}
+.tb-card:active{cursor:grabbing}
+.tb-lane-label{cursor:pointer}
+.tb-canvas-hint{font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8a919c)}
+.tb-tree-section{display:flex;flex-direction:column;gap:8px}
+.tb-legend{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8a919c)}
+.tb-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--dsw-alias-label-tertiary,#8a919c);margin-right:4px;vertical-align:-1px}
+.tb-legend i.manual{background:transparent;border:1.5px dashed var(--dsw-alias-label-tertiary,#8a919c);border-radius:2px;transform:rotate(45deg)}
+.tb-legend i.current{background:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6)}
+.tb-tree-wrap{position:relative;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));border-radius:9px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.02));overflow:auto;max-height:min(52vh,460px);min-height:140px}
+.tb-tree-canvas{position:relative}
+.tb-tree-svg{position:absolute;left:0;top:0;pointer-events:none}
+.tb-link{fill:none;stroke:var(--dsw-alias-border-l3,rgba(255,255,255,.22));stroke-width:1.4}
+.tb-link.current{stroke:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);stroke-width:2.2}
+.tb-band{position:absolute;border-radius:10px;border:1px solid transparent;background:transparent;pointer-events:none}
+.tb-band.current{border-color:rgba(65,118,230,.35);background:rgba(65,118,230,.06)}
+.tb-branch-pill{position:absolute;transform:translate(-50%,-50%);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10.5px;color:var(--dsw-alias-label-secondary,#9aa0a6);border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:999px;padding:1px 8px;background:var(--dsw-alias-bg-layer-1,rgba(20,23,29,.9))}
+.tb-branch-pill.current{color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff);border-color:currentColor}
+.tb-node{position:absolute;transform:translate(-50%,-50%);appearance:none;border-radius:999px;border:1px solid var(--dsw-alias-border-l3,rgba(255,255,255,.3));background:var(--dsw-alias-bg-layer-2,rgba(40,45,55,.95));color:var(--dsw-alias-label-secondary,#9aa0a6);font-size:10px;line-height:1;padding:4px 7px;cursor:pointer;white-space:nowrap;z-index:1}
+.tb-node:hover{border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);color:var(--dsw-alias-label-primary,#e6e6e6)}
+.tb-node.onpath{color:var(--dsw-alias-label-primary,#e6e6e6);border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6)}
+.tb-node.current{box-shadow:0 0 0 2px rgba(65,118,230,.35)}
+.tb-node.selected{background:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);color:#fff;border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6)}
+.tb-node.manual{border-style:dashed;border-radius:5px;transform:translate(-50%,-50%) rotate(45deg)}
+.tb-node.manual span{display:inline-block;transform:rotate(-45deg)}
+.tb-node.start{border-radius:4px}
+.tb-detail{border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:9px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.03));padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.tb-detail-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tb-detail-title{font-weight:600;font-size:12.5px}
+.tb-detail-prompt{color:var(--dsw-alias-label-secondary,#9aa0a6);font-size:11.5px;line-height:1.5;word-break:break-word}
+.tb-cp-row{border-top:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.08));padding-top:6px;display:flex;flex-direction:column;gap:4px}
+.tb-cp-row:first-of-type{border-top:0}
+.tb-cp-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px}
+.tb-cp-phase{font-weight:600;color:var(--dsw-alias-label-primary,#e6e6e6)}
+.tb-hero{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--dsw-alias-label-secondary,#9aa0a6);cursor:pointer;white-space:nowrap;line-height:1.6}
+.tb-hero:hover{color:var(--dsw-alias-label-primary,#e6e6e6)}
+.tb-hero input{margin:0;flex:none;accent-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6)}
+.tb-hero input:disabled{cursor:default}
+.tb-hero-name{max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-tertiary,#8a919c)}
+.tb-pill{appearance:none;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.04));color:var(--dsw-alias-label-secondary,#9aa0a6);border-radius:999px;padding:2px 9px;font-size:11.5px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;line-height:1.5;white-space:nowrap}
+.tb-pill:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.1));color:var(--dsw-alias-label-primary,#e6e6e6)}
+.tb-iconbtn{appearance:none;border:0;background:transparent;color:inherit;display:inline-flex;align-items:center;justify-content:center;padding:4px;border-radius:6px;cursor:pointer}
+.tb-iconbtn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.1))}
+.tb-empty{padding:16px 10px;color:var(--dsw-alias-label-secondary,#9aa0a6);line-height:1.6}
+.tb-inline{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+`
+
+    /** One-time style installation owned by the plugin context. */
+    function installStyles() {
+      if (typeof document === 'undefined') return () => {}
+      const attribute = 'data-plugin-css'
+      const marker = `${ID}/panel.css`
+      if (document.querySelector(`style[${attribute}=${JSON.stringify(marker)}]`) !== null) return () => {}
+      const tag = document.createElement('style')
+      tag.dataset.plugin = ID
+      tag.setAttribute(attribute, marker)
+      tag.textContent = CSS
+      document.head.appendChild(tag)
+      return () => {
+        tag.remove()
+      }
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* icons                                                             */
+    /* ---------------------------------------------------------------- */
+
+    function TimebackIcon(props) {
+      const size = (props && props.size) || 16
+      return h(
+        'svg',
+        {
+          viewBox: '0 0 24 24',
+          width: size,
+          height: size,
+          'aria-hidden': true,
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.7,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        },
+        h('circle', { cx: 12, cy: 12.5, r: 7.6 }),
+        h('path', { d: 'M12 8.2v4.4l2.8 1.7' }),
+        h('path', { d: 'M4.2 6.4v4.1h4.1' }),
+        h('path', { d: 'M4.6 10.4A8.4 8.4 0 0 1 9.6 4.6' }),
+      )
+    }
+
+    function GuideIcon(props) {
+      return TimebackIcon({ size: (props && props.size) || 18 })
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* helpers                                                           */
+    /* ---------------------------------------------------------------- */
+
+    /** Replace `{name}` placeholders in one localized template. */
+    function format(template, values) {
+      return String(template).replace(/\{(\w+)\}/g, (_match, key) => (key in values ? String(values[key]) : `{${key}}`))
+    }
+
+    /** Last path component of an absolute directory, for compact labels. */
+    function baseName(value) {
+      const cleaned = String(value || '').replace(/[\\/]+$/, '')
+      const parts = cleaned.split(/[\\/]/)
+      return parts[parts.length - 1] || cleaned
+    }
+
+    /** One bounded JSON request to the Host route. */
+    async function request(path, options) {
+      const response = await fetch(`${API}/${path}`, {
+        credentials: 'same-origin',
+        headers: { accept: 'application/json', ...(options?.body ? { 'content-type': 'application/json' } : {}) },
+        ...options,
+        ...(options?.body ? { body: JSON.stringify(options.body) } : {}),
+      })
+      let body
+      try {
+        body = await response.json()
+      } catch {
+        throw new Error(`HTTP ${response.status}`)
+      }
+      if (!response.ok || body?.ok === false) {
+        const error = new Error(body?.error || `HTTP ${response.status}`)
+        error.code = body?.code
+        throw error
+      }
+      return body
+    }
+
+    /** Format a checkpoint time; today keeps HH:MM, older adds the date. */
+    function clock(value) {
+      if (!Number.isFinite(value)) return ''
+      try {
+        const date = new Date(value)
+        const sameDay = date.toDateString() === new Date().toDateString()
+        return date.toLocaleString(undefined, sameDay ? { hour: '2-digit', minute: '2-digit' } : { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+      } catch {
+        return ''
+      }
+    }
+
+    /** Localized phase label for one checkpoint. */
+    function phaseLabel(checkpoint, t) {
+      if (checkpoint.phase === 'before') return t('panel.before')
+      if (checkpoint.phase === 'after') return t('panel.after')
+      if (checkpoint.phase === 'manual') return checkpoint.label || t('panel.manual')
+      if (checkpoint.phase === 'inherited') return checkpoint.label || t('panel.inherited')
+      if (checkpoint.phase === 'safety') return checkpoint.label || t('panel.safety')
+      return checkpoint.label || checkpoint.phase
+    }
+
+    /** A checkpoint's user-facing identity: `T3 · 结束后`. */
+    function checkpointName(checkpoint, t) {
+      const phase = phaseLabel(checkpoint, t)
+      return checkpoint.turn === null || checkpoint.turn === undefined ? phase : `T${checkpoint.turn} · ${phase}`
+    }
+
+    /** Group one session's checkpoints into newest-first rows. */
+    function turnRows(checkpoints, t) {
+      const order = { after: 3, before: 1, manual: 4, inherited: 0, safety: 5 }
+      const rows = checkpoints.map((checkpoint) => ({ key: checkpoint.id, checkpoint }))
+      rows.sort((left, right) => {
+        const turnDelta = (left.checkpoint.turn ?? -1) - (right.checkpoint.turn ?? -1)
+        if (turnDelta !== 0) return -turnDelta
+        const phaseDelta = (order[left.checkpoint.phase] ?? 2) - (order[right.checkpoint.phase] ?? 2)
+        if (phaseDelta !== 0) return -phaseDelta
+        return (right.checkpoint.createdAt ?? 0) - (left.checkpoint.createdAt ?? 0)
+      })
+      return {
+        rows: rows.slice(0, MAX_ROWS),
+        total: rows.length,
+        truncated: rows.length > MAX_ROWS,
+        label: (checkpoint) => checkpointName(checkpoint, t),
+      }
+    }
+
+
+    /* ---------------------------------------------------------------- */
+    /* tree canvas: layout + rendering (card canvas, inspired by          */
+    /* node-link conversation maps; original implementation)              */
+    /* ---------------------------------------------------------------- */
+
+    /** Card dimensions and spacing of the conversation canvas. */
+    const CARD_WIDTH = 246
+    const CARD_HEIGHT = 116
+    const CARD_GAP_X = 54
+    const CARD_GAP_Y = 38
+    const CANVAS_PAD = 46
+    /** Maximum turns one canvas renders before pointing at list view. */
+    const MAX_TREE_TURNS = 120
+    /** Lane accents; one branch keeps one colour. */
+    const LANE_COLORS = ['#4d7cfe', '#3ecf8e', '#f0b23e', '#c084fc', '#f472b6', '#38bdf8']
+
+    /**
+     * The part of an element actually visible after every clipping scroll
+     * container above it. Edge auto-pan must use this instead of the element's
+     * geometric box: the canvas can extend below/right of the panel viewport,
+     * which made some edges unreachable and asymmetric.
+     * @param {Element} element - element to measure.
+     * @returns {{left:number,top:number,right:number,bottom:number}|null}
+     */
+    function visibleRect(element) {
+      try {
+        const box = element.getBoundingClientRect()
+        let rect = { left: box.left, top: box.top, right: box.right, bottom: box.bottom }
+        const view = element.ownerDocument?.defaultView ?? window
+        const doc = element.ownerDocument
+        let node = element.parentElement
+        while (node && node !== doc?.body && node !== doc?.documentElement) {
+          const style = view.getComputedStyle(node)
+          const overflow = `${style.overflow} ${style.overflowX} ${style.overflowY}`
+          if (/hidden|auto|scroll|clip/.test(overflow)) {
+            const parent = node.getBoundingClientRect()
+            rect = {
+              left: Math.max(rect.left, parent.left + node.clientLeft),
+              top: Math.max(rect.top, parent.top + node.clientTop),
+              right: Math.min(rect.right, parent.left + node.clientLeft + node.clientWidth),
+              bottom: Math.min(rect.bottom, parent.top + node.clientTop + node.clientHeight),
+            }
+          }
+          node = node.parentElement
+        }
+        rect = {
+          left: Math.max(rect.left, 0),
+          top: Math.max(rect.top, 0),
+          right: Math.min(rect.right, view.innerWidth ?? rect.right),
+          bottom: Math.min(rect.bottom, view.innerHeight ?? rect.bottom),
+        }
+        if (rect.right <= rect.left || rect.bottom <= rect.top) return null
+        return rect
+      } catch {
+        return null
+      }
+    }
+
+    /**
+     * Edge auto-pan intensity for one pointer position.
+     * @param {{x:number,y:number}} pointer - viewport-relative pointer.
+     * @param {{left:number,top:number,right:number,bottom:number}} bounds - viewport box.
+     * @param {number} band - edge band width in CSS px.
+     * @returns {{x:number,y:number}} -1..1 per axis, positive means reveal content
+     *   beyond that edge (left/top positive camera movement).
+     */
+    function edgePanVector(pointer, bounds, band) {
+      const depth = (distanceInside) => (band - Math.min(band, Math.max(0, distanceInside))) / band
+      const leftDepth = pointer.x - bounds.left < band ? depth(pointer.x - bounds.left) : 0
+      const rightDepth = bounds.right - pointer.x < band ? depth(bounds.right - pointer.x) : 0
+      const topDepth = pointer.y - bounds.top < band ? depth(pointer.y - bounds.top) : 0
+      const bottomDepth = bounds.bottom - pointer.y < band ? depth(bounds.bottom - pointer.y) : 0
+      return { x: leftDepth - rightDepth, y: topDepth - bottomDepth }
+    }
+
+    /**
+     * Lay out branch cards left-to-right (turn chain) with one horizontal lane
+     * per branch Session, fork edges from the parent turn card to the child's
+     * first card, and the current root→Session path marked.
+     * @returns {{width:number,height:number,cards:object[],links:object[],lanes:object[],byId:Map,currentKey:string|null,truncated:boolean}}
+     */
+    function layoutTree(sessions, currentSessionId, overrides) {
+      const byId = new Map(sessions.map((session) => [session.sessionId, session]))
+      const laneOf = new Map()
+      for (const session of sessions) {
+        if (laneOf.has(session.sessionId)) continue
+        laneOf.set(session.sessionId, laneOf.size)
+      }
+      const currentPath = new Set()
+      let cursor = byId.get(currentSessionId)
+      const guard = new Set()
+      while (cursor && !guard.has(cursor.sessionId)) {
+        guard.add(cursor.sessionId)
+        currentPath.add(cursor.sessionId)
+        cursor = cursor.parentSessionId ? byId.get(cursor.parentSessionId) : undefined
+      }
+      const cardOverrides = overrides && typeof overrides === 'object' ? overrides : {}
+      const place = (key, natural) => {
+        const override = cardOverrides[key]
+        if (override && Number.isFinite(override.x) && Number.isFinite(override.y)) return { x: override.x, y: override.y }
+        return natural
+      }
+      const cards = []
+      const links = []
+      const lanes = []
+      const cardsBySession = new Map()
+      let truncated = false
+      const cardForTurn = (session, turn) => (cardsBySession.get(session.sessionId) ?? []).find((card) => card.turn === turn) ?? null
+      const lastCardOf = (sessionId) => {
+        const list = cardsBySession.get(sessionId) ?? []
+        return list[list.length - 1] ?? null
+      }
+      for (const session of sessions) {
+        const lane = laneOf.get(session.sessionId) ?? 0
+        const color = LANE_COLORS[lane % LANE_COLORS.length]
+        const y = CANVAS_PAD + lane * (CARD_HEIGHT + CARD_GAP_Y)
+        const onPath = currentPath.has(session.sessionId)
+        const parent = session.parentSessionId ? byId.get(session.parentSessionId) : null
+        let forkCard = null
+        if (parent) {
+          if (Number.isInteger(session.forkAtSeq)) {
+            forkCard =
+              (cardsBySession.get(parent.sessionId) ?? []).find((card) =>
+                card.checkpoints.some((checkpoint) => checkpoint.seq === session.forkAtSeq),
+              ) ?? null
+          }
+          forkCard = forkCard ?? lastCardOf(parent.sessionId)
+        }
+        let x = CANVAS_PAD
+        if (forkCard) x = forkCard.x + CARD_WIDTH + CARD_GAP_X
+        const groups = new Map()
+        const looseManuals = []
+        const startCheckpoints = []
+        for (const checkpoint of session.checkpoints ?? []) {
+          if (checkpoint.phase === 'inherited') {
+            startCheckpoints.push(checkpoint)
+            continue
+          }
+          if (!Number.isInteger(checkpoint.turn)) {
+            if (checkpoint.phase === 'manual') looseManuals.push(checkpoint)
+            continue
+          }
+          const group = groups.get(checkpoint.turn) ?? { turn: checkpoint.turn, manual: [] }
+          if (checkpoint.phase === 'before') group.before = checkpoint
+          else if (checkpoint.phase === 'after') group.after = checkpoint
+          else if (checkpoint.phase === 'manual') group.manual.push(checkpoint)
+          else if (checkpoint.phase === 'safety') group.safety = checkpoint
+          groups.set(checkpoint.turn, group)
+        }
+        const turns = [...groups.keys()].sort((left, right) => left - right)
+        const shown = []
+        for (const turn of turns) {
+          if (turn > MAX_TREE_TURNS) {
+            truncated = true
+            continue
+          }
+          shown.push(turn)
+        }
+        const sessionCards = []
+        const pushCard = (card) => {
+          const placed = place(card.key, { x: card.x, y: card.y })
+          card.x = placed.x
+          card.y = placed.y
+          sessionCards.push(card)
+          cards.push(card)
+        }
+        if (startCheckpoints.length > 0) {
+          const prompt = startCheckpoints.find((checkpoint) => checkpoint.prompt)?.prompt ?? null
+          pushCard({
+            key: `${session.sessionId}:start`,
+            kind: 'start',
+            sessionId: session.sessionId,
+            sessionTitle: session.title || `${session.sessionId.slice(0, 8)}…`,
+            lane,
+            color,
+            x,
+            y,
+            label: '起点',
+            title: `${session.title || session.sessionId.slice(0, 8)} · 分支起点`,
+            prompt,
+            checkpoints: startCheckpoints,
+            onPath,
+            createdAt: startCheckpoints[0]?.createdAt ?? null,
+          })
+          x += CARD_WIDTH + CARD_GAP_X
+        }
+        for (const turn of shown) {
+          const group = groups.get(turn)
+          const list = []
+          if (group.before) list.push(group.before)
+          if (group.safety) list.push(group.safety)
+          if (group.after) list.push(group.after)
+          for (const manual of group.manual ?? []) list.push(manual)
+          const prompt = group.after?.prompt ?? group.before?.prompt ?? null
+          pushCard({
+            key: `${session.sessionId}:turn:${turn}`,
+            kind: 'turn',
+            sessionId: session.sessionId,
+            sessionTitle: session.title || `${session.sessionId.slice(0, 8)}…`,
+            lane,
+            color,
+            x,
+            y,
+            turn,
+            label: `T${turn}`,
+            title: `${session.title || session.sessionId.slice(0, 8)} · 第 ${turn} 回合${prompt ? ` · ${prompt}` : ''}`,
+            prompt,
+            checkpoints: list,
+            manualCount: group.manual?.length ?? 0,
+            onPath,
+            createdAt: group.after?.createdAt ?? group.before?.createdAt ?? null,
+          })
+          x += CARD_WIDTH + CARD_GAP_X
+        }
+        for (const manual of looseManuals) {
+          pushCard({
+            key: `${session.sessionId}:manual:${manual.id}`,
+            kind: 'manual',
+            sessionId: session.sessionId,
+            sessionTitle: session.title || `${session.sessionId.slice(0, 8)}…`,
+            lane,
+            color,
+            x,
+            y,
+            label: '手动',
+            title: `${session.title || session.sessionId.slice(0, 8)} · 手动检查点`,
+            prompt: manual.prompt ?? null,
+            checkpoints: [manual],
+            onPath,
+            createdAt: manual.createdAt ?? null,
+          })
+          x += CARD_WIDTH + CARD_GAP_X
+        }
+        cardsBySession.set(session.sessionId, sessionCards)
+        for (let index = 1; index < sessionCards.length; index += 1) {
+          const from = sessionCards[index - 1]
+          const to = sessionCards[index]
+          links.push({
+            key: `${session.sessionId}:chain:${index}`,
+            kind: 'chain',
+            current: onPath,
+            color,
+            d: connectorPath(
+              { x: from.x + CARD_WIDTH, y: from.y + CARD_HEIGHT / 2 },
+              { x: to.x, y: to.y + CARD_HEIGHT / 2 },
+            ),
+          })
+        }
+        if (forkCard && sessionCards.length > 0) {
+          const first = sessionCards[0]
+          links.push({
+            key: `${session.sessionId}:fork`,
+            kind: 'fork',
+            current: onPath && currentPath.has(session.parentSessionId),
+            color,
+            d: connectorPath(
+              { x: forkCard.x + CARD_WIDTH, y: forkCard.y + CARD_HEIGHT / 2 },
+              { x: first.x, y: first.y + CARD_HEIGHT / 2 },
+            ),
+          })
+        }
+        if (sessionCards.length > 0) {
+          lanes.push({
+            key: `${session.sessionId}:lane`,
+            sessionId: session.sessionId,
+            title: session.title || `${session.sessionId.slice(0, 10)}…`,
+            x: sessionCards[0].x,
+            y: y - 26,
+            width: Math.max(CARD_WIDTH, x - CARD_GAP_X - sessionCards[0].x),
+            current: session.sessionId === currentSessionId,
+            onPath,
+            color,
+          })
+        }
+      }
+      const currentCards = cardsBySession.get(currentSessionId) ?? []
+      const currentKey = currentCards.length > 0 ? currentCards[currentCards.length - 1].key : cards.length > 0 ? cards[cards.length - 1].key : null
+      for (const card of cards) card.isCurrentPosition = card.key === currentKey
+      const minX = cards.length === 0 ? 0 : Math.min(...cards.map((card) => card.x))
+      const minY = cards.length === 0 ? 0 : Math.min(...cards.map((card) => card.y))
+      const maxX = cards.length === 0 ? 320 : Math.max(...cards.map((card) => card.x + CARD_WIDTH))
+      const maxY = cards.length === 0 ? 220 : Math.max(...cards.map((card) => card.y + CARD_HEIGHT))
+      // Cards may carry negative coordinates after a drag. The world layer keeps
+      // a fixed origin (no per-frame offset feedback) so dragging behaves the
+      // same in every direction; the camera translate reveals negative space.
+      const width = maxX + CANVAS_PAD
+      const height = maxY + CANVAS_PAD
+      return { width, height, minX, minY, maxX, maxY, cards, links, lanes, byId, currentKey, truncated }
+    }
+
+    /** A cubic connector from one card edge to another. */
+    function connectorPath(from, to) {
+      const bend = Math.min(110, Math.max(36, Math.abs(to.x - from.x) * 0.2))
+      return `M ${from.x} ${from.y} C ${from.x + bend} ${from.y}, ${to.x - bend} ${to.y}, ${to.x} ${to.y}`
+    }
+
+    /** One card of the conversation canvas. */
+    function CanvasCard({ card, t, selectedKey, onSelect, onOpen, onBranch, onPrune, onDragStart, suppressClickRef }) {
+      const files = (card.checkpoints ?? []).reduce(
+        (total, checkpoint) => ({
+          added: total.added + (checkpoint.files?.added ?? 0),
+          modified: total.modified + (checkpoint.files?.modified ?? 0),
+          deleted: total.deleted + (checkpoint.files?.deleted ?? 0),
+        }),
+        { added: 0, modified: 0, deleted: 0 },
+      )
+      const phaseChips = []
+      for (const checkpoint of card.checkpoints ?? []) {
+        if (checkpoint.phase === 'before') phaseChips.push('前')
+        else if (checkpoint.phase === 'after') phaseChips.push('后')
+        else if (checkpoint.phase === 'manual') phaseChips.push('手动')
+        else if (checkpoint.phase === 'inherited') phaseChips.push('起点')
+        else if (checkpoint.phase === 'safety') phaseChips.push('安全')
+      }
+      const hasSnapshot = (card.checkpoints ?? []).some((checkpoint) => checkpoint.hasSnapshot !== false && checkpoint.hasSnapshot)
+      const branchTarget = [...(card.checkpoints ?? [])].reverse().find((checkpoint) => Number.isInteger(checkpoint.seq) && checkpoint.phase !== 'before')
+      const consumeClick = () => {
+        if (suppressClickRef?.current) {
+          suppressClickRef.current = false
+          return true
+        }
+        return false
+      }
+      return h(
+        'article',
+        {
+          key: card.key,
+          className: `tb-card${card.onPath ? ' onpath' : ''}${card.isCurrentPosition ? ' current' : ''}${card.key === selectedKey ? ' selected' : ''}`,
+          style: { left: card.x, top: card.y, '--tb-color': card.color },
+          title: card.title,
+          role: 'button',
+          tabIndex: 0,
+          'aria-label': card.title,
+          onClick: (event) => {
+            event.stopPropagation()
+            if (consumeClick()) return
+            onSelect(card.key)
+          },
+          onDoubleClick: (event) => {
+            event.stopPropagation()
+            if (consumeClick()) return
+            if (typeof onOpen === 'function') onOpen(card.sessionId)
+          },
+          onPointerDown: (event) => {
+            if (typeof onDragStart === 'function') onDragStart(event, card)
+          },
+          onKeyDown: (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              onSelect(card.key)
+            }
+          },
+        },
+        h(
+          'div',
+          { className: 'tb-card-head' },
+          h('span', { className: 'tb-card-badge' }, card.label),
+          h('span', { className: 'tb-card-branch', title: card.sessionTitle, style: { color: card.color } }, card.sessionTitle),
+          h('span', { className: 'tb-card-spacer' }),
+          card.createdAt ? h('span', { className: 'tb-card-time' }, clock(card.createdAt)) : null,
+          card.isCurrentPosition ? h('span', { className: 'tb-card-dot', title: t('panel.current') }) : null,
+        ),
+        h('div', { className: 'tb-card-prompt' }, card.prompt || t('tree.noPrompt')),
+        h(
+          'div',
+          { className: 'tb-card-foot' },
+          ...phaseChips.map((chip, index) => h('span', { key: `phase-${index}`, className: 'tb-card-chip' }, chip)),
+          files.added || files.modified || files.deleted
+            ? h(
+                'span',
+                { className: 'tb-delta' },
+                files.added ? h('span', { className: 'add' }, `+${files.added}`) : null,
+                files.modified ? h('span', { className: 'mod' }, `~${files.modified}`) : null,
+                files.deleted ? h('span', { className: 'del' }, `-${files.deleted}`) : null,
+              )
+            : null,
+          card.manualCount ? h('span', { className: 'tb-card-chip manual' }, `手动×${card.manualCount}`) : null,
+          hasSnapshot ? null : h('span', { className: 'tb-card-chip warn' }, t('detail.noSnapshot')),
+          branchTarget && typeof onBranch === 'function'
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'tb-card-action',
+                  title: t('tree.branchHint'),
+                  onClick: (event) => {
+                    event.stopPropagation()
+                    onBranch(card, branchTarget)
+                  },
+                },
+                `⑂ ${t('tree.branch')}`,
+              )
+            : null,
+          branchTarget && typeof onPrune === 'function'
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'tb-card-action danger',
+                  title: t('tree.pruneHint'),
+                  onClick: (event) => {
+                    event.stopPropagation()
+                    onPrune(card, branchTarget)
+                  },
+                },
+                `✕ ${t('tree.prune')}`,
+              )
+            : null,
+        ),
+      )
+    }
+
+    /** Render the pannable/zoomable conversation canvas. */
+    function TreeCanvas({
+      layout,
+      t,
+      selectedKey,
+      onSelect,
+      onOpen,
+      onBranch,
+      onDragStart,
+      onResetLayout,
+      autoPan,
+      panSpeed,
+      onToggleAutoPan,
+      onCyclePanSpeed,
+      expanded,
+      onToggleExpand,
+      onPrune,
+      suppressClickRef,
+      viewportRef,
+      worldRef,
+      onPointerDown,
+      onZoomIn,
+      onZoomOut,
+      onFit,
+      zoom,
+    }) {
+      if (!layout || layout.cards.length === 0) {
+        return h('div', { className: 'tb-empty' }, t('tree.empty'))
+      }
+      return h(
+        'div',
+        { className: `tb-canvas${expanded ? ' expanded' : ''}`, ref: viewportRef, onPointerDown },
+        h(
+          'div',
+          { className: 'tb-canvas-toolbar' },
+          h('button', { type: 'button', className: 'tb-canvas-btn', title: t('tree.zoomOut'), onClick: onZoomOut }, '−'),
+          h('button', { type: 'button', className: 'tb-canvas-btn', title: t('tree.resetZoom'), onClick: onFit }, `${Math.round(zoom * 100)}%`),
+          h('button', { type: 'button', className: 'tb-canvas-btn', title: t('tree.zoomIn'), onClick: onZoomIn }, '+'),
+          h('button', { type: 'button', className: 'tb-canvas-btn', title: t('tree.fit'), onClick: onFit }, t('tree.fitShort')),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: `tb-canvas-btn${autoPan ? '' : ' off'}`,
+              title: t('tree.autoPanHint'),
+              'aria-pressed': autoPan,
+              onClick: onToggleAutoPan,
+            },
+            autoPan ? t('tree.autoPanOn') : t('tree.autoPanOff'),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: `tb-canvas-btn${panSpeed === 'fast' ? ' on' : ''}`,
+              title: t('tree.panSpeedHint'),
+              onClick: onCyclePanSpeed,
+            },
+            panSpeed === 'slow' ? t('tree.panSpeedSlow') : panSpeed === 'fast' ? t('tree.panSpeedFast') : t('tree.panSpeedNormal'),
+          ),
+          h('button', { type: 'button', className: 'tb-canvas-btn', title: t('tree.resetLayoutHint'), onClick: onResetLayout }, t('tree.resetLayout')),
+          h('button', { type: 'button', className: 'tb-canvas-btn', title: t('tree.expandHint'), onClick: onToggleExpand }, expanded ? '⤡' : '⤢'),
+        ),
+        h(
+          'div',
+          {
+            className: 'tb-world',
+            ref: worldRef,
+            style: { width: layout.width, height: layout.height },
+          },
+          h(
+            'svg',
+            { className: 'tb-world-links', width: layout.width, height: layout.height, 'aria-hidden': true },
+            ...layout.links.map((link) =>
+              h('path', {
+                key: link.key,
+                className: `tb-link${link.current ? ' current' : ''}${link.kind === 'fork' ? ' fork' : ''}`,
+                d: link.d,
+                style: { stroke: link.color },
+              }),
+            ),
+          ),
+          ...layout.cards.map((card) =>
+            CanvasCard({ card, t, selectedKey, onSelect, onOpen, onBranch, onPrune, onDragStart, suppressClickRef }),
+          ),
+        ),
+      )
+    }
+
+
+    /** Checkpoint action rows for one canvas card. */
+    function checkpointRows({ node, t, act, busy, gitOff, session, currentSessionId }) {
+      const baseDisabled = busy !== '' || node.sessionId !== currentSessionId || session?.running === true
+      const reason = busy !== ''
+        ? t('panel.reasonBusy')
+        : node.sessionId !== currentSessionId
+          ? t('detail.notCurrent')
+          : session?.running
+            ? t('detail.running')
+            : ''
+      const rows = []
+      for (const checkpoint of node.checkpoints ?? []) {
+        const label =
+          checkpoint.phase === 'before'
+            ? t('detail.before')
+            : checkpoint.phase === 'after'
+              ? t('detail.after')
+              : checkpoint.phase === 'safety'
+                ? t('detail.safety')
+                : checkpoint.phase === 'inherited'
+                  ? t('detail.start')
+                  : checkpoint.phase === 'manual'
+                    ? t('detail.manual')
+                    : checkpoint.phase
+        const canFiles = checkpoint.hasSnapshot === true && !gitOff
+        const canBranch = Number.isInteger(checkpoint.seq)
+        const afterLike = checkpoint.phase !== 'before'
+        const files = checkpoint.files
+        const capped = files?.truncated ? '+' : ''
+        rows.push(
+          h(
+            'div',
+            { key: checkpoint.id, className: 'tb-cp-row' },
+            h(
+              'div',
+              { className: 'tb-cp-head' },
+              h('span', { className: 'tb-cp-phase' }, label),
+              checkpoint.createdAt ? h('span', { className: 'tb-muted tb-small' }, clock(checkpoint.createdAt)) : null,
+              checkpoint.hasSnapshot === false ? h('span', { className: 'tb-chip warn' }, t('detail.noSnapshot')) : null,
+              files
+                ? h(
+                    'span',
+                    { className: 'tb-delta', title: t('panel.filesCapped') },
+                    files.added ? h('span', { className: 'add' }, `+${files.added}${capped}`) : null,
+                    files.modified ? h('span', { className: 'mod' }, `~${files.modified}${capped}`) : null,
+                    files.deleted ? h('span', { className: 'del' }, `-${files.deleted}${capped}`) : null,
+                  )
+                : null,
+              h(
+                'span',
+                { className: 'tb-actions' },
+                afterLike && canFiles && canBranch
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'tb-btn danger',
+                        disabled: baseDisabled,
+                        title: reason || t('panel.rewind'),
+                        onClick: () => act('rewind', checkpoint),
+                      },
+                      t('panel.rewind'),
+                    )
+                  : null,
+                canFiles
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'tb-btn',
+                        disabled: baseDisabled,
+                        title: reason || t('panel.rewindFiles'),
+                        onClick: () => act('restore-files', checkpoint),
+                      },
+                      t('panel.rewindFiles'),
+                    )
+                  : null,
+                afterLike && canBranch
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'tb-btn',
+                        disabled: baseDisabled,
+                        title: reason || t('panel.branchOnly'),
+                        onClick: () => act('rewind', checkpoint, 'branch-only'),
+                      },
+                      t('panel.branchOnly'),
+                    )
+                  : null,
+              ),
+            ),
+            checkpoint.phase === 'before' ? h('div', { className: 'tb-ws-hint' }, t('detail.beforeHint')) : null,
+          ),
+        )
+      }
+      return rows
+    }
+
+    /** Detail card for the selected canvas card. */
+    function renderCheckpointDetail({ node, layout, t, act, busy, gitOff, currentSessionId }) {
+      if (!node) return h('div', { className: 'tb-detail' }, h('div', { className: 'tb-ws-hint' }, t('detail.empty')))
+      const session = layout?.byId?.get(node.sessionId)
+      const title =
+        node.kind === 'turn'
+          ? format(t('detail.turn'), { turn: node.turn })
+          : node.kind === 'start'
+            ? t('detail.start')
+            : t('detail.manual')
+      return h(
+        'div',
+        { className: 'tb-detail' },
+        h(
+          'div',
+          { className: 'tb-detail-head' },
+          h('span', { className: 'tb-detail-title' }, `${session?.title || node.sessionId.slice(0, 10)} · ${title}`),
+          node.onPath ? h('span', { className: 'tb-chip ok' }, t('panel.current')) : null,
+        ),
+        node.prompt ? h('div', { className: 'tb-detail-prompt' }, `“${node.prompt}”`) : null,
+        ...checkpointRows({ node, t, act, busy, gitOff, session, currentSessionId }),
+      )
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* panel                                                             */
+    /* ---------------------------------------------------------------- */
+
+    function TimebackPanel(props) {
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      const t = typeof props?.t === 'function' ? props.t : (key) => key
+      const [state, setState] = React.useState({ loading: true, data: null, error: null })
+      const [tick, setTick] = React.useState(0)
+      const [busy, setBusy] = React.useState('')
+      const [feedback, setFeedback] = React.useState(null)
+      const [view, setView] = React.useState('tree')
+      const [selectedKey, setSelectedKey] = React.useState(null)
+      const [zoom, setZoom] = React.useState(1)
+      const [canvasExpanded, setCanvasExpanded] = React.useState(false)
+      const [autoPan, setAutoPan] = React.useState(() => {
+        try {
+          const raw = window.localStorage.getItem('dsh-timeback:auto-pan')
+          return raw === null ? true : raw === '1'
+        } catch {
+          return true
+        }
+      })
+      const autoPanRef = React.useRef(autoPan)
+      autoPanRef.current = autoPan
+      const [panSpeed, setPanSpeed] = React.useState(() => {
+        try {
+          const raw = window.localStorage.getItem('dsh-timeback:auto-pan-speed')
+          return raw === 'slow' || raw === 'fast' ? raw : 'normal'
+        } catch {
+          return 'normal'
+        }
+      })
+      const panSpeedRef = React.useRef(panSpeed)
+      panSpeedRef.current = panSpeed
+      const viewportRef = React.useRef(null)
+      const worldRef = React.useRef(null)
+      const cameraRef = React.useRef({ x: 0, y: 0, scale: 1 })
+      const fittedRef = React.useRef('')
+      const layoutRef = React.useRef(null)
+      const applyCameraRef = React.useRef(() => {})
+      const [positions, setPositions] = React.useState({})
+      const positionsRef = React.useRef({})
+      const suppressClickRef = React.useRef(false)
+      const draggingRef = React.useRef(false)
+      const busyRef = React.useRef('')
+      const currentCardRef = React.useRef(null)
+      const scrolledFor = React.useRef('')
+
+      React.useEffect(() => {
+        setState({ loading: true, data: null, error: null })
+        setFeedback(null)
+        setBusy('')
+        setSelectedKey(null)
+        busyRef.current = ''
+        cameraRef.current = { x: 0, y: 0, scale: 1 }
+        fittedRef.current = ''
+      }, [sessionId])
+
+      React.useEffect(() => {
+        if (!sessionId) return undefined
+        let disposed = false
+        let controller = null
+        const load = async (silent) => {
+          if (busyRef.current !== '') return
+          if (controller) controller.abort()
+          controller = new AbortController()
+          if (!silent) setState((previous) => ({ ...previous, loading: true }))
+          try {
+            const response = await fetch(`${API}/tree?session=${encodeURIComponent(sessionId)}`, {
+              credentials: 'same-origin',
+              headers: { accept: 'application/json' },
+              signal: controller.signal,
+            })
+            const body = await response.json()
+            if (disposed) return
+            if (!response.ok || body?.ok === false) throw new Error(body?.error || `HTTP ${response.status}`)
+            if (body.currentSessionId !== sessionId) return
+            setState({ loading: false, data: body, error: null })
+            if (scrolledFor.current !== sessionId) {
+              scrolledFor.current = sessionId
+              window.setTimeout(() => {
+                try {
+                  currentCardRef.current?.scrollIntoView({ block: 'nearest' })
+                } catch {
+                  // Scrolling is a convenience.
+                }
+              }, 30)
+            }
+          } catch (error) {
+            if (disposed || error?.name === 'AbortError') return
+            setState((previous) => ({ ...previous, loading: false, error: error?.message || String(error) }))
+          }
+        }
+        load(false)
+        const timer = setInterval(() => {
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+          load(true)
+        }, REFRESH_MS)
+        const onVisible = () => {
+          if (typeof document !== 'undefined' && document.visibilityState === 'visible') load(true)
+        }
+        if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
+        return () => {
+          disposed = true
+          clearInterval(timer)
+          if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
+          if (controller) controller.abort()
+        }
+      }, [sessionId, tick])
+
+      const disabledReason = (session) => {
+        if (busy !== '') return t('panel.reasonBusy')
+        if (session && !session.isCurrent) return t('panel.reasonNotCurrent')
+        if (session?.running) return t('panel.reasonRunning')
+        return ''
+      }
+
+      const act = async (action, checkpoint, mode, targetSessionId, existingChildSessionId) => {
+        const data = state.data
+        if (!data || data.currentSessionId !== sessionId) return
+        const actionSessionId = targetSessionId || sessionId
+        const who = checkpoint ? checkpointName(checkpoint, t) : ''
+        let message
+        if (action === 'checkpoint') message = t('panel.confirmCheckpoint')
+        else if (action === 'prune') message = format(t('panel.confirmPrune'), { who })
+        else if (mode === 'branch-only') message = format(t('panel.confirmBranchOnly'), { who })
+        else if (action === 'restore-files') message = format(t('panel.confirmFiles'), { who, warning: t('panel.deleteWarning') })
+        else message = format(t('panel.confirmRewind'), { who, warning: t('panel.deleteWarning') })
+        if (!window.confirm(message)) return
+        const busyKey = checkpoint ? checkpoint.id : action
+        setBusy(busyKey)
+        busyRef.current = busyKey
+        setFeedback(null)
+        try {
+          if (action === 'checkpoint') {
+            await request('action', { method: 'POST', body: { action: 'checkpoint', sessionId } })
+            setFeedback({ tone: 'ok', text: t('panel.doneCheckpoint') })
+          } else {
+            let body
+            if (action === 'prune') {
+              body = {
+                action: 'prune',
+                sessionId: actionSessionId,
+                checkpointId: checkpoint.id,
+                mode: mode === 'branch-only' ? 'branch-only' : 'branch-and-files',
+                ...(existingChildSessionId ? { childSessionId: existingChildSessionId } : {}),
+              }
+            } else {
+              const isFileAction = action === 'restore-files' || mode === 'files-only'
+              body = { action: isFileAction ? 'restore-files' : 'rewind', sessionId: actionSessionId, checkpointId: checkpoint.id }
+              if (mode) body.mode = mode
+            }
+            const result = await request('action', { method: 'POST', body })
+            let tone = 'ok'
+            const details = []
+            if (result.restore) {
+              details.push(format(t('panel.doneRestore'), { restored: result.restore.restored ?? 0, deleted: result.restore.deleted ?? 0 }))
+              if (Array.isArray(result.restore.failed) && result.restore.failed.length > 0) {
+                tone = 'warn'
+                details.push(format(t('panel.failedPaths'), { count: result.restore.failed.length }))
+              }
+              if (result.restore.skipped > 0) {
+                tone = 'warn'
+                details.push(format(t('panel.keptFiles'), { count: result.restore.skipped }))
+              }
+            }
+            if (action === 'prune') {
+              const archived = Array.isArray(result.archived) ? result.archived.length : 0
+              if (archived > 0) details.push(format(t('panel.pruneArchived'), { count: archived }))
+              if (Array.isArray(result.failed) && result.failed.length > 0) {
+                tone = 'warn'
+                details.push(format(t('panel.pruneFailed'), { count: result.failed.length }))
+              }
+              details.push(t('panel.donePrune'))
+            } else if (result.childSessionId) {
+              details.push(t('panel.doneBranch'))
+            }
+            if (result.safetyCheckpointId) details.push(t('panel.safetySaved'))
+            if (result.warning) details.push(result.warning)
+            const pruneCandidate =
+              action === 'rewind' && result.childSessionId ? { sessionId: actionSessionId, checkpoint } : null
+            setFeedback({
+              tone,
+              text: details.join(' · '),
+              childSessionId: result.childSessionId,
+              safetyCheckpointId: result.safetyCheckpointId,
+              pruneCandidate,
+            })
+            if (action === 'prune' && result.childSessionId) openChild(result.childSessionId)
+          }
+          setTick((value) => value + 1)
+        } catch (error) {
+          setFeedback({ tone: 'err', text: t('panel.errorCode').replace('{error}', error?.message || String(error)).replace('{code}', error?.code || 'timeback/failed') })
+        } finally {
+          setBusy('')
+          busyRef.current = ''
+        }
+      }
+
+      const toggleWorkspace = async (enabled, explicitCwd) => {
+        if (busyRef.current !== '') return
+        const data = state.data
+        const targetCwd = explicitCwd ?? data?.workspace?.cwd
+        setBusy('workspace')
+        busyRef.current = 'workspace'
+        setFeedback(null)
+        try {
+          const result = await request('action', {
+            method: 'POST',
+            body: {
+              action: 'set-workspace',
+              ...(explicitCwd ? { cwd: explicitCwd } : { sessionId }),
+              enabled,
+            },
+          })
+          setFeedback({ tone: 'ok', text: enabled ? t('panel.workspaceEnabled') : t('panel.workspaceDisabled') })
+          setTick((value) => value + 1)
+          return result
+        } catch (error) {
+          setFeedback({ tone: 'err', text: t('panel.errorCode').replace('{error}', error?.message || String(error)).replace('{code}', error?.code || 'timeback/failed') })
+        } finally {
+          setBusy('')
+          busyRef.current = ''
+        }
+        return null
+      }
+
+      const openChild = (childSessionId) => {
+        try {
+          if (typeof openSessionBridge === 'function') openSessionBridge(childSessionId)
+        } catch {
+          // Navigation is a convenience; the branch already exists.
+        }
+      }
+
+      /** Apply the current camera to the world layer. */
+      const applyCamera = (announceZoom) => {
+        const world = worldRef.current
+        if (world) {
+          const camera = cameraRef.current
+          world.style.transform = `translate(${camera.x}px, ${camera.y}px) scale(${camera.scale})`
+        }
+        if (announceZoom) setZoom(cameraRef.current.scale)
+      }
+      applyCameraRef.current = () => applyCamera(true)
+
+      /** Fit the layout into the viewport. */
+      const fitCanvas = () => {
+        const viewport = viewportRef.current
+        const current = layoutRef.current
+        if (!viewport || !current || current.cards.length === 0) return
+        const width = viewport.clientWidth || 360
+        const height = viewport.clientHeight || 320
+        const spanX = Math.max(1, current.maxX - current.minX)
+        const spanY = Math.max(1, current.maxY - current.minY)
+        const scale = Math.min(1.15, Math.max(0.35, Math.min((width - 28) / spanX, (height - 28) / spanY)))
+        cameraRef.current = {
+          scale,
+          x: (width - spanX * scale) / 2 - current.minX * scale,
+          y: (height - spanY * scale) / 2 - current.minY * scale,
+        }
+        applyCamera(true)
+      }
+
+      /** Zoom around one viewport point. */
+      const zoomAtPoint = (px, py, factor) => {
+        const camera = cameraRef.current
+        const next = Math.min(1.9, Math.max(0.28, camera.scale * factor))
+        const ratio = next / camera.scale
+        cameraRef.current = { scale: next, x: px - (px - camera.x) * ratio, y: py - (py - camera.y) * ratio }
+        applyCamera(true)
+      }
+
+      /** Zoom around the viewport centre (toolbar buttons). */
+      const zoomCanvas = (factor) => {
+        const viewport = viewportRef.current
+        if (!viewport) return
+        zoomAtPoint((viewport.clientWidth || 360) / 2, (viewport.clientHeight || 320) / 2, factor)
+      }
+
+      /** Pointer drag on empty canvas pans the world layer. */
+      const onCanvasPointerDown = (event) => {
+        if (event.button !== 0) return
+        const target = event.target
+        if (target?.closest?.('.tb-card') || target?.closest?.('.tb-canvas-toolbar')) return
+        const viewport = viewportRef.current
+        if (!viewport) return
+        event.preventDefault()
+        const startX = event.clientX
+        const startY = event.clientY
+        const startCamera = { ...cameraRef.current }
+        let frame = 0
+        let pending = null
+        const move = (next) => {
+          pending = { x: startCamera.x + next.clientX - startX, y: startCamera.y + next.clientY - startY }
+          if (frame !== 0) return
+          frame = window.requestAnimationFrame(() => {
+            frame = 0
+            if (pending === null) return
+            cameraRef.current = { ...cameraRef.current, ...pending }
+            applyCamera(false)
+          })
+        }
+        const finish = () => {
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', finish)
+          window.removeEventListener('pointercancel', finish)
+          if (frame !== 0) {
+            window.cancelAnimationFrame(frame)
+            frame = 0
+          }
+          if (pending !== null) {
+            cameraRef.current = { ...cameraRef.current, ...pending }
+            applyCamera(false)
+          }
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', finish)
+        window.addEventListener('pointercancel', finish)
+      }
+
+      const undoRestore = (safetyCheckpointId) => {
+        const data = state.data
+        if (!data) return
+        const checkpoint = data.sessions.flatMap((session) => session.checkpoints).find((entry) => entry.id === safetyCheckpointId)
+        if (!checkpoint) {
+          setFeedback({ tone: 'warn', text: t('panel.undoUnavailable') })
+          return
+        }
+        act('restore-files', checkpoint)
+      }
+
+      const data = state.data
+      const sessions = data?.sessions ?? []
+      const checkpointTotal = sessions.reduce((total, session) => total + (session.checkpointCount ?? session.checkpoints?.length ?? 0), 0)
+      const gitOff = data?.git === false
+      const layout = data ? layoutTree(sessions, data.currentSessionId, positions) : null
+      layoutRef.current = layout
+      const clientVersion = BUILD.split('+')[0]
+      const serverVersion = typeof data?.serverVersion === 'string' ? data.serverVersion : null
+      const staleBundle = Boolean(serverVersion && clientVersion !== serverVersion)
+      const fallbackNode =
+        layout?.cards.filter((card) => card.sessionId === data?.currentSessionId).slice(-1)[0] ?? layout?.cards.slice(-1)[0] ?? null
+      const selectedNode = (selectedKey ? layout?.cards.find((card) => card.key === selectedKey) : null) ?? fallbackNode
+      const effectiveSelectedKey = selectedNode?.key ?? null
+
+      // Fit the canvas the first time a layout (or Session) appears.
+      React.useEffect(() => {
+        if (view !== 'tree' || !data || !layout || layout.cards.length === 0) return
+        if (draggingRef.current) return
+        const key = `${data.currentSessionId}:${layout.width}x${layout.height}`
+        if (fittedRef.current === key) return
+        fittedRef.current = key
+        window.requestAnimationFrame(() => fitCanvas())
+        // fitCanvas only reads refs; it is intentionally excluded from deps.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [view, data?.currentSessionId, layout?.width, layout?.height])
+
+      const positionsKey = data?.rootSessionId ? `dsh-timeback:card-positions:${data.rootSessionId}` : null
+
+      // Restore dragged card positions for this branch family.
+      React.useEffect(() => {
+        if (!positionsKey) return
+        let saved = {}
+        try {
+          const raw = window.localStorage.getItem(positionsKey)
+          if (raw) saved = JSON.parse(raw)
+        } catch {
+          saved = {}
+        }
+        if (saved === null || typeof saved !== 'object' || Array.isArray(saved)) saved = {}
+        positionsRef.current = saved
+        setPositions(saved)
+      }, [positionsKey])
+
+      // Wheel zoom must be non-passive, so it is bound directly to the viewport.
+      React.useEffect(() => {
+        const viewport = viewportRef.current
+        if (!viewport || view !== 'tree' || !data) return undefined
+        const onWheel = (event) => {
+          event.preventDefault()
+          const bounds = viewport.getBoundingClientRect()
+          zoomAtPoint(event.clientX - bounds.left, event.clientY - bounds.top, Math.exp(-event.deltaY * 0.0014))
+        }
+        viewport.addEventListener('wheel', onWheel, { passive: false })
+        return () => viewport.removeEventListener('wheel', onWheel)
+      }, [view, data?.currentSessionId, layout?.width, layout?.height])
+
+      if (!sessionId) {
+        return h('div', { className: 'tb-panel' }, h('div', { className: 'tb-empty' }, t('panel.noSession')))
+      }
+
+      /** Persist dragged card positions for this branch family. */
+      const storePositions = (next, persist) => {
+        positionsRef.current = next
+        setPositions(next)
+        if (persist !== true) return
+        try {
+          if (positionsKey) window.localStorage.setItem(positionsKey, JSON.stringify(next))
+        } catch {
+          // Storage can be disabled; dragging still works in memory.
+        }
+      }
+
+      /** Drag one card inside the world layer (screen delta ÷ zoom). */
+      const onCardDragStart = (event, card) => {
+        if (event.button !== 0) return
+        if (event.target?.closest?.('button')) return
+        event.preventDefault()
+        event.stopPropagation()
+        const viewport = viewportRef.current
+        const rect = viewport?.getBoundingClientRect?.() ?? { left: 0, top: 0, right: 0, bottom: 0 }
+        const startCard = { x: card.x, y: card.y }
+        const startCamera = { ...cameraRef.current }
+        const startLayout = layoutRef.current
+        // Pointer position inside the card, in world units, so the card stays
+        // anchored under the cursor even when the world offset changes.
+        const grabX = (event.clientX - rect.left - startCamera.x) / startCamera.scale - startCard.x
+        const grabY = (event.clientY - rect.top - startCamera.y) / startCamera.scale - startCard.y
+        const pointer = { x: event.clientX, y: event.clientY }
+        let moved = false
+        let frame = 0
+        let panFrame = 0
+        let latest = null
+        draggingRef.current = true
+        /** World-space card position under the last pointer sample. */
+        const rawPosition = () => {
+          const camera = cameraRef.current
+          const rawX = (pointer.x - rect.left - camera.x) / camera.scale - grabX
+          const rawY = (pointer.y - rect.top - camera.y) / camera.scale - grabY
+          if (!Number.isFinite(rawX) || !Number.isFinite(rawY)) return null
+          return { x: Math.round(rawX), y: Math.round(rawY) }
+        }
+        const apply = () => {
+          frame = 0
+          if (latest === null) return
+          storePositions({ ...positionsRef.current, [card.key]: latest }, false)
+        }
+        const scheduleApply = () => {
+          latest = rawPosition()
+          if (latest !== null && frame === 0) frame = window.requestAnimationFrame(apply)
+        }
+        // Damped edge auto-pan: about 0-3 CSS px per animation frame, scaled by
+        // how deep the pointer is inside the edge band (56 px). This replaces the
+        // old per-pointer-event jump that felt far too fast.
+        const EDGE_BAND = 44
+        const PAN_SPEEDS = { slow: 45, normal: 90, fast: 170 } // CSS px per second at the deepest edge
+        let lastPanAt = 0
+        const panTick = (time) => {
+          panFrame = 0
+          if (!draggingRef.current || !autoPanRef.current) return
+          const now = typeof time === 'number' ? time : window.performance?.now?.() ?? Date.now()
+          const delta = lastPanAt === 0 ? 16 : Math.min(50, Math.max(0, now - lastPanAt))
+          lastPanAt = now
+          const bounds = (viewport ? visibleRect(viewport) : null) ?? viewport?.getBoundingClientRect?.() ?? rect
+          const { x: depthX, y: depthY } = edgePanVector(pointer, bounds, EDGE_BAND)
+          if (depthX !== 0 || depthY !== 0) {
+            const maxSpeed = PAN_SPEEDS[panSpeedRef.current] ?? PAN_SPEEDS.normal
+            const step = (maxSpeed * delta) / 1000
+            const camera = cameraRef.current
+            cameraRef.current = {
+              ...camera,
+              x: camera.x + depthX * Math.abs(depthX) * step,
+              y: camera.y + depthY * Math.abs(depthY) * step,
+            }
+            applyCamera(false)
+            scheduleApply()
+          }
+          panFrame = window.requestAnimationFrame(panTick)
+        }
+        panFrame = window.requestAnimationFrame(panTick)
+        const move = (next) => {
+          pointer.x = next.clientX
+          pointer.y = next.clientY
+          if (!moved && Math.hypot(next.clientX - event.clientX, next.clientY - event.clientY) < 4) return
+          moved = true
+          suppressClickRef.current = true
+          scheduleApply()
+        }
+        const finish = () => {
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', finish)
+          window.removeEventListener('pointercancel', finish)
+          if (panFrame !== 0) {
+            window.cancelAnimationFrame(panFrame)
+            panFrame = 0
+          }
+          if (frame !== 0) {
+            window.cancelAnimationFrame(frame)
+            frame = 0
+            if (latest !== null) apply()
+          }
+          draggingRef.current = false
+          if (moved) {
+            storePositions(positionsRef.current, true)
+            window.setTimeout(() => { suppressClickRef.current = false }, 80)
+          }
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', finish)
+        window.addEventListener('pointercancel', finish)
+      }
+
+      /** Double-clicking a card or its lane jumps to that conversation. */
+      const openSessionByCard = (targetSessionId) => {
+        if (typeof openSessionBridge === 'function') openSessionBridge(targetSessionId)
+      }
+
+      /** Branch from one card without touching files. */
+      const branchFromCard = (card, checkpoint) => {
+        act('rewind', checkpoint, 'branch-only', card.sessionId)
+      }
+
+      /** Delete the conversation after one card (truncated branch + archive). */
+      const pruneFromCard = (card, checkpoint) => {
+        act('prune', checkpoint, null, card.sessionId)
+      }
+
+      /** Toggle edge auto-pan and remember the preference. */
+      const toggleAutoPan = () => {
+        setAutoPan((value) => {
+          const next = !value
+          try {
+            window.localStorage.setItem('dsh-timeback:auto-pan', next ? '1' : '0')
+          } catch {
+            // Storage can be disabled.
+          }
+          return next
+        })
+      }
+
+      /** Cycle the edge auto-pan speed and persist it. */
+      const cyclePanSpeed = () => {
+        setPanSpeed((value) => {
+          const next = value === 'slow' ? 'normal' : value === 'normal' ? 'fast' : 'slow'
+          try {
+            window.localStorage.setItem('dsh-timeback:auto-pan-speed', next)
+          } catch {
+            // Storage can be disabled.
+          }
+          return next
+        })
+      }
+
+      /** Clear dragged positions and return to the automatic layout. */
+      const resetCardPositions = () => {
+        try {
+          if (positionsKey) window.localStorage.removeItem(positionsKey)
+        } catch {
+          // Storage can be disabled.
+        }
+        positionsRef.current = {}
+        setPositions({})
+      }
+      return h(
+        'div',
+        { className: 'tb-panel', 'aria-busy': busy !== '' },
+        h(
+          'div',
+          { className: 'tb-head' },
+          h(TimebackIcon, { size: 16 }),
+          h('span', { className: 'tb-title' }, t('panel.title')),
+          busy !== '' ? h('span', { className: 'tb-chip warn' }, t('panel.acting')) : null,
+          gitOff
+            ? h('span', { className: 'tb-chip warn' }, t('panel.noGit'))
+            : h(
+                'span',
+                { className: `tb-chip ${data?.workspace?.enabled ? 'ok' : 'warn'}` },
+                data?.workspace?.enabled ? t('panel.recordOn') : t('panel.recordOff'),
+              ),
+          h(
+            'span',
+            { className: 'tb-muted tb-small', title: `timeback client ${BUILD}` },
+            format(t('panel.branchCount'), { sessions: sessions.length, checkpoints: checkpointTotal }),
+          ),
+          h('span', { className: 'tb-muted tb-small', title: 'timeback client build' }, BUILD),
+          h('span', { style: { flex: 1 } }),
+          h('button', { type: 'button', className: 'tb-btn', disabled: busy !== '', onClick: () => setTick((value) => value + 1) }, t('panel.refresh')),
+          h(
+            'button',
+            { type: 'button', className: 'tb-btn primary', disabled: busy !== '' || gitOff || !data, onClick: () => act('checkpoint', null) },
+            t('panel.checkpoint'),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'tb-body' },
+          feedback
+            ? h(
+                'div',
+                { className: `tb-feedback ${feedback.tone ?? 'ok'}`, role: feedback.tone === 'err' ? 'alert' : 'status' },
+                h('div', null, feedback.text),
+                feedback.childSessionId || feedback.safetyCheckpointId
+                  ? h(
+                      'div',
+                      { className: 'tb-actions' },
+                      feedback.childSessionId
+                        ? h('button', { type: 'button', className: 'tb-btn primary', onClick: () => openChild(feedback.childSessionId) }, t('panel.openBranch'))
+                        : null,
+                      feedback.safetyCheckpointId
+                        ? h('button', { type: 'button', className: 'tb-btn', onClick: () => undoRestore(feedback.safetyCheckpointId) }, t('panel.undoRestore'))
+                        : null,
+                      feedback.pruneCandidate
+                        ? h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: 'tb-btn danger',
+                              onClick: () =>
+                                act(
+                                  'prune',
+                                  feedback.pruneCandidate.checkpoint,
+                                  null,
+                                  feedback.pruneCandidate.sessionId,
+                                  feedback.childSessionId,
+                                ),
+                            },
+                            t('panel.pruneOld'),
+                          )
+                        : null,
+                    )
+                  : null,
+              )
+            : null,
+          staleBundle
+            ? h(
+                'div',
+                { className: 'tb-feedback warn', role: 'alert' },
+                h('div', null, format(t('panel.staleBuild'), { client: clientVersion, server: serverVersion })),
+                h(
+                  'div',
+                  { className: 'tb-actions' },
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'tb-btn danger',
+                      onClick: () => {
+                        try {
+                          window.location.reload()
+                        } catch {
+                          // Navigation is best-effort.
+                        }
+                      },
+                    },
+                    t('panel.reloadPage'),
+                  ),
+                ),
+              )
+            : null,
+          renderWorkspaceSection({ workspace: data?.workspace, gitOff, busy, t, toggleWorkspace }),
+          gitOff ? h('p', { className: 'tb-note' }, t('panel.noGit')) : h('p', { className: 'tb-note' }, t('panel.warning')),
+          state.error ? h('div', { className: 'tb-feedback err', role: 'alert' }, `${t('panel.error')}: ${state.error}`) : null,
+          state.loading && !data ? h('div', { className: 'tb-empty' }, t('panel.loading')) : null,
+          data
+            ? h(
+                'div',
+                { className: 'tb-viewtabs' },
+                h(
+                  'button',
+                  { type: 'button', className: `tb-viewtab${view === 'tree' ? ' on' : ''}`, onClick: () => setView('tree') },
+                  t('view.tree'),
+                ),
+                h(
+                  'button',
+                  { type: 'button', className: `tb-viewtab${view === 'list' ? ' on' : ''}`, onClick: () => setView('list') },
+                  t('view.list'),
+                ),
+                h('span', { style: { flex: 1 } }),
+                view === 'tree'
+                  ? h(
+                      'span',
+                      { className: 'tb-legend' },
+                      h('span', null, h('i', null), t('tree.legend.turn')),
+                      h('span', null, h('i', { className: 'manual' }), t('tree.legend.manual')),
+                      h('span', null, h('i', { className: 'current' }), t('tree.legend.current')),
+                    )
+                  : null,
+              )
+            : null,
+          data && sessions.length === 0 ? h('div', { className: 'tb-empty' }, t('panel.empty')) : null,
+          data && sessions.length > 0 && view === 'tree'
+            ? layout && layout.cards.length > 0
+              ? h(
+                  'div',
+                  { className: 'tb-tree-section' },
+                  TreeCanvas({
+                    layout,
+                    t,
+                    selectedKey: effectiveSelectedKey,
+                    onSelect: setSelectedKey,
+                    onOpen: openSessionByCard,
+                    onBranch: branchFromCard,
+                    onPrune: pruneFromCard,
+                    expanded: canvasExpanded,
+                    onToggleExpand: () => setCanvasExpanded((value) => !value),
+                    onDragStart: onCardDragStart,
+                    onResetLayout: resetCardPositions,
+                    autoPan,
+                    panSpeed,
+                    onToggleAutoPan: toggleAutoPan,
+                    onCyclePanSpeed: cyclePanSpeed,
+                    suppressClickRef,
+                    viewportRef,
+                    worldRef,
+                    onPointerDown: onCanvasPointerDown,
+                    onZoomIn: () => zoomCanvas(1.2),
+                    onZoomOut: () => zoomCanvas(1 / 1.2),
+                    onFit: fitCanvas,
+                    zoom,
+                  }),
+                  h('div', { className: 'tb-canvas-hint' }, t('tree.panHint')),
+                  h('div', { className: 'tb-canvas-hint' }, t('tree.dragHint')),
+                  layout.truncated ? h('div', { className: 'tb-ws-hint' }, format(t('tree.truncated'), { count: MAX_TREE_TURNS })) : null,
+                  renderCheckpointDetail({ node: selectedNode, layout, t, act, busy, gitOff, currentSessionId: data.currentSessionId }),
+                )
+              : h(
+                  'div',
+                  { className: 'tb-empty' },
+                  data.workspace?.enabled === false ? t('panel.emptyNotRecording') : t('tree.empty'),
+                )
+            : null,
+          data && view === 'list'
+            ? sessions.map((session, index) =>
+                renderSession({
+                  session,
+                  t,
+                  act,
+                  busy,
+                  disabledReason: disabledReason(session),
+                  gitOff,
+                  currentRef: session.isCurrent
+                    ? (node) => {
+                        currentCardRef.current = node
+                      }
+                    : undefined,
+                  style: { marginLeft: Math.min(session.depth ?? 0, 6) * 10, order: index },
+                }),
+              )
+            : null,
+        ),
+      )
+    }
+
+    /** Draw the per-workspace recording switch and the enabled-workspace list. */
+    function renderWorkspaceSection({ workspace, gitOff, busy, t, toggleWorkspace }) {
+      if (!workspace) return null
+      const cwd = workspace.cwd
+      const mode = workspace.mode
+      const canToggle = mode === 'workspace' && !gitOff && Boolean(cwd) && workspace.exists !== false && busy === ''
+      const checked = mode === 'all' || workspace.enabled === true
+      const reason = gitOff
+        ? t('panel.recordDisabledNoGit')
+        : !cwd || workspace.exists === false
+          ? t('panel.recordMissing')
+          : mode === 'all'
+            ? t('panel.recordAll')
+            : mode === 'off'
+              ? t('panel.recordFixedOff')
+              : t('panel.recordThisHint')
+      return h(
+        'div',
+        { className: 'tb-ws' },
+        h(
+          'label',
+          { className: `tb-ws-row${canToggle ? '' : ' disabled'}`, title: reason },
+          h('input', {
+            type: 'checkbox',
+            checked,
+            disabled: !canToggle,
+            'aria-label': t('panel.recordThis'),
+            onChange: (event) => {
+              if (canToggle) toggleWorkspace(event.target.checked)
+            },
+          }),
+          h(
+            'span',
+            { className: 'tb-ws-text' },
+            h('span', { className: 'tb-ws-title' }, t('panel.recordThis')),
+            cwd ? h('span', { className: 'tb-ws-path', title: cwd }, cwd) : null,
+            h('span', { className: 'tb-ws-hint' }, reason),
+          ),
+        ),
+        mode === 'workspace' && workspace.enabledWorkspaces?.length > 0
+          ? h(
+              'div',
+              { className: 'tb-ws-list' },
+              h('span', { className: 'tb-ws-hint' }, t('panel.enabledWorkspaces')),
+              ...workspace.enabledWorkspaces.map((entry) =>
+                h(
+                  'div',
+                  { key: entry.path, className: 'tb-ws-item' },
+                  h('span', { className: 'tb-ws-path', title: entry.path }, entry.path),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'tb-btn',
+                      disabled: busy !== '',
+                      onClick: () => toggleWorkspace(false, entry.path),
+                    },
+                    t('panel.disableThis'),
+                  ),
+                ),
+              ),
+            )
+          : null,
+      )
+    }
+
+    /** Draw one branch node and its turn rows. */
+    function renderSession({ session, t, act, busy, disabledReason, gitOff, currentRef, style }) {
+      const grouped = turnRows(session.checkpoints ?? [], t)
+      const rows = grouped.rows
+      const reason = disabledReason
+      return h(
+        'div',
+        { key: session.sessionId, ref: currentRef, className: `tb-session${session.isCurrent ? ' current' : ''}`, style },
+        h(
+          'div',
+          { className: 'tb-session-head' },
+          h(TimebackIcon, { size: 14 }),
+          h('span', { className: 'tb-session-title', title: session.sessionId }, session.title || `${session.sessionId.slice(0, 10)}…`),
+          session.isCurrent ? h('span', { className: 'tb-chip ok' }, t('panel.current')) : null,
+          session.running ? h('span', { className: 'tb-chip run' }, t('panel.running')) : null,
+          session.parentSessionId
+            ? h('span', { className: 'tb-chip', title: session.parentSessionId }, `${t('panel.branch')} · ${t('panel.seq')} ${session.forkAtSeq ?? '?'}`)
+            : null,
+          session.cwd
+            ? h(
+                'span',
+                { className: 'tb-muted tb-small', title: session.cwd, style: { maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+                session.cwd,
+              )
+            : null,
+        ),
+        session.status?.error
+          ? h('div', { className: 'tb-feedback warn', style: { margin: '6px 10px 0' } }, `${t('panel.captureError')}: ${session.status.error}`)
+          : null,
+        rows.length === 0
+          ? h(
+              'div',
+              { className: 'tb-empty tb-small' },
+              session.status?.error
+                ? `${t('panel.emptyWithError')} ${session.status.error}`
+                : session.recording === false
+                  ? t('panel.emptyNotRecording')
+                  : t('panel.empty'),
+            )
+          : rows.map(({ key, checkpoint }) => {
+              const canBranch = Number.isInteger(checkpoint.seq)
+              const canFiles = checkpoint.hasSnapshot === true && !gitOff
+              const files = checkpoint.files
+              const capped = files?.truncated ? `+` : ''
+              const buttonDisabled = busy !== '' || reason !== ''
+              const reasonTitle = reason || ''
+              return h(
+                'div',
+                { key, className: 'tb-turn' },
+                h(
+                  'div',
+                  { className: 'tb-turn-head' },
+                  h('span', { className: 'tb-turn-label' }, checkpointName(checkpoint, t)),
+                  checkpoint.prompt ? h('span', { className: 'tb-prompt', title: checkpoint.prompt }, `“${checkpoint.prompt}”`) : null,
+                  checkpoint.createdAt ? h('span', { className: 'tb-muted tb-small' }, clock(checkpoint.createdAt)) : null,
+                  checkpoint.hasSnapshot === false ? h('span', { className: 'tb-chip warn' }, t('panel.noSnapshot')) : null,
+                  h(
+                    'span',
+                    { className: 'tb-actions' },
+                    files
+                      ? h(
+                          'span',
+                          { className: 'tb-delta', title: t('panel.filesCapped') },
+                          files.added ? h('span', { className: 'add' }, `+${files.added}${capped}`) : null,
+                          files.modified ? h('span', { className: 'mod' }, `~${files.modified}${capped}`) : null,
+                          files.deleted ? h('span', { className: 'del' }, `-${files.deleted}${capped}`) : null,
+                        )
+                      : null,
+                    canBranch && canFiles
+                      ? h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'tb-btn danger',
+                            disabled: buttonDisabled,
+                            title: reasonTitle || t('panel.rewind'),
+                            'aria-label': `${checkpointName(checkpoint, t)} ${t('panel.rewind')}`,
+                            onClick: () => act('rewind', checkpoint),
+                          },
+                          t('panel.rewind'),
+                        )
+                      : null,
+                    canFiles
+                      ? h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'tb-btn',
+                            disabled: buttonDisabled,
+                            title: reasonTitle || t('panel.rewindFiles'),
+                            'aria-label': `${checkpointName(checkpoint, t)} ${t('panel.rewindFiles')}`,
+                            onClick: () => act('restore-files', checkpoint),
+                          },
+                          t('panel.rewindFiles'),
+                        )
+                      : null,
+                    canBranch
+                      ? h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'tb-btn',
+                            disabled: buttonDisabled,
+                            title: reasonTitle || t('panel.branchOnly'),
+                            'aria-label': `${checkpointName(checkpoint, t)} ${t('panel.branchOnly')}`,
+                            onClick: () => act('rewind', checkpoint, 'branch-only'),
+                          },
+                          t('panel.branchOnly'),
+                        )
+                      : null,
+                    !canBranch
+                      ? h('span', { className: 'tb-muted tb-small', title: t('panel.noBranchHint') }, 'ⓘ')
+                      : null,
+                  ),
+                ),
+              )
+            }),
+        grouped.truncated
+          ? h('div', { className: 'tb-muted tb-small', style: { padding: '4px 10px 8px' } }, format(t('panel.rowTruncated'), { count: MAX_ROWS }))
+          : null,
+      )
+    }
+
+    /**
+     * The slot entry must never render as a silent black panel: a render crash
+     * is caught here and shown with its message instead.
+     */
+    class PanelBoundary extends React.Component {
+      constructor(props) {
+        super(props)
+        this.state = { error: null }
+      }
+
+      static getDerivedStateFromError(error) {
+        return { error }
+      }
+
+      componentDidCatch(error, info) {
+        console.error('[timeback] panel crashed', error, info)
+      }
+
+      render() {
+        if (this.state.error !== null) {
+          const message = this.state.error?.message ? String(this.state.error.message) : String(this.state.error)
+          return h(
+            'div',
+            { className: 'tb-panel' },
+            h(
+              'div',
+              { className: 'tb-head' },
+              h(TimebackIcon, { size: 16 }),
+              h('span', { className: 'tb-title' }, '时间回溯 · Timeback'),
+              h('span', { className: 'tb-muted tb-small' }, BUILD),
+            ),
+            h(
+              'div',
+              { className: 'tb-body' },
+              h('div', { className: 'tb-feedback err', role: 'alert' }, `面板渲染失败 / Panel render failed: ${message}`),
+              h('p', { className: 'tb-ws-hint' }, '请按 F12 打开 Console 查看 [timeback] 报错，并把错误发给我。你可以先用 get_goal 之类的普通功能；文件快照与开关仍可通过 timeback_workspace 工具操作。'),
+            ),
+          )
+        }
+        return h(TimebackPanel, this.props)
+      }
+    }
+
+    /**
+     * Workspace recording checkbox shown in the New Session row, i.e. right
+     * after a Workspace is created. The flag belongs to the workspace
+     * directory, so every Session in it shares it.
+     */
+    function HeroRecordingToggle(props) {
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      const t = typeof props?.t === 'function' ? props.t : (key) => key
+      const [state, setState] = React.useState({ workspace: null, error: null })
+      const [busy, setBusy] = React.useState(false)
+
+      React.useEffect(() => {
+        if (!sessionId) return undefined
+        let disposed = false
+        const controller = new AbortController()
+        const load = async () => {
+          try {
+            const response = await fetch(`${API}/tree?session=${encodeURIComponent(sessionId)}`, {
+              credentials: 'same-origin',
+              headers: { accept: 'application/json' },
+              signal: controller.signal,
+            })
+            const body = await response.json()
+            if (disposed) return
+            if (!response.ok || body?.ok === false) throw new Error(body?.error || `HTTP ${response.status}`)
+            setState({ workspace: body.workspace ?? null, error: null })
+          } catch (error) {
+            if (disposed || error?.name === 'AbortError') return
+            setState({ workspace: null, error: error?.message || String(error) })
+          }
+        }
+        load()
+        return () => {
+          disposed = true
+          controller.abort()
+        }
+      }, [sessionId])
+
+      const toggle = async (enabled) => {
+        if (busy) return
+        setBusy(true)
+        try {
+          const result = await request('action', { method: 'POST', body: { action: 'set-workspace', sessionId, enabled } })
+          setState({ workspace: result.workspace ?? state.workspace, error: null })
+        } catch (error) {
+          setState({ workspace: state.workspace, error: error?.message || String(error) })
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const workspace = state.workspace
+      if (!workspace || !workspace.cwd) return null
+      const fixed = workspace.mode !== 'workspace'
+      const disabled = fixed || busy || workspace.exists === false
+      const hint = fixed
+        ? workspace.mode === 'all'
+          ? t('hero.recordAll')
+          : t('hero.recordOff')
+        : t('hero.recordHint')
+      return h(
+        'label',
+        { className: 'tb-hero', title: state.error ? format(t('hero.recordError'), { error: state.error }) : hint },
+        h('input', {
+          type: 'checkbox',
+          checked: workspace.enabled === true,
+          disabled,
+          'aria-label': t('hero.record'),
+          onChange: (event) => toggle(event.target.checked),
+        }),
+        h('span', null, t('hero.record')),
+        h('span', { className: 'tb-hero-name', title: workspace.cwd }, baseName(workspace.cwd)),
+      )
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* entry points                                                      */
+    /* ---------------------------------------------------------------- */
+
+    function ComposerPill(props) {
+      const t = typeof props?.t === 'function' ? props.t : (key) => key
+      if (!props?.sessionId) return null
+      return h(
+        'button',
+        {
+          type: 'button',
+          className: 'tb-pill',
+          title: t('header.open'),
+          'aria-label': t('header.open'),
+          onClick: () => {
+            if (typeof openPanelBridge === 'function') openPanelBridge()
+          },
+        },
+        h(TimebackIcon, { size: 14 }),
+        h('span', null, t('pill.open')),
+      )
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* header button                                                     */
+    /* ---------------------------------------------------------------- */
+
+    function HeaderButton(props) {
+      const t = typeof props?.t === 'function' ? props.t : (key) => key
+      const open = props?.open
+      if (!props?.sessionId) return null
+      return h(
+        'button',
+        {
+          type: 'button',
+          className: 'tb-iconbtn',
+          title: t('header.open'),
+          'aria-label': t('header.open'),
+          onClick: () => {
+            if (typeof open === 'function') open()
+          },
+        },
+        h(TimebackIcon, { size: 18 }),
+      )
+    }
+
+    if (typeof window !== 'undefined' && window.__TIMEBACK_TEST__) {
+      window.__TIMEBACK_TEST__.edgePanVector = edgePanVector
+    }
+
+    return {
+      inject: ['slots', 'locale', 'sidebarRight', 'sidebarRightTabs', 'uiWorkspace', 'uiSession', 'contextMenus'],
+      apply(ctx) {
+        const t = ctx.locale.bind(NS)
+        console.log(`[timeback] client ${BUILD} loaded`)
+        openSessionBridge = (sessionId) => {
+          try {
+            ctx.uiWorkspace.openSession(sessionId)
+          } catch (error) {
+            console.warn('[timeback] openSession failed', error)
+          }
+        }
+        openPanelBridge = () => {
+          try {
+            ctx.sidebarRight.openTab(KIND)
+          } catch (error) {
+            console.warn('[timeback] openTab failed', error)
+          }
+        }
+        ctx.effect(() => ctx.locale.register(NS, DICT), 'timeback: dictionaries')
+        ctx.effect(() => installStyles(), 'timeback: panel styles')
+
+        ctx.effect(
+          () =>
+            ctx.sidebarRightTabs.register({
+              id: ID,
+              kind: KIND,
+              priority: 'extension',
+              title: () => t('type.title'),
+              keepMounted: true,
+              guide: [
+                {
+                  id: 'timeback-tree',
+                  order: 70,
+                  title: () => t('guide.title'),
+                  description: () => t('guide.description'),
+                  icon: GuideIcon,
+                },
+              ],
+            }),
+          'timeback: tab type',
+        )
+
+        ctx.effect(
+          () =>
+            ctx.slots.inject('sidebar.right.pane.tab', () =>
+              ctx.slots.register({ name: 'sidebar.right.pane.tab', key: ID, locale: NS }, PanelBoundary),
+            ),
+          'timeback: panel body',
+        )
+
+        ctx.effect(
+          () =>
+            ctx.slots.inject('contextMenu.icon', () =>
+              ctx.slots.register({ name: 'contextMenu.icon', key: 'timeback.workspace' }, GuideIcon),
+            ),
+          'timeback: workspace menu icon',
+        )
+
+        ctx.effect(
+          () =>
+            ctx.contextMenus.register({
+              id: 'timeback.workspace',
+              target: 'workspace',
+              order: 40,
+              resolve: async (target) => {
+                let info
+                try {
+                  info = await request('action', { method: 'POST', body: { action: 'workspaces', cwd: target.path } })
+                } catch {
+                  return [{ id: 'timeback.workspace.unavailable', label: t('menu.unavailable'), disabled: true }]
+                }
+                const enabled = info?.workspace?.enabled === true
+                const fixed = info?.mode !== 'workspace'
+                return [
+                  {
+                    id: 'timeback.workspace.toggle',
+                    label: enabled ? t('menu.disable') : t('menu.enable'),
+                    icon: { key: 'timeback.workspace' },
+                    disabled: fixed,
+                    failureLabel: t('menu.failure'),
+                    run: async () => {
+                      await request('action', {
+                        method: 'POST',
+                        body: { action: 'set-workspace', cwd: target.path, enabled: !enabled },
+                      })
+                      ctx.contextMenus.notify(enabled ? t('menu.notifyOff') : t('menu.notifyOn'), true)
+                    },
+                  },
+                  { id: 'timeback.workspace.state', label: enabled ? t('menu.stateOn') : t('menu.stateOff'), disabled: true },
+                ]
+              },
+            }),
+          'timeback: workspace menu',
+        )
+
+        ctx.effect(
+          () =>
+            ctx.slots.inject('conversation.hero.options', () =>
+              ctx.slots.register(
+                { name: 'conversation.hero.options', id: 'timeback-recording', order: 20, locale: NS },
+                HeroRecordingToggle,
+              ),
+            ),
+          'timeback: new-session recording option',
+        )
+
+        ctx.effect(
+          () =>
+            ctx.slots.inject('conversation.composer.dock', () =>
+              ctx.slots.register(
+                { name: 'conversation.composer.dock', id: ID, order: 6, locale: NS },
+                ComposerPill,
+              ),
+            ),
+          'timeback: composer entry',
+        )
+
+        ctx.effect(
+          () =>
+            ctx.slots.inject('conversation.session.header.utilities', () =>
+              ctx.slots.register(
+                {
+                  name: 'conversation.session.header.utilities',
+                  id: ID,
+                  order: 32,
+                  locale: NS,
+                  inject: () => ({
+                    open: () => {
+                      try {
+                        ctx.sidebarRight.openTab(KIND)
+                      } catch (error) {
+                        console.warn('[timeback] openTab failed', error)
+                      }
+                    },
+                  }),
+                },
+                HeaderButton,
+              ),
+            ),
+          'timeback: header button',
+        )
+      },
+    }
+  },
+})

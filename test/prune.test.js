@@ -1,0 +1,252 @@
+/**
+ * Prune (delete after node): fork a truncated branch at a checkpoint, then
+ * archive the discarded session(s). DSH logs are append-only, so the operation
+ * is truncation-by-branch plus archival.
+ */
+import assert from 'node:assert/strict'
+import { promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { after, before, test } from 'node:test'
+import { apply } from '../index.js'
+import { FakeSubprocess } from './fake-subprocess.js'
+
+let root
+let workspaceDir
+let dataDir
+let handlers
+let routes
+let archived
+let forkCalls
+let session
+
+function request(method, url, body) {
+  return {
+    method,
+    url,
+    headers: {},
+    async *[Symbol.asyncIterator]() {
+      if (body !== undefined) yield Buffer.from(JSON.stringify(body))
+    },
+  }
+}
+
+function response() {
+  return {
+    statusCode: 0,
+    headers: {},
+    setHeader(name, value) {
+      this.headers[name] = value
+    },
+    end(body) {
+      this.body = body ?? ''
+    },
+  }
+}
+
+async function call(method, url, body) {
+  const route = routes.find((entry) => entry.kind === 'prefix' && entry.path === '/timeback')
+  const res = response()
+  await route.handler(request(method, url, body), res)
+  let parsed
+  try {
+    parsed = JSON.parse(res.body)
+  } catch {
+    parsed = res.body
+  }
+  return { status: res.statusCode, body: parsed }
+}
+
+async function runTurn(turn, fileName, content) {
+  const seq = turn * 100
+  for (const handler of handlers.get('session/event') ?? []) handler(session, { type: 'turn/start', seq, data: { turn } })
+  for (const handler of handlers.get('session/event') ?? []) {
+    handler(session, {
+      type: 'user/message',
+      seq: seq + 1,
+      data: { source: { kind: 'user' }, content: [{ type: 'text', text: `turn ${turn}` }] },
+    })
+  }
+  for (const handler of handlers.get('tools/pre-execute') ?? []) await handler({ agent: { session } }, async () => undefined)
+  if (fileName) await fs.writeFile(path.join(workspaceDir, fileName), content)
+  for (const handler of handlers.get('agent/turn-stopping') ?? []) await handler({ agent: { session }, turn })
+  for (const handler of handlers.get('session/event') ?? []) handler(session, { type: 'turn/end', seq: seq + 2, data: { turn } })
+}
+
+async function waitFor(predicate, timeoutMs = 5_000) {
+  const started = Date.now()
+  while (Date.now() - started < timeoutMs) {
+    const value = await predicate()
+    if (value) return value
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  throw new Error('waitFor timed out')
+}
+
+async function checkpointsOf(sessionId) {
+  const registry = JSON.parse(await fs.readFile(path.join(dataDir, 'index.json'), 'utf8'))
+  return registry.sessions[sessionId]?.checkpoints ?? []
+}
+
+function childSession() {
+  return { id: 'session-optin-child', header: { cwd: workspaceDir, origin: undefined, delegationDepth: 0 }, seq: 0 }
+}
+
+function makeChild(id) {
+  return { id, header: { cwd: workspaceDir, origin: undefined, delegationDepth: 0 }, seq: 0 }
+}
+
+before(async () => {
+  root = await fs.mkdtemp(path.join(os.tmpdir(), 'timeback-prune-'))
+  workspaceDir = path.join(root, 'ws')
+  dataDir = path.join(root, 'data')
+  await fs.mkdir(workspaceDir, { recursive: true })
+  await fs.writeFile(path.join(workspaceDir, 'a.txt'), 'v1\n')
+
+  handlers = new Map()
+  routes = []
+  archived = new Set()
+  forkCalls = 0
+  session = { id: 'session-prune', header: { cwd: workspaceDir, origin: undefined, delegationDepth: 0 }, seq: 0 }
+  const child = makeChild('session-prune-child')
+  const sessions = new Map([
+    ['session-prune', session],
+    ['session-prune-child', child],
+  ])
+  const ctx = {
+    logger: { info() {}, warn() {} },
+    on(name, fn) {
+      if (!handlers.has(name)) handlers.set(name, [])
+      handlers.get(name).push(fn)
+      return () => {}
+    },
+    effect(fn) {
+      const dispose = fn()
+      return () => {
+        if (typeof dispose === 'function') dispose()
+      }
+    },
+    get(name) {
+      if (name === 'sessions') return { get: (id) => sessions.get(String(id)) }
+      if (name === 'workingDirectory') return null
+      if (name === 'workspaceRegistry') {
+        return {
+          get archivedSessionIds() {
+            return [...archived]
+          },
+          async archiveSession(sessionId) {
+            archived.add(String(sessionId))
+          },
+        }
+      }
+      throw new Error(`no service ${name}`)
+    },
+    tools: { register: () => () => {} },
+    webServer: {
+      register(route) {
+        routes.push(route)
+        return () => {}
+      },
+    },
+    subprocess: new FakeSubprocess(),
+    sessionController: {
+      async fork() {
+        forkCalls += 1
+        return { sessionId: 'session-prune-child' }
+      },
+      async list() {
+        return {
+          items: [
+            { sessionId: 'session-prune', running: false, cwd: workspaceDir },
+            { sessionId: 'session-prune-child', running: false, cwd: workspaceDir },
+          ],
+        }
+      },
+    },
+  }
+  apply(ctx, { dataDir, timeoutMs: 20_000 })
+  await new Promise((resolve) => setTimeout(resolve, 100))
+})
+
+after(async () => {
+  await fs.rm(root, { recursive: true, force: true })
+})
+
+test('prune truncates via a branch and archives the discarded session', async () => {
+  const enabled = await call('POST', '/timeback/api/action', { action: 'set-workspace', sessionId: 'session-prune', enabled: true })
+  assert.equal(enabled.status, 200)
+  await runTurn(1, 'a.txt', 'v2\n')
+  const afterTurn = await waitFor(async () => {
+    const checkpoints = await checkpointsOf('session-prune')
+    return checkpoints.find((checkpoint) => checkpoint.phase === 'after' && checkpoint.turn === 1)
+  })
+  // A second turn gives the first checkpoint something to delete.
+  await runTurn(2, 'a.txt', 'v3\n')
+  await waitFor(async () => {
+    const checkpoints = await checkpointsOf('session-prune')
+    return checkpoints.find((checkpoint) => checkpoint.phase === 'after' && checkpoint.turn === 2)
+  })
+
+  const pruned = await call('POST', '/timeback/api/action', {
+    action: 'prune',
+    sessionId: 'session-prune',
+    checkpointId: afterTurn.id,
+    mode: 'branch-only',
+  })
+  assert.equal(pruned.status, 200, JSON.stringify(pruned.body))
+  assert.equal(pruned.body.ok, true)
+  assert.equal(pruned.body.childSessionId, 'session-prune-child')
+  assert.deepEqual(pruned.body.archived, ['session-prune'])
+  assert.equal(forkCalls, 1)
+
+  const registry = JSON.parse(await fs.readFile(path.join(dataDir, 'index.json'), 'utf8'))
+  const child = registry.sessions['session-prune-child']
+  assert.equal(child.parentSessionId, 'session-prune')
+  assert.equal(child.forkAtSeq, afterTurn.seq)
+
+  // The archived parent must not leak into the truncated branch's payload: the
+  // replacement is rendered as a plain root (no "branch · seq" chip).
+  const childTreeEarly = await call('GET', '/timeback/api/tree?session=session-prune-child')
+  assert.equal(childTreeEarly.body.sessions[0].parentSessionId, null)
+
+  const archivedTree = await call('GET', '/timeback/api/tree?session=session-prune')
+  assert.equal(archivedTree.status, 400)
+  assert.equal(archivedTree.body.code, 'timeback/session-archived')
+
+  const childTree = await call('GET', '/timeback/api/tree?session=session-prune-child')
+  assert.equal(childTree.status, 200)
+  assert.deepEqual(childTree.body.sessions.map((entry) => entry.sessionId), ['session-prune-child'])
+  assert.equal(childTree.body.rootSessionId, 'session-prune-child')
+})
+
+test('prune refuses a node with nothing after it', async () => {
+  const checkpoints = await checkpointsOf('session-prune')
+  const lastTurn = checkpoints
+    .filter((checkpoint) => checkpoint.phase === 'after')
+    .sort((left, right) => (right.turn ?? 0) - (left.turn ?? 0))[0]
+  const refused = await call('POST', '/timeback/api/action', {
+    action: 'prune',
+    sessionId: 'session-prune',
+    checkpointId: lastTurn.id,
+    mode: 'branch-only',
+  })
+  assert.equal(refused.status, 400)
+  assert.equal(refused.body.code, 'timeback/nothing-to-prune')
+})
+
+test('prune with the branch it already created does not fork again', async () => {
+  const afterTurn = await waitFor(async () => {
+    const checkpoints = await checkpointsOf('session-prune')
+    return checkpoints.find((checkpoint) => checkpoint.phase === 'after' && checkpoint.turn === 1)
+  })
+  const again = await call('POST', '/timeback/api/action', {
+    action: 'prune',
+    sessionId: 'session-prune',
+    checkpointId: afterTurn.id,
+    mode: 'branch-only',
+    childSessionId: 'session-prune-child',
+  })
+  assert.equal(again.status, 200, JSON.stringify(again.body))
+  assert.equal(again.body.childSessionId, 'session-prune-child')
+  assert.equal(forkCalls, 1, 'the existing truncated branch is reused, no second fork')
+})

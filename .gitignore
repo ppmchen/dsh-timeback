@@ -1,0 +1,11 @@
+# Local installs / packaging artifacts
+node_modules/
+*.tgz
+
+# Editor and OS noise
+.DS_Store
+Thumbs.db
+
+# Ad-hoc debugging scratch (never part of the plugin)
+.scratch*
+npm-debug.log*
