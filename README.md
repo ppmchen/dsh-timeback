@@ -9,10 +9,11 @@ A DeepSeek Harness plugin that combines two things the built-in UI keeps apart:
    also restores the files the agent had at that point.
 
 Recording is **opt-in per workspace and off by default**. The switch is a
-**workspace-level flag stored against the workspace directory**: enabling it once
-covers every Session that lives in that directory (and its subdirectories), not
-just the Session you happened to open. This keeps unrelated workspaces (a home
-directory, a dataset folder) untouched.
+**workspace-level flag stored against the workspace directory**: it matches that
+directory exactly, so enabling it covers the Sessions that run in it, while
+subdirectories and newly created workspaces under it stay off until enabled
+themselves. This keeps unrelated workspaces (a home directory, a dataset folder)
+untouched.
 
 You can set it in three workspace-level places:
 
