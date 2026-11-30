@@ -1,9 +1,6 @@
-# Copy this file into the awesome-dsh-plugin repository as:
-#   data/plugins/ppmchen__dsh-timeback.yml
-# then open a pull request against main.
 url: https://github.com/ppmchen/dsh-timeback
 name: ppmchen/dsh-timeback
 category: session
 description:
-  en: 'Conversation map with per-workspace file checkpoints: branch, rewind, restore files, and delete-after in one canvas.'
+  en: 'Conversation map with per-workspace file checkpoints: branch, rewind, restore files and delete-after on one canvas.'
   zh: '带工作区文件快照的对话地图：分支、回溯、文件恢复与删除节点之后内容一体。'
