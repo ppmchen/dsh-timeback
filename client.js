@@ -100,6 +100,13 @@ window.__ModuleLoader__.load({
         'board.subtitle': '全局 Markdown 记录板 · 回溯时一起恢复',
         'board.newSticky': '新建便签',
         'board.stickyHint': '便签可拖动；画笔可在方格纸背景或便签上绘制，橡皮擦除笔画。',
+        'board.drawOnSticky': '便签可画',
+        'board.drawOnStickyOn': '便签可画：开',
+        'board.drawOnStickyOff': '便签可画：关',
+        'board.drawOnStickyHint': '开启后画笔/图形可直接画在便签上；关闭则只画在方格纸背景。',
+        'board.center': '居中',
+        'board.reader': '阅读 md',
+        'board.close': '关闭',
         'board.toolSelect': '拖动',
         'board.shapeRect': '矩形',
         'board.shapeEllipse': '圆形',
@@ -294,6 +301,13 @@ window.__ModuleLoader__.load({
         'board.subtitle': 'Global Markdown notes · rewinds restore them too',
         'board.newSticky': 'New sticky',
         'board.stickyHint': 'Sticky notes are draggable; draw on the grid or on a note, erase strokes with the eraser.',
+        'board.drawOnSticky': 'Draw on stickies',
+        'board.drawOnStickyOn': 'Sticky drawing: on',
+        'board.drawOnStickyOff': 'Sticky drawing: off',
+        'board.drawOnStickyHint': 'When on, pen/shape tools draw directly on sticky notes; when off they only draw on the grid.',
+        'board.center': 'Center',
+        'board.reader': 'Read md',
+        'board.close': 'Close',
         'board.toolSelect': 'Move',
         'board.shapeRect': 'Rectangle',
         'board.shapeEllipse': 'Ellipse',
@@ -534,7 +548,7 @@ window.__ModuleLoader__.load({
 .tb-tool.on{color:var(--dsw-alias-label-primary,#e6e6e6);border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.08))}
 .tb-swatch{width:18px;height:18px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}
 .tb-swatch.on{border-color:var(--dsw-alias-label-primary,#e6e6e6);box-shadow:0 0 0 2px rgba(0,0,0,.3)}
-.tb-board-canvas{position:relative;flex:1;min-height:240px;overflow:auto;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));background-color:var(--dsw-alias-bg-base,#16181d);background-image:linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px);background-size:22px 22px,22px 22px,110px 110px,110px 110px;cursor:crosshair}
+.tb-board-canvas{position:relative;touch-action:none;flex:1;min-height:240px;overflow:auto;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));background-color:var(--dsw-alias-bg-base,#16181d);background-image:linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px);background-size:22px 22px,22px 22px,110px 110px,110px 110px;cursor:crosshair}
 .tb-board-canvas.select{cursor:grab}
 .tb-board-canvas.select:active{cursor:grabbing}
 .tb-board-stage{position:relative;width:1800px;height:1200px}
@@ -548,11 +562,13 @@ window.__ModuleLoader__.load({
 .tb-sticky-actions{display:flex;gap:3px;opacity:.65}
 .tb-sticky-actions button{appearance:none;border:0;background:rgba(0,0,0,.08);border-radius:4px;font-size:10px;line-height:16px;padding:0 4px;cursor:pointer;color:#2a2418}
 .tb-sticky-actions button:hover{background:rgba(0,0,0,.16)}
-.tb-sticky-body{flex:1;min-height:0;overflow:hidden;font-size:11px;line-height:1.45;color:#3a3326;word-break:break-word;position:relative;z-index:2}
+.tb-sticky-body{flex:1;min-height:0;overflow:hidden;font-size:11px;line-height:1.45;color:#3a3326;word-break:break-word;position:relative;z-index:2;pointer-events:none}
 .tb-sticky-body.md{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical}
 .tb-sticky-linkline{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#1c4d8f;text-decoration:underline;cursor:pointer;background:rgba(255,255,255,.35);border-radius:5px;padding:6px 8px}
 .tb-sticky-src{font-size:9.5px;font-weight:600;opacity:.6;white-space:nowrap}
-.tb-sticky-draw{position:absolute;inset:0;pointer-events:none;z-index:1}
+.tb-sticky-draw{position:absolute;inset:0;pointer-events:none;z-index:3}
+.tb-sticky-head{position:relative;z-index:4}
+.tb-sticky-linkline,.tb-sticky-actions{position:relative;z-index:4}
 .tb-board-bgdraw rect,.tb-board-bgdraw ellipse,.tb-board-bgdraw polygon,.tb-board-bgdraw line,.tb-sticky-draw rect,.tb-sticky-draw ellipse,.tb-sticky-draw polygon,.tb-sticky-draw line,.tb-board-bgdraw polyline,.tb-sticky-draw polyline{vector-effect:non-scaling-stroke}
 .tb-board-md-pane{flex:0 0 36%;min-height:140px;overflow:auto;padding:8px 12px 20px;display:flex;flex-direction:column;gap:8px;background:var(--dsw-alias-bg-base,#16181d)}
 .tb-board-md-head{font-size:11px;color:var(--dsw-alias-label-secondary,#9aa0a6);position:sticky;top:0;background:var(--dsw-alias-bg-base,#16181d);padding:2px 0;z-index:1}
@@ -2937,6 +2953,17 @@ window.__ModuleLoader__.load({
       const [selected, setSelected] = React.useState('')
       const selectedRef = React.useRef(selected)
       selectedRef.current = selected
+      const [readerId, setReaderId] = React.useState('')
+      const [drawOnSticky, setDrawOnSticky] = React.useState(() => {
+        try {
+          return window.localStorage.getItem('dsh-timeback:board-draw-on-sticky') !== '0'
+        } catch {
+          return true
+        }
+      })
+      const drawOnStickyRef = React.useRef(drawOnSticky)
+      drawOnStickyRef.current = drawOnSticky
+      const centeredRef = React.useRef(false)
       const stageRef = React.useRef(null)
       const viewportRef = React.useRef(null)
       const saveTimerRef = React.useRef(null)
@@ -2969,6 +2996,39 @@ window.__ModuleLoader__.load({
       React.useEffect(() => () => {
         if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
       }, [])
+
+      /** Centre the viewport on the sticky-note content (or stage centre). */
+      const centerView = () => {
+        const viewport = viewportRef.current
+        const stage = stageRef.current
+        if (!viewport || !stage) return
+        const list = (state.board?.entries ?? []).map((entry, index) => layoutFor(entry, index))
+        let centerX = BOARD_STAGE_W / 2
+        let centerY = BOARD_STAGE_H / 2
+        if (list.length > 0) {
+          const minX = Math.min(...list.map((layout) => Number(layout.x) || 0))
+          const maxX = Math.max(...list.map((layout) => (Number(layout.x) || 0) + BOARD_NOTE_W))
+          const minY = Math.min(...list.map((layout) => Number(layout.y) || 0))
+          const maxY = Math.max(...list.map((layout) => (Number(layout.y) || 0) + BOARD_NOTE_H))
+          centerX = (minX + maxX) / 2
+          centerY = (minY + maxY) / 2
+        }
+        viewport.scrollLeft = Math.max(0, centerX - viewport.clientWidth / 2)
+        viewport.scrollTop = Math.max(0, centerY - viewport.clientHeight / 2)
+      }
+
+      React.useEffect(() => {
+        if (!state.board || centeredRef.current) return
+        centeredRef.current = true
+        const frame = window.requestAnimationFrame(() => centerView())
+        return () => window.cancelAnimationFrame(frame)
+      }, [state.board])
+
+      /** Read one Markdown note in a large overlay. */
+      const openReader = (id) => {
+        setSelected(id)
+        setReaderId(id)
+      }
 
       /** Persist the canvas shortly after the last change (drag/draw). */
       const saveCanvasSoon = (next) => {
@@ -3126,7 +3186,15 @@ window.__ModuleLoader__.load({
           if (current.type === 'draw') {
             const stroke = current.stroke
             if (current.shape) {
-              stroke.points[1] = point
+              const startPoint = stroke.points[0]
+              if (event.ctrlKey || event.metaKey || event.shiftKey) {
+                const dx = point[0] - startPoint[0]
+                const dy = point[1] - startPoint[1]
+                const size = Math.max(Math.abs(dx), Math.abs(dy))
+                stroke.points[1] = [startPoint[0] + (dx < 0 ? -size : size), startPoint[1] + (dy < 0 ? -size : size)]
+              } else {
+                stroke.points[1] = point
+              }
             } else {
               const last = stroke.points[stroke.points.length - 1]
               if (last && Math.abs(last[0] - point[0]) + Math.abs(last[1] - point[1]) < 2) return
@@ -3176,7 +3244,7 @@ window.__ModuleLoader__.load({
 
       const beginPointer = (event) => {
         if (event.button !== 0) return
-        if (event.target?.closest?.('button')) return
+        if (event.target?.closest?.('button') || event.target?.closest?.('.tb-sticky-linkline') || event.target?.closest?.('.tb-sticky-actions')) return
         const stage = stageRef.current
         if (!stage) return
         const noteElement = event.target?.closest?.('.tb-sticky')
@@ -3208,6 +3276,13 @@ window.__ModuleLoader__.load({
           })
           return
         }
+        if (noteId && !drawOnStickyRef.current) {
+          // Drawing on sticky notes is switched off: keep the note selected but
+          // do not start a stroke there.
+          event.preventDefault()
+          setSelected(noteId)
+          return
+        }
         event.preventDefault()
         const rect = (noteElement ?? stage).getBoundingClientRect()
         const point = [Math.round(event.clientX - rect.left), Math.round(event.clientY - rect.top)]
@@ -3234,6 +3309,18 @@ window.__ModuleLoader__.load({
         canvasRef.current = next
         setCanvas(next)
         setGesture({ type: 'draw', shape, layer, noteId, rect, stroke, strokeIndex })
+      }
+
+      const toggleDrawOnSticky = () => {
+        setDrawOnSticky((value) => {
+          const next = !value
+          try {
+            window.localStorage.setItem('dsh-timeback:board-draw-on-sticky', next ? '1' : '0')
+          } catch {
+            // Storage can be disabled.
+          }
+          return next
+        })
       }
 
       const clearBackground = () => {
@@ -3299,7 +3386,7 @@ window.__ModuleLoader__.load({
                     tabIndex: 0,
                     onClick: (event) => {
                       event.stopPropagation()
-                      focusEntry(entry.id)
+                      openReader(entry.id)
                     },
                   },
                   `🔗 ${t('board.openMd')}`,
@@ -3337,7 +3424,18 @@ window.__ModuleLoader__.load({
             onClick: () => setInk(value),
           }),
         ),
+        h(
+          'button',
+          {
+            type: 'button',
+            className: `tb-tool${drawOnSticky ? ' on' : ''}`,
+            title: t('board.drawOnStickyHint'),
+            onClick: toggleDrawOnSticky,
+          },
+          drawOnSticky ? t('board.drawOnStickyOn') : t('board.drawOnStickyOff'),
+        ),
         h('span', { style: { flex: 1 } }),
+        h('button', { type: 'button', className: 'tb-btn', onClick: centerView }, t('board.center')),
         h('button', { type: 'button', className: 'tb-btn', disabled: canvas.background.length === 0, onClick: clearBackground }, t('board.clearBg')),
         h('button', { type: 'button', className: 'tb-btn', disabled: !selected || !(canvas.drawings[selected]?.length > 0), onClick: clearSelectedDrawing }, t('board.clearNote')),
       )
@@ -3390,7 +3488,7 @@ window.__ModuleLoader__.load({
                     h(
                       'div',
                       { className: 'tb-board-actions' },
-                      h('button', { type: 'button', className: 'tb-btn', onClick: () => focusEntry(entry.id) }, t('board.openMd')),
+                      h('button', { type: 'button', className: 'tb-btn', onClick: () => openReader(entry.id) }, t('board.reader')),
                       h('button', { type: 'button', className: 'tb-btn', onClick: () => startEdit(entry) }, t('board.edit')),
                       h('button', { type: 'button', className: 'tb-btn danger', disabled: busy !== '', onClick: () => removeEntry(entry.id) }, busy === entry.id ? '…' : t('board.delete')),
                     ),
@@ -3399,6 +3497,39 @@ window.__ModuleLoader__.load({
                 ),
               ),
         ),
+        (() => {
+          const readerEntry = entries.find((entry) => entry.id === readerId)
+          if (!readerEntry) return null
+          return h(
+            'div',
+            { className: 'tb-overlay center', onClick: () => setReaderId('') },
+            h(
+              'div',
+              {
+                className: 'tb-board-dialog',
+                role: 'dialog',
+                'aria-modal': true,
+                style: { width: 'min(780px, 94vw)', height: '72vh' },
+                onClick: (event) => event.stopPropagation(),
+              },
+              h(
+                'div',
+                { className: 'tb-detail-head' },
+                h('span', { className: 'tb-detail-title' }, `📄 ${readerEntry.title || '未命名便签'}`),
+                h('span', { className: 'tb-chip' }, readerEntry.source === 'agent' ? t('board.sourceAgent') : t('board.sourceUser')),
+                h('span', { style: { flex: 1 } }),
+                h('button', { type: 'button', className: 'tb-btn', onClick: () => { setReaderId(''); startEdit(readerEntry) } }, t('board.edit')),
+                h(
+                  'button',
+                  { type: 'button', className: 'tb-btn danger', disabled: busy !== '', onClick: () => { setReaderId(''); removeEntry(readerEntry.id) } },
+                  t('board.delete'),
+                ),
+                h('button', { type: 'button', className: 'tb-btn primary', onClick: () => setReaderId('') }, t('board.close')),
+              ),
+              h('div', { className: 'tb-md', style: { flex: 1, overflow: 'auto' } }, ...renderMarkdown(readerEntry.body || '', `reader-${readerEntry.id}`)),
+            ),
+          )
+        })(),
         draft
           ? h(
               'div',

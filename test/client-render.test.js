@@ -655,11 +655,25 @@ test('the global board page lists notes and creates a note', async () => {
   assert.ok(elementsOf(loaded).some((el) => String(el.props?.className || '').includes('tb-board-canvas')), 'grid canvas rendered')
   assert.ok(elementsOf(loaded).some((el) => String(el.props?.className || '').includes('tb-board-md-pane')), 'Markdown pane rendered below the canvas')
   assert.ok(elementsOf(loaded).some((el) => el.type === 'rect'), 'shape strokes render as SVG shapes')
+  assert.ok(loadedText.includes('board.drawOnStickyOn'), 'sticky drawing toggle is in the toolbar')
+  assert.ok(loadedText.includes('board.center'), 'center-view button is in the toolbar')
   assert.equal(sticky.props.style?.left, 12, 'saved sticky position is used')
   assert.ok(loadedText.includes('board.shapeRect') && loadedText.includes('board.shapeTriangle'), 'shape tools are in the toolbar')
 
   // New sticky -> save posts to note-save with the Markdown body.
-  const newButton = elementsOf(loaded).find((el) => el.type === 'button' && textOf(el).join(' ').includes('board.newSticky'))
+  // The agent hyperlink sticky opens the Markdown reader overlay.
+  const linkSticky = elementsOf(loaded).find((el) => String(el.props?.className || '').includes('tb-sticky-linkline'))
+  assert.ok(linkSticky, 'agent sticky exposes an open-md link')
+  linkSticky.props.onClick({ stopPropagation() {} })
+  const readerTree = renderComponent(runtime, Board, { t }).tree
+  const readerText = textOf(readerTree).join(' ')
+  assert.ok(readerText.includes('board.close'), 'reader overlay renders with a close button')
+  assert.ok(readerText.includes('Hello'), 'reader overlay renders the Markdown body')
+  const closeReader = elementsOf(readerTree).find((el) => el.type === 'button' && textOf(el).join(' ').includes('board.close'))
+  assert.ok(closeReader, 'reader close button rendered')
+  closeReader.props.onClick({})
+
+  const newButton = elementsOf(renderComponent(runtime, Board, { t }).tree).find((el) => el.type === 'button' && textOf(el).join(' ').includes('board.newSticky'))
   assert.ok(newButton, 'new note button rendered')
   newButton.props.onClick({})
   const editing = renderComponent(runtime, Board, { t }).tree
@@ -687,7 +701,7 @@ test('the global board page lists notes and creates a note', async () => {
   assert.equal(saveBody.action, 'note-save')
   assert.equal(saveBody.body, '# Fresh note')
 
-  assert.equal(runtime.hookCount, 20)
+  assert.equal(runtime.hookCount, 25)
 })
 
 test('cards show a Markdown note and the editor saves it', async () => {
