@@ -174,8 +174,9 @@ The board is a **sticky-note canvas** with a graph-paper background:
 
 - **Movable sticky notes** — every Markdown note is a card you can drag around the
   grid; positions and colours are remembered per board.
-- **Drawing tools** — pen, eraser, colour swatches and common shapes (rectangle,
-  ellipse, line, arrow, triangle; hold Ctrl/Shift while dragging to constrain:
+- **Drawing tools** — pen with an adjustable **size slider (1–8 px)**, eraser,
+  colour swatches and one grouped **常用图形** dropdown (rectangle, ellipse, line,
+  arrow, triangle; hold Ctrl/Shift while dragging to constrain:
   rectangles/ellipses become square/circular, lines/arrows snap to 45°
   directions, including diagonals). A **“便签可画” switch** decides whether the
   pen/shape tools may draw on sticky notes or only on the grid. Drawings are stored
@@ -196,8 +197,10 @@ The board is a **sticky-note canvas** with a graph-paper background:
   compact 🔗 **link sticky**; clicking it reveals the note.
 - **Graph links (路径)** — every sticky has four anchor points (top/right/bottom/
   left). Pick the 🔗 **路径** tool, drag from one anchor to another sticky and the
-  two notes become connected by a curved path; links are stored as board edges,
-  roll back with rewinds, and can be deleted by clicking them (or with **清路径**).
+  two notes become connected by a curved path; the same anchor pair always renders
+  the same curve in both directions (A→B and B→A overlap exactly). Links are stored
+  as board edges, roll back with rewinds, and can be deleted by clicking them (or
+  with **清路径**).
 - **Markdown below the canvas** — the bottom pane always shows the current board
   contents fully rendered (`#`/lists/code/bold/links…), with edit/delete/open
   actions, so the Markdown documents stay readable even when the canvas is full.

@@ -115,6 +115,8 @@ window.__ModuleLoader__.load({
         'board.shapeArrow': '箭头',
         'board.shapeTriangle': '三角形',
         'board.toolLink': '路径',
+        'board.commonShapes': '常用图形',
+        'board.brushSize': '粗细',
         'board.anchorsHint': '路径工具：从便签四角的吸附点拖到另一张便签，形成图结构；点路径可删除。',
         'board.clearEdges': '清路径',
         'board.edgeDeleteConfirm': '删除这条路径？',
@@ -321,6 +323,8 @@ window.__ModuleLoader__.load({
         'board.shapeArrow': 'Arrow',
         'board.shapeTriangle': 'Triangle',
         'board.toolLink': 'Link',
+        'board.commonShapes': 'Shapes',
+        'board.brushSize': 'Size',
         'board.anchorsHint': 'Link tool: drag from a sticky anchor to another sticky to build a graph; click a link to delete it.',
         'board.clearEdges': 'Clear links',
         'board.edgeDeleteConfirm': 'Delete this link?',
@@ -555,6 +559,11 @@ window.__ModuleLoader__.load({
 .tb-board-testid{display:none}
 .tb-board-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 12px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.08))}
 .tb-tool{appearance:none;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));background:transparent;color:var(--dsw-alias-label-secondary,#9aa0a6);border-radius:6px;padding:3px 8px;font-size:11.5px;cursor:pointer;line-height:1.4}
+.tb-shape-wrap{position:relative;display:inline-flex}
+.tb-shape-menu{position:absolute;top:calc(100% + 4px);left:0;z-index:40;display:flex;flex-direction:column;gap:2px;min-width:148px;padding:4px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));background:var(--dsw-alias-bg-layer-2,rgba(24,28,36,.98));box-shadow:0 10px 24px rgba(0,0,0,.35)}
+.tb-shape-menu button{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-primary,#e6e6e6);text-align:left;padding:5px 8px;border-radius:5px;font-size:11.5px;cursor:pointer;white-space:nowrap}
+.tb-shape-menu button:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.1))}
+.tb-size-range{width:82px;accent-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6)}
 .tb-tool.on{color:var(--dsw-alias-label-primary,#e6e6e6);border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.08))}
 .tb-swatch{width:18px;height:18px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}
 .tb-swatch.on{border-color:var(--dsw-alias-label-primary,#e6e6e6);box-shadow:0 0 0 2px rgba(0,0,0,.3)}
@@ -2872,10 +2881,14 @@ window.__ModuleLoader__.load({
       return best
     }
 
-    /** Cubic path between two anchor points. */
+    /** Cubic path between two anchor points (same path in both directions). */
     function boardEdgePath(from, to) {
-      const [x1, y1] = from
-      const [x2, y2] = to
+      let [x1, y1] = from
+      let [x2, y2] = to
+      if (x1 > x2 || (x1 === x2 && y1 > y2)) {
+        ;[x1, x2] = [x2, x1]
+        ;[y1, y2] = [y2, y1]
+      }
       const dx = Math.max(24, Math.abs(x2 - x1) * 0.4)
       const dy = Math.max(20, Math.abs(y2 - y1) * 0.25)
       return `M ${x1} ${y1} C ${x1 + dx} ${y1 + (y2 >= y1 ? dy : -dy)}, ${x2 - dx} ${y2 + (y1 >= y2 ? dy : -dy)}, ${x2} ${y2}`
@@ -2990,6 +3003,14 @@ window.__ModuleLoader__.load({
       }
     }
 
+    const BOARD_SHAPES = [
+      ['rect', '▭', 'board.shapeRect'],
+      ['ellipse', '◯', 'board.shapeEllipse'],
+      ['line', '╱', 'board.shapeLine'],
+      ['arrow', '→', 'board.shapeArrow'],
+      ['triangle', '△', 'board.shapeTriangle'],
+    ]
+
     function BoardPanel(props) {
       const t = typeof props?.t === 'function' ? props.t : (key) => key
       const [state, setState] = React.useState({ loading: true, board: null, error: null })
@@ -3019,6 +3040,17 @@ window.__ModuleLoader__.load({
       const [ink, setInk] = React.useState(BOARD_INKS[0])
       const inkRef = React.useRef(ink)
       inkRef.current = ink
+      const [inkWidth, setInkWidth] = React.useState(() => {
+        try {
+          const raw = Number(window.localStorage.getItem('dsh-timeback:board-ink-width'))
+          return Number.isFinite(raw) && raw >= 1 && raw <= 8 ? Math.round(raw) : 2
+        } catch {
+          return 2
+        }
+      })
+      const inkWidthRef = React.useRef(inkWidth)
+      inkWidthRef.current = inkWidth
+      const [shapeMenu, setShapeMenu] = React.useState(false)
       const [selected, setSelected] = React.useState('')
       const selectedRef = React.useRef(selected)
       selectedRef.current = selected
@@ -3641,7 +3673,7 @@ window.__ModuleLoader__.load({
             type: 'shape',
             kind: toolRef.current,
             color: inkRef.current,
-            width: 2,
+            width: inkWidthRef.current,
             baseCanvas,
             stageRect: { left: viewportRect.left, top: viewportRect.top },
             startWorld: [event.clientX, event.clientY],
@@ -3655,7 +3687,7 @@ window.__ModuleLoader__.load({
           setGesture(gesture)
           return
         }
-        const stroke = { kind: 'pen', color: inkRef.current, width: 2, points: [point] }
+        const stroke = { kind: 'pen', color: inkRef.current, width: inkWidthRef.current, points: [point] }
         const next = cloneBoardCanvas(canvasRef.current)
         let strokeIndex
         if (layer === 'background') {
@@ -3853,15 +3885,61 @@ window.__ModuleLoader__.load({
         h('button', { type: 'button', className: `tb-tool${tool === 'pen' ? ' on' : ''}`, onClick: () => setTool('pen') }, `✏️ ${t('board.toolPen')}`),
         h('button', { type: 'button', className: `tb-tool${tool === 'eraser' ? ' on' : ''}`, onClick: () => setTool('eraser') }, `🧽 ${t('board.toolEraser')}`),
         h('button', { type: 'button', className: `tb-tool${tool === 'link' ? ' on' : ''}`, title: t('board.anchorsHint'), onClick: () => setTool('link') }, `🔗 ${t('board.toolLink')}`),
-        ...[
-          ['rect', '▭', t('board.shapeRect')],
-          ['ellipse', '◯', t('board.shapeEllipse')],
-          ['line', '╱', t('board.shapeLine')],
-          ['arrow', '→', t('board.shapeArrow')],
-          ['triangle', '△', t('board.shapeTriangle')],
-        ].map(([value, glyph, label]) =>
-          h('button', { key: value, type: 'button', className: `tb-tool${tool === value ? ' on' : ''}`, title: label, onClick: () => setTool(value) }, `${glyph} ${label}`),
+        h(
+          'div',
+          { className: 'tb-shape-wrap' },
+          h(
+            'button',
+            {
+              type: 'button',
+              className: `tb-tool${BOARD_SHAPES.some(([value]) => value === tool) ? ' on' : ''}`,
+              title: t('board.commonShapes'),
+              onClick: () => setShapeMenu((value) => !value),
+            },
+            `${t('board.commonShapes')} ${BOARD_SHAPES.find(([value]) => value === tool)?.[1] ?? '▭'}`,
+          ),
+          shapeMenu
+            ? h(
+                'div',
+                { className: 'tb-shape-menu', role: 'menu' },
+                ...BOARD_SHAPES.map(([value, glyph, key]) =>
+                  h(
+                    'button',
+                    {
+                      key: value,
+                      type: 'button',
+                      role: 'menuitem',
+                      onClick: () => {
+                        setTool(value)
+                        setShapeMenu(false)
+                      },
+                    },
+                    `${glyph} ${t(key)}`,
+                  ),
+                ),
+              )
+            : null,
         ),
+        h('span', { className: 'tb-board-meta' }, t('board.brushSize')),
+        h('input', {
+          type: 'range',
+          className: 'tb-size-range',
+          min: 1,
+          max: 8,
+          step: 1,
+          value: inkWidth,
+          'aria-label': t('board.brushSize'),
+          onChange: (event) => {
+            const next = Math.min(8, Math.max(1, Number(event.target.value) || 2))
+            setInkWidth(next)
+            try {
+              window.localStorage.setItem('dsh-timeback:board-ink-width', String(next))
+            } catch {
+              // Storage can be disabled.
+            }
+          },
+        }),
+        h('span', { className: 'tb-board-meta' }, String(inkWidth)),
         h('span', { className: 'tb-board-meta' }, t('board.color')),
         ...BOARD_INKS.map((value) =>
           h('button', {
@@ -4049,6 +4127,7 @@ window.__ModuleLoader__.load({
       window.__TIMEBACK_TEST__.edgePanVector = edgePanVector
       window.__TIMEBACK_TEST__.renderMarkdown = renderMarkdown
       window.__TIMEBACK_TEST__.stripMarkdown = stripMarkdown
+      window.__TIMEBACK_TEST__.boardEdgePath = boardEdgePath
     }
 
     return {

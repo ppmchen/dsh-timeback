@@ -609,7 +609,7 @@ test('Markdown helpers render headings, lists, code and strip to one line', () =
 })
 
 test('the global board page lists notes and creates a note', async () => {
-  const { runtime, BoardBoundary, requests } = loadPanel()
+  const { runtime, BoardBoundary, requests, testApi } = loadPanel()
   assert.equal(typeof BoardBoundary, 'function', 'board tab body is registered')
   const boundary = new BoardBoundary({ t })
   boundary.state = { error: null }
@@ -674,7 +674,15 @@ test('the global board page lists notes and creates a note', async () => {
   assert.equal(sticky.props.style?.width, 232, 'sticky default width is applied')
   assert.equal(sticky.props.style?.height, 176, 'sticky default height is applied')
   assert.ok(elementsOf(loaded).some((el) => String(el.props?.className || '').includes('tb-sticky-resize')), 'sticky has a resize handle')
-  assert.ok(loadedText.includes('board.shapeRect') && loadedText.includes('board.shapeTriangle'), 'shape tools are in the toolbar')
+  assert.ok(loadedText.includes('board.commonShapes'), 'grouped shape dropdown is in the toolbar')
+  assert.ok(loadedText.includes('board.brushSize'), 'brush size control is in the toolbar')
+  const shapeButton = elementsOf(loaded).find((el) => el.type === 'button' && textOf(el).join(' ').includes('board.commonShapes'))
+  assert.ok(shapeButton, 'shape dropdown button rendered')
+  shapeButton.props.onClick({})
+  const shapeMenuTree = renderComponent(runtime, Board, { t }).tree
+  const shapeMenuText = textOf(shapeMenuTree).join(' ')
+  assert.ok(shapeMenuText.includes('board.shapeRect') && shapeMenuText.includes('board.shapeTriangle'), 'shape menu lists common shapes')
+  assert.equal(testApi.boardEdgePath([0, 0], [100, 50]), testApi.boardEdgePath([100, 50], [0, 0]), 'edge path is direction independent')
 
   // New sticky -> save posts to note-save with the Markdown body.
   // The agent hyperlink sticky opens the Markdown reader overlay.
@@ -717,7 +725,7 @@ test('the global board page lists notes and creates a note', async () => {
   assert.equal(saveBody.action, 'note-save')
   assert.equal(saveBody.body, '# Fresh note')
 
-  assert.equal(runtime.hookCount, 26)
+  assert.equal(runtime.hookCount, 29)
 })
 
 test('cards show a Markdown note and the editor saves it', async () => {
