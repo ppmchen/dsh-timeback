@@ -178,7 +178,8 @@ The board is a **sticky-note canvas** with a graph-paper background:
   a dedicated **colour box** (native picker, R/G/B sliders, HEX field, common
   colours and a **recent list that only records colours you actually drew with** —
   dragging the RGB sliders does not pollute it — plus an **EyeDropper** screen
-  sampler where supported)
+  sampler where supported; the button always responds and explains when the
+  browser cannot sample the screen, with the HEX/system picker as fallback)
   and one grouped **常用图形** dropdown (rectangle, ellipse, line, arrow, triangle;
   hold Ctrl/Shift while dragging to constrain:
   rectangles/ellipses become square/circular, lines/arrows snap to 45°

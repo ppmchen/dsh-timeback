@@ -136,7 +136,10 @@ window.__ModuleLoader__.load({
         'board.customColor': '自定义颜色',
         'board.rgb': 'RGB',
         'board.eyedropper': '屏幕取色',
-        'board.eyedropperHint': '从屏幕任意位置吸取颜色（浏览器支持时可用）',
+        'board.eyedropperHint': '从屏幕任意位置吸取颜色（需要 Chrome/Edge 等支持 EyeDropper 的浏览器）',
+        'board.eyedropperUnsupported': '当前浏览器不支持屏幕取色，请使用「自定义颜色」里的系统取色器或手动输入 HEX。',
+        'board.eyedropperInsecure': '屏幕取色需要 https 或 localhost 环境；当前页面不是安全上下文。',
+        'board.eyedropperFailed': '取色被取消或失败：{error}',
         'board.new': '新建记录',
         'board.edit': '编辑',
         'board.delete': '删除',
@@ -351,7 +354,10 @@ window.__ModuleLoader__.load({
         'board.customColor': 'Custom colour',
         'board.rgb': 'RGB',
         'board.eyedropper': 'Pick from screen',
-        'board.eyedropperHint': 'Sample any colour from the screen (when the browser supports it)',
+        'board.eyedropperHint': 'Sample any colour from the screen (Chrome/Edge and other EyeDropper-capable browsers)',
+        'board.eyedropperUnsupported': 'This browser does not support screen sampling; use the system picker under Custom colour or type a HEX value.',
+        'board.eyedropperInsecure': 'Screen sampling needs https or localhost; this page is not a secure context.',
+        'board.eyedropperFailed': 'Colour picking was cancelled or failed: {error}',
         'board.new': 'New note',
         'board.edit': 'Edit',
         'board.delete': 'Delete',
@@ -3102,6 +3108,7 @@ window.__ModuleLoader__.load({
       inkWidthRef.current = inkWidth
       const [shapeMenu, setShapeMenu] = React.useState(false)
       const [colorOpen, setColorOpen] = React.useState(false)
+      const [colorHint, setColorHint] = React.useState('')
       const [recentColors, setRecentColors] = React.useState(() => {
         try {
           const raw = JSON.parse(window.localStorage.getItem('dsh-timeback:board-recent-colors') || '[]')
@@ -3866,12 +3873,20 @@ window.__ModuleLoader__.load({
       }
 
       const pickScreenColor = async () => {
+        setColorHint('')
+        if (typeof window === 'undefined' || typeof window.EyeDropper !== 'function') {
+          setColorHint(t('board.eyedropperUnsupported'))
+          return
+        }
+        if (window.isSecureContext === false) {
+          setColorHint(t('board.eyedropperInsecure'))
+          return
+        }
         try {
-          if (typeof window.EyeDropper !== 'function') return
           const result = await new window.EyeDropper().open()
           if (result?.sRGBHex) applyInk(result.sRGBHex, { close: true })
-        } catch {
-          // The user cancelled or the browser refused.
+        } catch (error) {
+          setColorHint(format(t('board.eyedropperFailed'), { error: error?.message || 'cancelled' }))
         }
       }
 
@@ -4122,13 +4137,13 @@ window.__ModuleLoader__.load({
                       {
                         type: 'button',
                         className: 'tb-tool',
-                        disabled: typeof window === 'undefined' || typeof window.EyeDropper !== 'function',
                         title: t('board.eyedropperHint'),
                         onClick: pickScreenColor,
                       },
                       `🎯 ${t('board.eyedropper')}`,
                     ),
                   ),
+                  colorHint ? h('div', { className: 'tb-feedback warn', style: { padding: '5px 7px', fontSize: '10.5px' } }, colorHint) : null,
                   h(
                     'div',
                     { className: 'tb-hex-row' },

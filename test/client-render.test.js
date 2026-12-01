@@ -698,6 +698,11 @@ test('the global board page lists notes and creates a note', async () => {
   assert.ok(elementsOf(colorTree).filter((el) => el.props?.type === 'range').length >= 3, 'R/G/B sliders rendered')
   assert.ok(elementsOf(colorTree).filter((el) => String(el.props?.className || '') === '' && el.type === 'button' && /^#[0-9a-f]{6}$/i.test(String(el.props?.title || ''))).length >= 10, 'common colour swatches rendered')
   // Adjusting RGB changes the ink but must NOT populate the recent list.
+  const eyedropper = elementsOf(colorTree).find((el) => el.type === 'button' && textOf(el).join(' ').includes('board.eyedropper'))
+  assert.ok(eyedropper, 'eyedropper button rendered')
+  eyedropper.props.onClick({})
+  const afterEyedropper = renderComponent(runtime, Board, { t }).tree
+  assert.ok(textOf(afterEyedropper).join(' ').includes('board.eyedropperUnsupported'), 'unsupported eyedropper explains itself')
   const rgbSlider = elementsOf(colorTree).find((el) => el.props?.type === 'range' && String(el.props?.['aria-label'] || '').includes('board.rgb'))
   assert.ok(rgbSlider, 'RGB slider rendered')
   rgbSlider.props.onChange({ target: { value: '17' } })
@@ -745,7 +750,7 @@ test('the global board page lists notes and creates a note', async () => {
   assert.equal(saveBody.action, 'note-save')
   assert.equal(saveBody.body, '# Fresh note')
 
-  assert.equal(runtime.hookCount, 33)
+  assert.equal(runtime.hookCount, 34)
 })
 
 test('cards show a Markdown note and the editor saves it', async () => {
