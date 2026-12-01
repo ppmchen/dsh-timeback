@@ -106,6 +106,9 @@ window.__ModuleLoader__.load({
         'board.drawOnStickyOff': '便签可画：关',
         'board.drawOnStickyHint': '开启后画笔/图形可直接画在便签上；关闭则只画在方格纸背景。',
         'board.center': '自动调整',
+        'board.zoomIn': '放大画布',
+        'board.zoomOut': '缩小画布',
+        'board.zoomReset': '重置为 100%',
         'board.reader': '阅读 md',
         'board.close': '关闭',
         'board.toolSelect': '拖动',
@@ -324,6 +327,9 @@ window.__ModuleLoader__.load({
         'board.drawOnStickyOff': 'Sticky drawing: off',
         'board.drawOnStickyHint': 'When on, pen/shape tools draw directly on sticky notes; when off they only draw on the grid.',
         'board.center': 'Auto fit',
+        'board.zoomIn': 'Zoom in',
+        'board.zoomOut': 'Zoom out',
+        'board.zoomReset': 'Reset to 100%',
         'board.reader': 'Read md',
         'board.close': 'Close',
         'board.toolSelect': 'Move',
@@ -3168,6 +3174,48 @@ window.__ModuleLoader__.load({
         if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
       }, [])
 
+      /** Zoom around one viewport point while keeping that content anchored. */
+      const applyZoom = (nextZoom, clientX, clientY) => {
+        const viewport = viewportRef.current
+        if (!viewport) return
+        const clamped = Math.min(3, Math.max(0.2, nextZoom))
+        if (Math.abs(clamped - zoomRef.current) < 0.0001) return
+        const rect = viewport.getBoundingClientRect()
+        const localX = Number.isFinite(clientX) ? clientX - rect.left : viewport.clientWidth / 2
+        const localY = Number.isFinite(clientY) ? clientY - rect.top : viewport.clientHeight / 2
+        const contentX = (viewport.scrollLeft + localX) / zoomRef.current
+        const contentY = (viewport.scrollTop + localY) / zoomRef.current
+        setZoom(clamped)
+        zoomRef.current = clamped
+        window.requestAnimationFrame(() => {
+          const currentViewport = viewportRef.current
+          if (!currentViewport) return
+          currentViewport.scrollLeft = Math.max(0, contentX * clamped - localX)
+          currentViewport.scrollTop = Math.max(0, contentY * clamped - localY)
+        })
+      }
+
+      const zoomBy = (factor) => {
+        const viewport = viewportRef.current
+        if (!viewport) return
+        const rect = viewport.getBoundingClientRect()
+        applyZoom(zoomRef.current * factor, rect.left + viewport.clientWidth / 2, rect.top + viewport.clientHeight / 2)
+      }
+
+      /** Delegate wheel/pinch zoom (Ctrl or ⌘ + wheel) to the viewport. */
+      React.useEffect(() => {
+        const viewport = viewportRef.current
+        if (!viewport) return undefined
+        const onWheel = (event) => {
+          if (!(event.ctrlKey || event.metaKey)) return
+          event.preventDefault()
+          const factor = event.deltaY < 0 ? 1.12 : 1 / 1.12
+          applyZoom(zoomRef.current * factor, event.clientX, event.clientY)
+        }
+        viewport.addEventListener('wheel', onWheel, { passive: false })
+        return () => viewport.removeEventListener('wheel', onWheel)
+      }, [state.board])
+
       /** Fit every note/stroke into view: pick a zoom and scroll offset. */
       const autoFit = () => {
         const viewport = viewportRef.current
@@ -4246,6 +4294,9 @@ window.__ModuleLoader__.load({
           h('span', { style: { flex: 1 } }),
           h('span', { className: 'tb-muted tb-small' }, format(t('board.count'), { count: entries.length, version: boardVersion })),
           h('span', { className: 'tb-muted tb-small' }, format(t('board.canvasVersion'), { version: boardVersion })),
+          h('button', { type: 'button', className: 'tb-tool', title: t('board.zoomOut'), onClick: () => zoomBy(1 / 1.2) }, '−'),
+          h('button', { type: 'button', className: 'tb-tool', title: t('board.zoomReset'), onClick: () => zoomBy(1 / zoomRef.current) }, `${Math.round(zoom * 100)}%`),
+          h('button', { type: 'button', className: 'tb-tool', title: t('board.zoomIn'), onClick: () => zoomBy(1.2) }, '+'),
           h('button', { type: 'button', className: 'tb-btn', disabled: state.loading, onClick: refresh }, t('board.refresh')),
           h('button', { type: 'button', className: 'tb-btn primary', onClick: startCreate }, `+ ${t('board.newSticky')}`),
         ),
