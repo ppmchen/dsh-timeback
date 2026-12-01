@@ -328,6 +328,26 @@ test('the Markdown notes board is captured by checkpoints and restored by rewind
   const stored = tree.sessions.flatMap((entry) => entry.checkpoints).find((checkpoint) => checkpoint.id === checkpointId)
   assert.equal(stored.note, '**card note** from the panel')
 
+  // Sticky-note canvas layout + drawings save through the action route too.
+  const canvasSaved = await (async () => {
+    const res = response()
+    await route.handler(
+      request('POST', '/timeback/api/action', {
+        action: 'board-canvas',
+        canvas: {
+          notes: { [afterRewind.board.entries[0].id]: { x: 40, y: 60, z: 1, color: '#f0c36b' } },
+          background: [{ color: '#e6b84c', width: 2, points: [[0, 0], [20, 20]] }],
+          drawings: {},
+        },
+      }),
+      res,
+    )
+    return JSON.parse(res.body)
+  })()
+  assert.equal(canvasSaved.ok, true, JSON.stringify(canvasSaved))
+  assert.equal(canvasSaved.board.canvas.background.length, 1)
+  assert.equal(canvasSaved.board.canvas.notes[afterRewind.board.entries[0].id].x, 40)
+
   // Delete the remaining board note through the route.
   const removed = await (async () => {
     const res = response()

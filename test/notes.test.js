@@ -76,6 +76,43 @@ test('restore rolls the board back to an earlier version and stays durable', asy
   assert.deepEqual((await reloaded.board()).entries, [])
 })
 
+test('sticky-note canvas layout and drawings version with the board', async () => {
+  const dir = dataDir()
+  const store = new NotesStore({ dataDir: dir })
+  const note = await store.create({ title: 'Sketch', body: '# sketch' })
+  const id = note.entry.id
+  const versionBeforeCanvas = note.board.version
+  const stroke = { color: '#ff8800', width: 3, points: [[10, 10], [40, 50], [90, 20]] }
+  const saved = await store.updateCanvas({
+    notes: { [id]: { x: 120, y: 80, z: 2, color: '#f0c36b' } },
+    background: [stroke],
+    drawings: { [id]: [{ color: '#4499ff', width: 2, points: [[5, 5], [60, 60]] }] },
+  })
+  assert.equal(saved.board.version, versionBeforeCanvas + 1)
+  assert.deepEqual(saved.board.canvas.notes[id], { x: 120, y: 80, z: 2, color: '#f0c36b' })
+  assert.equal(saved.board.canvas.background.length, 1)
+  assert.equal(saved.board.canvas.drawings[id].length, 1)
+
+  // Normalisation keeps values bounded and rejects gibberish.
+  const sanitized = await store.updateCanvas({ notes: { [id]: { x: 'x' } }, background: [{ color: 'nope', points: [[1, 2]] }], drawings: {} })
+  assert.equal(sanitized.board.canvas.notes[id].x, 0)
+  assert.equal(sanitized.board.canvas.background.length, 0, 'strokes with fewer than two points are dropped')
+
+  // Rewinding to an earlier board version resets layout/drawings too.
+  const restored = await store.restore(versionBeforeCanvas)
+  assert.equal(restored.restoredFrom, versionBeforeCanvas)
+  const board = await store.board()
+  assert.deepEqual(board.canvas, { notes: {}, background: [], drawings: {} })
+
+  // Deleting a note drops its layout and drawings.
+  const second = await store.create({ title: 'Delete me', body: 'x' })
+  const secondId = second.entry.id
+  await store.updateCanvas({ notes: { [secondId]: { x: 1, y: 2 } }, background: [], drawings: { [secondId]: [{ color: '#ffffff', width: 2, points: [[1, 1], [2, 2]] }] } })
+  await store.remove(secondId)
+  assert.equal((await store.board()).canvas.notes[secondId], undefined)
+  assert.equal((await store.board()).canvas.drawings[secondId], undefined)
+})
+
 test('history pruning keeps versions referenced by checkpoints', async () => {
   const dir = dataDir()
   const store = new NotesStore({ dataDir: dir })

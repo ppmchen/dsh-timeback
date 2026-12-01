@@ -103,7 +103,7 @@ desktop app):
 ```bash
 # From npm (published: https://www.npmjs.com/package/dsh-timeback)
 dsh plugin --profile web add dsh-timeback
-dsh plugin --profile web add dsh-timeback@0.6.1   # pin a release
+dsh plugin --profile web add dsh-timeback@0.7.0   # pin a release
 
 # Straight from GitHub (no npm release needed)
 dsh plugin --profile web add github:<owner>/dsh-timeback
@@ -168,22 +168,28 @@ workspace** under `<DSH_HOME>/timeback/repos/<hash>/`. The workspace's own `.git
 commits and refs are never read or written. `node_modules/`, virtualenvs and
 caches are excluded by default (configurable), keeping snapshots small and fast.
 
-## Notes board (记录板)
+## Notes board (记录板 · sticky notes)
 
-- Open it from the Timeback panel header (**📋 记录板**) or the right-sidebar
-  guide. It is a **global** page: one board for the whole profile, independent of
-  workspaces and sessions.
-- **Manual notes**: New note → title + Markdown body; edit/delete any entry;
-  preview before saving.
-- **Session notes**: the model writes through the `timeback_note` tool
-  (`list` / `create` / `update` / `delete`); entries show their source
-  (`我` / `会话`).
-- **Card notes**: the 📝 button on a canvas card opens a Markdown editor for
-  that card; the note appears on the card and in the detail pane. Session-start
-  cards store their note on the session.
-- **Rewind rolls the board back**: checkpoints capture the board version; a
-  rewind restores the board entries to what existed at that point. Every
-  mutation is kept in `notes-history/` so older versions stay restorable.
+The board is a **sticky-note canvas** with a graph-paper background:
+
+- **Movable sticky notes** — every Markdown note is a card you can drag around the
+  grid; positions and colours are remembered per board.
+- **Drawing tools** — a pen, an eraser and colour swatches. You can draw on the
+  graph-paper background and on any sticky note; strokes are stored with the
+  board and **roll back with a rewind** just like the Markdown entries.
+- **New sticky** — the “新建便签” button opens the centred Markdown editor
+  (resizable dialog); saving creates a note and places a sticky card.
+- **Session notes are hyperlink stickies** — when the model writes a note through
+  `timeback_note`, it is created as a Markdown file and appears on the board as a
+  compact 🔗 **link sticky**; clicking it reveals the note.
+- **Markdown below the canvas** — the bottom pane always shows the current board
+  contents fully rendered (`#`/lists/code/bold/links…), with edit/delete/open
+  actions, so the Markdown documents stay readable even when the canvas is full.
+
+Every board change (notes, layout, drawings) is a numbered board revision and is
+captured by checkpoints: rewinding restores the sticky layout and drawings at that
+point together with the conversation and files. History lives under
+`<DSH_HOME>/timeback/notes-history/`.
 
 ## Using it
 
@@ -285,7 +291,7 @@ Session's working directory, then reload the plugin (config changes remount it).
 
 ## Verification status
 
-- Host + client tests (48 cases, `npm test`) cover snapshot/restore semantics
+- Host + client tests (49 cases, `npm test`) cover snapshot/restore semantics
   (add/edit/delete/symlink/mode, delete-extra policy, nested repositories,
   file↔directory collisions, refusal to delete untracked content blocking a
   restore, excludes, missing trees), registry persistence/trimming, and a

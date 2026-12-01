@@ -618,7 +618,7 @@ test('the global board page lists notes and creates a note', async () => {
   const first = renderComponent(runtime, Board, { t })
   const firstText = textOf(first.tree).join(' ')
   assert.ok(firstText.includes('board.title'))
-  assert.ok(firstText.includes('board.agentHint'))
+  assert.ok(firstText.includes('board.stickyHint'))
   assert.ok(firstText.includes('panel.loading'))
 
   const entry = { id: 'nt-1', title: 'Plan', body: '## Hello\n\n- **bold** item', source: 'agent', updatedAt: 123 }
@@ -629,9 +629,15 @@ test('the global board page lists notes and creates a note', async () => {
   assert.ok(loadedText.includes('Hello'))
   assert.ok(loadedText.includes('bold'))
   assert.ok(loadedText.includes('board.sourceAgent'))
+  // The sticky canvas and the Markdown reader below it both render.
+  const sticky = elementsOf(loaded).find((el) => String(el.props?.className || '').includes('tb-sticky'))
+  assert.ok(sticky, 'a sticky note card is rendered')
+  assert.ok(String(sticky.props.className).includes('link'), 'agent-created notes become hyperlink stickies')
+  assert.ok(elementsOf(loaded).some((el) => String(el.props?.className || '').includes('tb-board-canvas')), 'grid canvas rendered')
+  assert.ok(elementsOf(loaded).some((el) => String(el.props?.className || '').includes('tb-board-md-pane')), 'Markdown pane rendered below the canvas')
 
-  // New note -> save posts to note-save with the Markdown body.
-  const newButton = elementsOf(loaded).find((el) => el.type === 'button' && textOf(el).join(' ').includes('board.new'))
+  // New sticky -> save posts to note-save with the Markdown body.
+  const newButton = elementsOf(loaded).find((el) => el.type === 'button' && textOf(el).join(' ').includes('board.newSticky'))
   assert.ok(newButton, 'new note button rendered')
   newButton.props.onClick({})
   const editing = renderComponent(runtime, Board, { t }).tree
@@ -659,7 +665,7 @@ test('the global board page lists notes and creates a note', async () => {
   assert.equal(saveBody.action, 'note-save')
   assert.equal(saveBody.body, '# Fresh note')
 
-  assert.equal(runtime.hookCount, 7)
+  assert.equal(runtime.hookCount, 19)
 })
 
 test('cards show a Markdown note and the editor saves it', async () => {

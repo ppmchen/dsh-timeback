@@ -46,12 +46,73 @@ function normalizeEntry(input, now) {
   }
 }
 
+/** One empty sticky-note board canvas. */
+function emptyCanvas() {
+  return { notes: {}, background: [], drawings: {} }
+}
+
+const STROKE_COLORS = /^#[0-9a-f]{3,8}$/i
+const MAX_STROKES = 120
+const MAX_POINTS = 800
+
+/** Clamp one stroke list to the stored shape. */
+function normalizeStrokes(list) {
+  if (!Array.isArray(list)) return []
+  const strokes = []
+  for (const raw of list.slice(0, MAX_STROKES)) {
+    if (raw === null || typeof raw !== 'object' || !Array.isArray(raw.points)) continue
+    const points = raw.points
+      .filter((point) => Array.isArray(point) && point.length >= 2)
+      .map((point) => [Math.round(Number(point[0]) || 0), Math.round(Number(point[1]) || 0)])
+      .slice(0, MAX_POINTS)
+    if (points.length < 2) continue
+    strokes.push({
+      color: STROKE_COLORS.test(String(raw.color || '')) ? String(raw.color) : '#e6b84c',
+      width: Math.min(8, Math.max(1, Number(raw.width) || 2)),
+      points,
+    })
+  }
+  return strokes
+}
+
+/** Clamp the sticky-note canvas (layout + drawings) to the stored shape. */
+function normalizeCanvas(value) {
+  const canvas = value && typeof value === 'object' ? value : {}
+  const notes = {}
+  if (canvas.notes && typeof canvas.notes === 'object') {
+    for (const [id, layout] of Object.entries(canvas.notes)) {
+      if (typeof id !== 'string' || !layout || typeof layout !== 'object') continue
+      notes[id] = {
+        x: Math.round(Number(layout.x) || 0),
+        y: Math.round(Number(layout.y) || 0),
+        z: Math.round(Number(layout.z) || 0),
+        color: STROKE_COLORS.test(String(layout.color || '')) ? String(layout.color) : '#f0c36b',
+      }
+    }
+  }
+  const drawings = {}
+  if (canvas.drawings && typeof canvas.drawings === 'object') {
+    for (const [id, strokes] of Object.entries(canvas.drawings)) {
+      const normalized = normalizeStrokes(strokes)
+      if (normalized.length > 0) drawings[id] = normalized
+    }
+  }
+  return { notes, background: normalizeStrokes(canvas.background), drawings }
+}
+
 /** Clone one board state without sharing references. */
 function cloneBoard(board) {
   return {
     version: board.version,
     updatedAt: board.updatedAt,
     entries: board.entries.map((entry) => ({ ...entry })),
+    canvas: {
+      notes: Object.fromEntries(Object.entries(board.canvas?.notes ?? {}).map(([id, layout]) => [id, { ...layout }])),
+      background: (board.canvas?.background ?? []).map((stroke) => ({ ...stroke, points: stroke.points.map((point) => [...point]) })),
+      drawings: Object.fromEntries(
+        Object.entries(board.canvas?.drawings ?? {}).map(([id, strokes]) => [id, strokes.map((stroke) => ({ ...stroke, points: stroke.points.map((point) => [...point]) }))]),
+      ),
+    },
   }
 }
 
@@ -96,6 +157,7 @@ export class NotesStore {
         version: Number.isSafeInteger(loaded?.version) && loaded.version >= 0 ? loaded.version : 0,
         updatedAt: Number.isFinite(loaded?.updatedAt) ? loaded.updatedAt : now,
         entries,
+        canvas: normalizeCanvas(loaded?.canvas),
       }
       return this
     })().finally(() => {
@@ -167,9 +229,32 @@ export class NotesStore {
       const index = draft.entries.findIndex((candidate) => candidate.id === id)
       if (index === -1) throw new NotesError('记录不存在或已删除', 'notes/not-found')
       const [entry] = draft.entries.splice(index, 1)
+      delete draft.canvas.notes[entry.id]
+      delete draft.canvas.drawings[entry.id]
       return { entry }
     }, '删除记录')
     return { entry: outcome.result.entry, board: outcome.board }
+  }
+
+  /**
+   * Persist the sticky-note canvas (positions, background drawings and per-note
+   * drawings). Layout/drawing changes are board revisions too, so a rewind
+   * restores the visual board along with the Markdown notes.
+   */
+  async updateCanvas(value) {
+    const outcome = await this.mutate((draft) => {
+      draft.canvas = normalizeCanvas(value)
+      // Keep only drawings for notes that still exist.
+      const ids = new Set(draft.entries.map((entry) => entry.id))
+      for (const id of Object.keys(draft.canvas.drawings)) {
+        if (!ids.has(id)) delete draft.canvas.drawings[id]
+      }
+      for (const id of Object.keys(draft.canvas.notes)) {
+        if (!ids.has(id)) delete draft.canvas.notes[id]
+      }
+      return { canvas: draft.canvas }
+    }, '更新便签板')
+    return { board: outcome.board }
   }
 
   /**
@@ -183,7 +268,7 @@ export class NotesStore {
     if (!Number.isSafeInteger(version) || version < 0) return null
     // Version 0 is the empty board a profile starts with; its snapshot is
     // implicit because the file is only written on the first mutation.
-    let snapshot = { entries: [] }
+    let snapshot = { entries: [], canvas: emptyCanvas() }
     if (version > 0) {
       try {
         snapshot = JSON.parse(await fs.readFile(path.join(this.historyDir, `${version}.json`), 'utf8'))
@@ -194,6 +279,7 @@ export class NotesStore {
     if (!Array.isArray(snapshot?.entries)) return null
     const outcome = await this.mutate((draft) => {
       draft.entries = snapshot.entries.filter((entry) => entry && typeof entry === 'object').map((entry) => normalizeEntry(entry, this.now()))
+      draft.canvas = normalizeCanvas(snapshot.canvas)
       return { restoredFrom: version }
     }, '回溯记录板')
     return { restoredFrom: version, version: outcome.board.version, entries: outcome.board.entries.length }

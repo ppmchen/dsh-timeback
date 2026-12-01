@@ -163,7 +163,7 @@ DSH 没有官方中央商店；Discover 读取的是 format-1 JSON 索引，实�
 
 ## 5.5 Trusted Publishing（GitHub OIDC，推荐用于后续发版）
 
-首次发布（0.6.0）为手动完成；**Trusted Publishing 已配置并验证通过**（0.6.1 由
+首次发布（0.6.0）为手动完成；**Trusted Publishing 已配置并验证通过**（0.6.1 起由
 GitHub Actions OIDC 发布，带 provenance）。工作流里**没有任何 npm token**，npm 会用
 OIDC 换一个短期的发布凭证。
 

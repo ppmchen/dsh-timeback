@@ -776,6 +776,13 @@ export class TimebackService {
     }
   }
 
+  /** Persist the sticky-note canvas (layout, background strokes, per-note strokes). */
+  async saveBoardCanvas(canvas) {
+    await this.start()
+    if (!this.notes) throw new TimebackError('记录板存储不可用', 'timeback/notes-unavailable')
+    return { ok: true, ...(await this.notes.updateCanvas(canvas ?? {})) }
+  }
+
   /** Delete one board note. */
   async deleteBoardNote(id) {
     await this.start()

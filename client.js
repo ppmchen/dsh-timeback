@@ -23,7 +23,7 @@ window.__ModuleLoader__.load({
     const REFRESH_MS = 3000
     const MAX_ROWS = 240
     /** Bump together with package.json so a stale browser bundle is obvious. */
-    const BUILD = '0.6.1+dialog'
+    const BUILD = '0.7.0+sticky'
     /** Set by apply(): opens another Session in the main column. */
     let openSessionBridge = null
     /** Set by apply(): opens the Timeback tab in the right sidebar. */
@@ -98,6 +98,18 @@ window.__ModuleLoader__.load({
         'note.removed': '卡片记录已删除',
         'board.title': '记录板',
         'board.subtitle': '全局 Markdown 记录板 · 回溯时一起恢复',
+        'board.newSticky': '新建便签',
+        'board.stickyHint': '便签可拖动；画笔可在方格纸背景或便签上绘制，橡皮擦除笔画。',
+        'board.toolSelect': '拖动',
+        'board.toolPen': '画笔',
+        'board.toolEraser': '橡皮',
+        'board.clearBg': '清背景笔迹',
+        'board.clearNote': '清便签笔迹',
+        'board.linkSticky': '超链接便签',
+        'board.openMd': '打开 md',
+        'board.mdBelow': '记录板内容（Markdown）',
+        'board.canvasVersion': '便签板 v{version}',
+        'board.color': '颜色',
         'board.new': '新建记录',
         'board.edit': '编辑',
         'board.delete': '删除',
@@ -274,6 +286,18 @@ window.__ModuleLoader__.load({
         'note.removed': 'Card note deleted',
         'board.title': 'Notes board',
         'board.subtitle': 'Global Markdown notes · rewinds restore them too',
+        'board.newSticky': 'New sticky',
+        'board.stickyHint': 'Sticky notes are draggable; draw on the grid or on a note, erase strokes with the eraser.',
+        'board.toolSelect': 'Move',
+        'board.toolPen': 'Pen',
+        'board.toolEraser': 'Eraser',
+        'board.clearBg': 'Clear drawings',
+        'board.clearNote': 'Clear note drawing',
+        'board.linkSticky': 'Link sticky',
+        'board.openMd': 'Open md',
+        'board.mdBelow': 'Board contents (Markdown)',
+        'board.canvasVersion': 'Board v{version}',
+        'board.color': 'Colour',
         'board.new': 'New note',
         'board.edit': 'Edit',
         'board.delete': 'Delete',
@@ -493,6 +517,36 @@ window.__ModuleLoader__.load({
 .tb-resize-handle.se{right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize}
 .tb-resize-handle.se:after{content:"";position:absolute;right:3px;bottom:3px;width:8px;height:8px;border-right:2px solid var(--dsw-alias-label-secondary,#9aa0a6);border-bottom:2px solid var(--dsw-alias-label-secondary,#9aa0a6);opacity:.55}
 .tb-board-testid{display:none}
+.tb-board-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 12px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.08))}
+.tb-tool{appearance:none;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));background:transparent;color:var(--dsw-alias-label-secondary,#9aa0a6);border-radius:6px;padding:3px 8px;font-size:11.5px;cursor:pointer;line-height:1.4}
+.tb-tool.on{color:var(--dsw-alias-label-primary,#e6e6e6);border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.08))}
+.tb-swatch{width:18px;height:18px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}
+.tb-swatch.on{border-color:var(--dsw-alias-label-primary,#e6e6e6);box-shadow:0 0 0 2px rgba(0,0,0,.3)}
+.tb-board-canvas{position:relative;flex:1;min-height:240px;overflow:auto;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));background-color:var(--dsw-alias-bg-base,#16181d);background-image:linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px);background-size:22px 22px,22px 22px,110px 110px,110px 110px;cursor:crosshair}
+.tb-board-canvas.select{cursor:default}
+.tb-board-stage{position:relative;width:1800px;height:1200px}
+.tb-board-bgdraw{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
+.tb-sticky{position:absolute;width:232px;height:176px;box-sizing:border-box;border-radius:5px;padding:8px 9px;display:flex;flex-direction:column;gap:5px;color:#2a2418;box-shadow:0 6px 16px rgba(0,0,0,.28);border:1px solid rgba(0,0,0,.18);overflow:hidden;cursor:grab;user-select:none}
+.tb-sticky:active{cursor:grabbing}
+.tb-sticky.selected{outline:2px solid var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);outline-offset:1px}
+.tb-sticky.link{border-style:dashed;cursor:pointer}
+.tb-sticky-head{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:700;line-height:1.3}
+.tb-sticky-title{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tb-sticky-actions{display:flex;gap:3px;opacity:.65}
+.tb-sticky-actions button{appearance:none;border:0;background:rgba(0,0,0,.08);border-radius:4px;font-size:10px;line-height:16px;padding:0 4px;cursor:pointer;color:#2a2418}
+.tb-sticky-actions button:hover{background:rgba(0,0,0,.16)}
+.tb-sticky-body{flex:1;min-height:0;overflow:hidden;font-size:11px;line-height:1.45;color:#3a3326;word-break:break-word;position:relative;z-index:2}
+.tb-sticky-body.md{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical}
+.tb-sticky-linkline{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#1c4d8f;text-decoration:underline;cursor:pointer;background:rgba(255,255,255,.35);border-radius:5px;padding:6px 8px}
+.tb-sticky-src{font-size:9.5px;font-weight:600;opacity:.6;white-space:nowrap}
+.tb-sticky-draw{position:absolute;inset:0;pointer-events:none;z-index:1}
+.tb-board-md-pane{flex:0 0 36%;min-height:140px;overflow:auto;padding:8px 12px 20px;display:flex;flex-direction:column;gap:8px;background:var(--dsw-alias-bg-base,#16181d)}
+.tb-board-md-head{font-size:11px;color:var(--dsw-alias-label-secondary,#9aa0a6);position:sticky;top:0;background:var(--dsw-alias-bg-base,#16181d);padding:2px 0;z-index:1}
+.tb-board-md-item{border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:5px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.03))}
+.tb-board-md-item.selected{border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6)}
+.tb-board-md-item-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tb-board-md-item-title{font-weight:600;font-size:12px}
+.tb-board-md-empty{padding:10px;text-align:center;color:var(--dsw-alias-label-secondary,#9aa0a6);font-size:12px}
 .tb-board-panel{display:flex;flex-direction:column;height:100%;min-height:100%;width:100%;font-size:12.5px;color:var(--dsw-alias-label-primary,#e6e6e6);background:var(--dsw-alias-bg-base,#16181d)}
 .tb-board-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));flex-wrap:wrap}
 .tb-board-title{font-weight:600;font-size:13.5px}
@@ -2700,6 +2754,62 @@ window.__ModuleLoader__.load({
     /* global notes board page                                           */
     /* ---------------------------------------------------------------- */
 
+    const BOARD_NOTE_W = 232
+    const BOARD_NOTE_H = 176
+    const BOARD_STAGE_W = 1800
+    const BOARD_STAGE_H = 1200
+    const BOARD_COLORS = ['#e6b84c', '#ff8f7a', '#7ad3ff', '#8be28b', '#d9a8ff', '#ffffff']
+    const BOARD_INKS = ['#e6b84c', '#ff7a7a', '#7ad3ff', '#8be28b', '#ffffff']
+
+    function emptyBoardCanvas() {
+      return { notes: {}, background: [], drawings: {} }
+    }
+
+    /** Deep-copy the sticky canvas so React sees new references. */
+    function cloneBoardCanvas(value) {
+      const canvas = value && typeof value === 'object' ? value : {}
+      const copyStrokes = (strokes) =>
+        (Array.isArray(strokes) ? strokes : []).map((stroke) => ({
+          ...stroke,
+          points: (Array.isArray(stroke.points) ? stroke.points : []).map((point) => [...point]),
+        }))
+      return {
+        notes: Object.fromEntries(
+          Object.entries(canvas.notes && typeof canvas.notes === 'object' ? canvas.notes : {}).map(([id, layout]) => [id, { ...layout }]),
+        ),
+        background: copyStrokes(canvas.background),
+        drawings: Object.fromEntries(
+          Object.entries(canvas.drawings && typeof canvas.drawings === 'object' ? canvas.drawings : {}).map(([id, strokes]) => [id, copyStrokes(strokes)]),
+        ),
+      }
+    }
+
+    /** SVG polylines for one stroke layer. */
+    function boardPolylines(strokes, keyPrefix) {
+      return (strokes ?? []).map((stroke, index) =>
+        h('polyline', {
+          key: `${keyPrefix}-${index}`,
+          points: stroke.points.map((point) => `${point[0]},${point[1]}`).join(' '),
+          fill: 'none',
+          stroke: stroke.color,
+          strokeWidth: stroke.width,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        }),
+      )
+    }
+
+    /** Default position/colour for a note without a saved layout. */
+    function autoBoardLayout(index) {
+      const columns = 5
+      return {
+        x: 24 + (index % columns) * (BOARD_NOTE_W + 20),
+        y: 24 + Math.floor(index / columns) * (BOARD_NOTE_H + 20),
+        z: index,
+        color: BOARD_COLORS[index % BOARD_COLORS.length],
+      }
+    }
+
     function BoardPanel(props) {
       const t = typeof props?.t === 'function' ? props.t : (key) => key
       const [state, setState] = React.useState({ loading: true, board: null, error: null })
@@ -2720,11 +2830,32 @@ window.__ModuleLoader__.load({
       })
       const dialogSizeRef = React.useRef(dialogSize)
       dialogSizeRef.current = dialogSize
+      const [canvas, setCanvas] = React.useState(emptyBoardCanvas)
+      const canvasRef = React.useRef(canvas)
+      canvasRef.current = canvas
+      const [tool, setTool] = React.useState('select')
+      const toolRef = React.useRef(tool)
+      toolRef.current = tool
+      const [ink, setInk] = React.useState(BOARD_INKS[0])
+      const inkRef = React.useRef(ink)
+      inkRef.current = ink
+      const [selected, setSelected] = React.useState('')
+      const selectedRef = React.useRef(selected)
+      selectedRef.current = selected
+      const stageRef = React.useRef(null)
+      const saveTimerRef = React.useRef(null)
+      const gestureRef = React.useRef(null)
 
       const refresh = React.useCallback(async () => {
         try {
           const body = await request('notes')
-          setState({ loading: false, board: body.board ?? null, error: null })
+          const board = body.board ?? null
+          setState({ loading: false, board, error: null })
+          if (board) {
+            const next = cloneBoardCanvas(board.canvas)
+            canvasRef.current = next
+            setCanvas(next)
+          }
         } catch (error) {
           setState((previous) => ({ ...previous, loading: false, error: error?.message || String(error) }))
         }
@@ -2738,6 +2869,26 @@ window.__ModuleLoader__.load({
         window.addEventListener('dsh-timeback:board-changed', handler)
         return () => window.removeEventListener('dsh-timeback:board-changed', handler)
       }, [refresh])
+
+      React.useEffect(() => () => {
+        if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+      }, [])
+
+      /** Persist the canvas shortly after the last change (drag/draw). */
+      const saveCanvasSoon = (next) => {
+        canvasRef.current = next
+        setCanvas(next)
+        if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+        saveTimerRef.current = setTimeout(async () => {
+          saveTimerRef.current = null
+          try {
+            const body = await request('action', { method: 'POST', body: { action: 'board-canvas', canvas: next } })
+            setState((previous) => ({ ...previous, board: body.board ?? previous.board, error: null }))
+          } catch (error) {
+            setState((previous) => ({ ...previous, error: error?.message || String(error) }))
+          }
+        }, 420)
+      }
 
       const persistDialogSize = (value) => {
         try {
@@ -2784,12 +2935,22 @@ window.__ModuleLoader__.load({
         window.addEventListener('pointercancel', finish)
       }
 
-      const entries = [...(state.board?.entries ?? [])].sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))
+      const entries = state.board?.entries ?? []
+      const sortedEntries = [...entries].sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))
       const boardVersion = state.board?.version ?? 0
+      const layoutFor = (entry, index) => canvas.notes[entry.id] ?? autoBoardLayout(index)
       const startCreate = () => setDraft({ id: '', title: '', body: '', preview: false, busy: false, error: null })
       const startEdit = (entry) => setDraft({ id: entry.id, title: entry.title, body: entry.body, preview: false, busy: false, error: null })
       const closeDraft = () => {
         if (draft && !draft.busy) setDraft(null)
+      }
+      const focusEntry = (id) => {
+        setSelected(id)
+        try {
+          if (typeof document !== 'undefined') document.getElementById(`tb-md-${id}`)?.scrollIntoView({ block: 'nearest' })
+        } catch {
+          // Scrolling is a convenience.
+        }
       }
       const saveDraft = async () => {
         if (!draft || draft.busy) return
@@ -2799,8 +2960,17 @@ window.__ModuleLoader__.load({
             method: 'POST',
             body: { action: 'note-save', ...(draft.id ? { id: draft.id } : {}), title: draft.title, body: draft.body },
           })
+          const board = body.board ?? state.board
           setDraft(null)
-          setState({ loading: false, board: body.board ?? state.board, error: null })
+          setState({ loading: false, board, error: null })
+          // Put a brand-new note where the sticky board expects one.
+          if (!draft.id && body.entry?.id && board && !canvasRef.current.notes[body.entry.id]) {
+            const index = Math.max(0, (board.entries?.length ?? 1) - 1)
+            saveCanvasSoon({
+              ...canvasRef.current,
+              notes: { ...canvasRef.current.notes, [body.entry.id]: autoBoardLayout(index) },
+            })
+          }
         } catch (error) {
           setDraft({ ...draft, busy: false, error: error?.message || String(error) })
         }
@@ -2818,12 +2988,232 @@ window.__ModuleLoader__.load({
         try {
           const body = await request('action', { method: 'POST', body: { action: 'note-delete', id } })
           setState({ loading: false, board: body.board ?? state.board, error: null })
+          const next = cloneBoardCanvas(canvasRef.current)
+          delete next.notes[id]
+          delete next.drawings[id]
+          saveCanvasSoon(next)
         } catch (error) {
           setState((previous) => ({ ...previous, error: error?.message || String(error) }))
         } finally {
           setBusy('')
         }
       }
+
+      /* -------------------------------------------------------------- */
+      /* sticky canvas: drag notes and draw strokes                     */
+      /* -------------------------------------------------------------- */
+
+      const setGesture = (gesture) => {
+        gestureRef.current = gesture
+        const move = (event) => {
+          const current = gestureRef.current
+          if (!current) return
+          if (current.type === 'drag') {
+            const next = cloneBoardCanvas(canvasRef.current)
+            const layout = { ...(next.notes[current.noteId] ?? autoBoardLayout(0)) }
+            layout.x = Math.max(0, Math.min(BOARD_STAGE_W - BOARD_NOTE_W, current.originX + event.clientX - current.startX))
+            layout.y = Math.max(0, Math.min(BOARD_STAGE_H - BOARD_NOTE_H, current.originY + event.clientY - current.startY))
+            next.notes[current.noteId] = layout
+            canvasRef.current = next
+            setCanvas(next)
+            return
+          }
+          const point = [Math.round(event.clientX - current.rect.left), Math.round(event.clientY - current.rect.top)]
+          if (current.type === 'draw') {
+            const stroke = current.stroke
+            const last = stroke.points[stroke.points.length - 1]
+            if (last && Math.abs(last[0] - point[0]) + Math.abs(last[1] - point[1]) < 2) return
+            if (stroke.points.length >= 800) return
+            stroke.points.push(point)
+            const next = cloneBoardCanvas(canvasRef.current)
+            if (current.layer === 'background') {
+              next.background = [...next.background]
+              next.background[current.strokeIndex] = { ...stroke, points: stroke.points.map((item) => [...item]) }
+            } else {
+              const list = [...(next.drawings[current.noteId] ?? [])]
+              list[current.strokeIndex] = { ...stroke, points: stroke.points.map((item) => [...item]) }
+              next.drawings[current.noteId] = list
+            }
+            canvasRef.current = next
+            setCanvas(next)
+          } else if (current.type === 'erase') {
+            eraseAt(current, point)
+          }
+        }
+        const finish = () => {
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', finish)
+          window.removeEventListener('pointercancel', finish)
+          const current = gestureRef.current
+          gestureRef.current = null
+          if (current && current.type !== 'erase') saveCanvasSoon(cloneBoardCanvas(canvasRef.current))
+          else if (current) saveCanvasSoon(cloneBoardCanvas(canvasRef.current))
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', finish)
+        window.addEventListener('pointercancel', finish)
+      }
+
+      const eraseAt = (gesture, point) => {
+        const next = cloneBoardCanvas(canvasRef.current)
+        const list = gesture.layer === 'background' ? [...next.background] : [...(next.drawings[gesture.noteId] ?? [])]
+        const kept = list.filter((stroke) => !stroke.points.some(([x, y]) => Math.hypot(x - point[0], y - point[1]) < 12))
+        if (kept.length === list.length) return
+        if (gesture.layer === 'background') next.background = kept
+        else if (kept.length > 0) next.drawings[gesture.noteId] = kept
+        else delete next.drawings[gesture.noteId]
+        canvasRef.current = next
+        setCanvas(next)
+      }
+
+      const beginPointer = (event) => {
+        if (event.button !== 0) return
+        if (event.target?.closest?.('button')) return
+        const stage = stageRef.current
+        if (!stage) return
+        const noteElement = event.target?.closest?.('.tb-sticky')
+        const noteId = noteElement?.getAttribute?.('data-note-id') || ''
+        if (toolRef.current === 'select') {
+          if (!noteId) {
+            setSelected('')
+            return
+          }
+          event.preventDefault()
+          setSelected(noteId)
+          const layout = canvasRef.current.notes[noteId] ?? autoBoardLayout(0)
+          setGesture({
+            type: 'drag',
+            noteId,
+            startX: event.clientX,
+            startY: event.clientY,
+            originX: Number(layout.x) || 0,
+            originY: Number(layout.y) || 0,
+          })
+          return
+        }
+        event.preventDefault()
+        const rect = (noteElement ?? stage).getBoundingClientRect()
+        const point = [Math.round(event.clientX - rect.left), Math.round(event.clientY - rect.top)]
+        const layer = noteId ? 'note' : 'background'
+        if (toolRef.current === 'eraser') {
+          const gesture = { type: 'erase', layer, noteId, rect }
+          eraseAt(gesture, point)
+          setGesture(gesture)
+          return
+        }
+        const stroke = { color: inkRef.current, width: 2, points: [point] }
+        const next = cloneBoardCanvas(canvasRef.current)
+        let strokeIndex
+        if (layer === 'background') {
+          strokeIndex = next.background.length
+          next.background.push(stroke)
+        } else {
+          const list = [...(next.drawings[noteId] ?? [])]
+          strokeIndex = list.length
+          list.push(stroke)
+          next.drawings[noteId] = list
+        }
+        canvasRef.current = next
+        setCanvas(next)
+        setGesture({ type: 'draw', layer, noteId, rect, stroke, strokeIndex })
+      }
+
+      const clearBackground = () => {
+        if (canvasRef.current.background.length === 0) return
+        saveCanvasSoon({ ...cloneBoardCanvas(canvasRef.current), background: [] })
+      }
+      const clearSelectedDrawing = () => {
+        const id = selectedRef.current
+        if (!id || !canvasRef.current.drawings[id]?.length) return
+        const next = cloneBoardCanvas(canvasRef.current)
+        delete next.drawings[id]
+        saveCanvasSoon(next)
+      }
+
+      /* -------------------------------------------------------------- */
+      /* render                                                          */
+      /* -------------------------------------------------------------- */
+
+      const drawingLayer = (strokes, prefix) =>
+        h('svg', { className: prefix === 'bg' ? 'tb-board-bgdraw' : 'tb-sticky-draw', width: prefix === 'bg' ? BOARD_STAGE_W : '100%', height: prefix === 'bg' ? BOARD_STAGE_H : '100%' }, ...boardPolylines(strokes, prefix))
+
+      const stickyFor = (entry, index) => {
+        const layout = layoutFor(entry, index)
+        const agent = entry.source === 'agent'
+        return h(
+          'article',
+          {
+            key: entry.id,
+            className: `tb-sticky${agent ? ' link' : ''}${selected === entry.id ? ' selected' : ''}`,
+            'data-note-id': entry.id,
+            style: {
+              left: Number(layout.x) || 0,
+              top: Number(layout.y) || 0,
+              zIndex: 100 + (Number(layout.z) || 0),
+              background: layout.color || BOARD_COLORS[index % BOARD_COLORS.length],
+            },
+            onDoubleClick: (event) => {
+              event.stopPropagation()
+              startEdit(entry)
+            },
+          },
+          h(
+            'div',
+            { className: 'tb-sticky-head' },
+            h('span', { className: 'tb-sticky-src' }, agent ? '🔗' : t('board.sourceUser')),
+            h('span', { className: 'tb-sticky-title', title: entry.title }, entry.title || '未命名便签'),
+            h(
+              'div',
+              { className: 'tb-sticky-actions' },
+              h('button', { type: 'button', title: t('board.edit'), onClick: (event) => { event.stopPropagation(); startEdit(entry) } }, '✎'),
+              h('button', { type: 'button', title: t('board.delete'), disabled: busy !== '', onClick: (event) => { event.stopPropagation(); removeEntry(entry.id) } }, '✕'),
+            ),
+          ),
+          agent
+            ? h(
+                'div',
+                { className: 'tb-sticky-body' },
+                h(
+                  'span',
+                  {
+                    className: 'tb-sticky-linkline',
+                    role: 'link',
+                    tabIndex: 0,
+                    onClick: (event) => {
+                      event.stopPropagation()
+                      focusEntry(entry.id)
+                    },
+                  },
+                  `🔗 ${t('board.openMd')}`,
+                ),
+                h('div', { className: 'tb-board-meta' }, stripMarkdown(entry.body).slice(0, 90)),
+              )
+            : h('div', { className: 'tb-sticky-body md' }, stripMarkdown(entry.body) || t('board.empty')),
+          drawingLayer(canvas.drawings[entry.id] ?? [], `d-${entry.id}`),
+        )
+      }
+
+      const toolbar = h(
+        'div',
+        { className: 'tb-board-toolbar' },
+        h('button', { type: 'button', className: `tb-tool${tool === 'select' ? ' on' : ''}`, onClick: () => setTool('select') }, t('board.toolSelect')),
+        h('button', { type: 'button', className: `tb-tool${tool === 'pen' ? ' on' : ''}`, onClick: () => setTool('pen') }, `✏️ ${t('board.toolPen')}`),
+        h('button', { type: 'button', className: `tb-tool${tool === 'eraser' ? ' on' : ''}`, onClick: () => setTool('eraser') }, `🧽 ${t('board.toolEraser')}`),
+        h('span', { className: 'tb-board-meta' }, t('board.color')),
+        ...BOARD_INKS.map((value) =>
+          h('button', {
+            key: value,
+            type: 'button',
+            className: `tb-swatch${ink === value ? ' on' : ''}`,
+            style: { background: value },
+            title: value,
+            onClick: () => setInk(value),
+          }),
+        ),
+        h('span', { style: { flex: 1 } }),
+        h('button', { type: 'button', className: 'tb-btn', disabled: canvas.background.length === 0, onClick: clearBackground }, t('board.clearBg')),
+        h('button', { type: 'button', className: 'tb-btn', disabled: !selected || !(canvas.drawings[selected]?.length > 0), onClick: clearSelectedDrawing }, t('board.clearNote')),
+      )
 
       return h(
         'div',
@@ -2835,46 +3225,52 @@ window.__ModuleLoader__.load({
           h('span', { className: 'tb-board-sub' }, t('board.subtitle')),
           h('span', { style: { flex: 1 } }),
           h('span', { className: 'tb-muted tb-small' }, format(t('board.count'), { count: entries.length, version: boardVersion })),
+          h('span', { className: 'tb-muted tb-small' }, format(t('board.canvasVersion'), { version: boardVersion })),
           h('button', { type: 'button', className: 'tb-btn', disabled: state.loading, onClick: refresh }, t('board.refresh')),
-          h('button', { type: 'button', className: 'tb-btn primary', onClick: startCreate }, `+ ${t('board.new')}`),
+          h('button', { type: 'button', className: 'tb-btn primary', onClick: startCreate }, `+ ${t('board.newSticky')}`),
+        ),
+        toolbar,
+        h('div', { className: 'tb-board-hint-wrap' }, h('span', { className: 'tb-ws-hint' }, t('board.stickyHint'))),
+        state.error ? h('div', { className: 'tb-feedback err' }, format(t('board.error'), { error: state.error })) : null,
+        h(
+          'div',
+          { className: `tb-board-canvas${tool === 'select' ? ' select' : ''}`, onPointerDown: beginPointer },
+          h(
+            'div',
+            { className: 'tb-board-stage', ref: stageRef, style: { width: BOARD_STAGE_W, height: BOARD_STAGE_H } },
+            drawingLayer(canvas.background, 'bg'),
+            ...entries.map((entry, index) => stickyFor(entry, index)),
+          ),
+          state.loading && !state.board ? h('p', { className: 'tb-board-md-empty' }, t('panel.loading')) : null,
+          !state.loading && entries.length === 0 ? h('p', { className: 'tb-board-md-empty' }, t('board.empty')) : null,
         ),
         h(
           'div',
-          { className: 'tb-board-body' },
-          h('p', { className: 'tb-board-hint' }, t('board.agentHint')),
-          state.error ? h('div', { className: 'tb-feedback err' }, format(t('board.error'), { error: state.error })) : null,
-          state.loading && !state.board ? h('p', { className: 'tb-board-empty' }, t('panel.loading')) : null,
-          !state.loading && entries.length === 0
-            ? h('p', { className: 'tb-board-empty' }, t('board.empty'))
-            : null,
-          ...entries.map((entry) =>
-            h(
-              'article',
-              { key: entry.id, className: 'tb-board-note' },
-              h(
-                'div',
-                { className: 'tb-board-note-head' },
-                h('span', { className: 'tb-board-note-title' }, entry.title || '未命名记录'),
+          { className: 'tb-board-md-pane' },
+          h('div', { className: 'tb-board-md-head' }, t('board.mdBelow')),
+          sortedEntries.length === 0
+            ? h('p', { className: 'tb-board-md-empty' }, t('board.empty'))
+            : sortedEntries.map((entry) =>
                 h(
-                  'span',
-                  { className: `tb-chip ${entry.source === 'agent' ? 'ok' : ''}` },
-                  entry.source === 'agent' ? t('board.sourceAgent') : t('board.sourceUser'),
-                ),
-                h('span', { className: 'tb-board-meta' }, clock(entry.updatedAt)),
-                h(
-                  'div',
-                  { className: 'tb-board-actions' },
-                  h('button', { type: 'button', className: 'tb-btn', onClick: () => startEdit(entry) }, t('board.edit')),
+                  'section',
+                  { key: entry.id, id: `tb-md-${entry.id}`, className: `tb-board-md-item${selected === entry.id ? ' selected' : ''}` },
                   h(
-                    'button',
-                    { type: 'button', className: 'tb-btn danger', disabled: busy !== '', onClick: () => removeEntry(entry.id) },
-                    busy === entry.id ? '…' : t('board.delete'),
+                    'div',
+                    { className: 'tb-board-md-item-head' },
+                    h('span', { className: 'tb-board-md-item-title' }, entry.title || '未命名便签'),
+                    h('span', { className: `tb-chip ${entry.source === 'agent' ? 'ok' : ''}` }, entry.source === 'agent' ? t('board.sourceAgent') : t('board.sourceUser')),
+                    h('span', { className: 'tb-board-meta' }, clock(entry.updatedAt)),
+                    h(
+                      'div',
+                      { className: 'tb-board-actions' },
+                      h('button', { type: 'button', className: 'tb-btn', onClick: () => focusEntry(entry.id) }, t('board.openMd')),
+                      h('button', { type: 'button', className: 'tb-btn', onClick: () => startEdit(entry) }, t('board.edit')),
+                      h('button', { type: 'button', className: 'tb-btn danger', disabled: busy !== '', onClick: () => removeEntry(entry.id) }, busy === entry.id ? '…' : t('board.delete')),
+                    ),
                   ),
+                  entry.body ? h('div', { className: 'tb-md' }, ...renderMarkdown(entry.body, `md-${entry.id}`)) : null,
                 ),
               ),
-              entry.body ? h('div', { className: 'tb-md' }, ...renderMarkdown(entry.body, `board-${entry.id}`)) : null,
-            ),
-          ),
         ),
         draft
           ? h(
@@ -2892,7 +3288,7 @@ window.__ModuleLoader__.load({
                 h(
                   'div',
                   { className: 'tb-detail-head' },
-                  h('span', { className: 'tb-detail-title' }, draft.id ? t('board.edit') : t('board.new')),
+                  h('span', { className: 'tb-detail-title' }, draft.id ? t('board.edit') : t('board.newSticky')),
                   h('span', { style: { flex: 1 } }),
                   h(
                     'button',
