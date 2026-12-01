@@ -19,6 +19,7 @@ import path from 'node:path'
 import { GitRunner } from './src/git-runner.js'
 import { SnapshotStore } from './src/snapshots.js'
 import { CheckpointRegistry } from './src/registry.js'
+import { NotesStore } from './src/notes.js'
 import { TimebackService, TimebackError } from './src/service.js'
 
 export const name = 'timeback'
@@ -228,6 +229,7 @@ export function apply(ctx, rawConfig) {
     maxFiles: config.maxFiles,
     probeTimeoutMs: config.probeTimeoutMs,
   })
+  const notes = new NotesStore({ dataDir: config.dataDir, logger })
   const registry = new CheckpointRegistry({
     dataDir: config.dataDir,
     maxCheckpoints: config.maxCheckpoints,
@@ -239,6 +241,7 @@ export function apply(ctx, rawConfig) {
     config,
     store,
     registry,
+    notes,
     logger,
     lifetime,
     sessionController: ctx.sessionController,
@@ -275,7 +278,19 @@ export function apply(ctx, rawConfig) {
   /* ---------------------------------------------------------------- */
   /* HTTP routes for the Web panel                                     */
   /* ---------------------------------------------------------------- */
-  const actionRoutes = new Set(['rewind', 'restore-files', 'checkpoint', 'status', 'set-workspace', 'workspaces', 'prune'])
+  const actionRoutes = new Set([
+    'rewind',
+    'restore-files',
+    'checkpoint',
+    'status',
+    'set-workspace',
+    'workspaces',
+    'prune',
+    'notes-list',
+    'note-save',
+    'note-delete',
+    'card-note',
+  ])
   const handler = async (req, res) => {
     try {
       const url = new URL(req.url || '/', 'http://localhost')
@@ -294,6 +309,10 @@ export function apply(ctx, rawConfig) {
       if (method === 'GET' || method === 'HEAD') {
         if (pathname === `${config.routePath}/api/health`) {
           writeJson(res, 200, await service.status(), req)
+          return
+        }
+        if (pathname === `${config.routePath}/api/notes`) {
+          writeJson(res, 200, { ok: true, board: await service.board() }, req)
           return
         }
         if (pathname === `${config.routePath}/api/tree`) {
@@ -344,6 +363,45 @@ export function apply(ctx, rawConfig) {
               enabled: body.enabled !== false,
             })),
           },
+          req,
+        )
+        return
+      }
+      if (action === 'notes-list') {
+        writeJson(res, 200, { ok: true, board: await service.board() }, req)
+        return
+      }
+      if (action === 'note-save') {
+        writeJson(
+          res,
+          200,
+          await service.saveBoardNote(
+            {
+              id: typeof body.id === 'string' ? body.id : undefined,
+              title: typeof body.title === 'string' ? body.title : '',
+              body: typeof body.body === 'string' ? body.body : '',
+              sessionId: typeof body.sessionId === 'string' ? body.sessionId : undefined,
+              cwd: typeof body.cwd === 'string' ? body.cwd : undefined,
+            },
+            'user',
+          ),
+          req,
+        )
+        return
+      }
+      if (action === 'note-delete') {
+        writeJson(res, 200, await service.deleteBoardNote(typeof body.id === 'string' ? body.id : ''), req)
+        return
+      }
+      if (action === 'card-note') {
+        writeJson(
+          res,
+          200,
+          await service.saveCardNote({
+            sessionId: typeof body.sessionId === 'string' ? body.sessionId : '',
+            checkpointId: typeof body.checkpointId === 'string' ? body.checkpointId : undefined,
+            note: typeof body.note === 'string' ? body.note : '',
+          }),
           req,
         )
         return
@@ -423,6 +481,35 @@ export function apply(ctx, rawConfig) {
         [],
         async (args, exec) =>
           service.createCheckpoint({ sessionId: resolveSessionId(args, exec), label: args.label }),
+      ),
+    ),
+  )
+  disposers.push(
+    ctx.tools.register(
+      tool(
+        'timeback_note',
+        '在时间回溯的全局 Markdown 记录板上读写记录。记录板与工作区无关、所有会话共享；回溯到某个检查点时，记录板也会一起恢复到该检查点时的状态。action=list 查看；create 新建（title/body，body 为 Markdown）；update 修改（id/title/body）；delete 删除（id）。用户让你记录笔记、决策、进展或结论时使用它。',
+        {
+          action: { type: 'string', enum: ['list', 'create', 'update', 'delete'], description: 'list/create/update/delete' },
+          id: { type: 'string', description: 'update/delete 的记录 id（nt-…）' },
+          title: { type: 'string', description: '记录标题（create/update，可选）' },
+          body: { type: 'string', description: '记录正文，Markdown 文本' },
+          sessionId: sessionIdParam,
+        },
+        ['action'],
+        async (args, exec) => {
+          if (args.action === 'list') {
+            const sessionId = typeof args.sessionId === 'string' && args.sessionId !== '' ? args.sessionId : exec?.agent?.session?.id
+            return { ok: true, ...(await service.board()), sessionId: sessionId ?? null }
+          }
+          if (args.action === 'create') {
+            const sessionId = typeof args.sessionId === 'string' && args.sessionId !== '' ? args.sessionId : exec?.agent?.session?.id
+            return service.saveBoardNote({ title: args.title, body: args.body, sessionId }, 'agent')
+          }
+          if (args.action === 'update') return service.saveBoardNote({ id: args.id, title: args.title, body: args.body }, 'agent')
+          if (args.action === 'delete') return service.deleteBoardNote(String(args.id ?? ''))
+          throw new TimebackError(`未知操作：${String(args.action)}`, 'timeback/action-unknown')
+        },
       ),
     ),
   )

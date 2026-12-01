@@ -15,17 +15,20 @@ window.__ModuleLoader__.load({
 
     const ID = 'dsh-timeback'
     const KIND = 'timeback'
+    const BOARD_ID = 'dsh-timeback-board'
+    const BOARD_KIND = 'timeback-board'
     const NS = 'timeback'
     /** Document-relative on purpose: the GUI may be mounted under a path prefix. */
     const API = 'timeback/api'
     const REFRESH_MS = 3000
     const MAX_ROWS = 240
     /** Bump together with package.json so a stale browser bundle is obvious. */
-    const BUILD = '0.5.12+over'
+    const BUILD = '0.6.0+board'
     /** Set by apply(): opens another Session in the main column. */
     let openSessionBridge = null
     /** Set by apply(): opens the Timeback tab in the right sidebar. */
     let openPanelBridge = null
+    let openBoardBridge = null
 
     const DICT = {
       zh: {
@@ -82,6 +85,40 @@ window.__ModuleLoader__.load({
         'panel.reasonRunning': '会话正在运行，请等本轮结束或先停止',
         'panel.reasonGit': 'git 不可用，无法恢复文件',
         'panel.reasonBusy': '正在执行其他操作',
+        'panel.notes': '记录板',
+        'panel.note': '卡片记录',
+        'note.title': '卡片文字记录',
+        'note.hint': 'Markdown 文本，显示在卡片上；只修改当前卡片。',
+        'note.placeholder': '记录这一步的思路、结论、命令…（支持 Markdown）',
+        'note.save': '保存',
+        'note.delete': '删除记录',
+        'note.cancel': '取消',
+        'note.empty': '（暂无记录）',
+        'note.saved': '卡片记录已保存',
+        'note.removed': '卡片记录已删除',
+        'board.title': '记录板',
+        'board.subtitle': '全局 Markdown 记录板 · 回溯时一起恢复',
+        'board.new': '新建记录',
+        'board.edit': '编辑',
+        'board.delete': '删除',
+        'board.save': '保存',
+        'board.cancel': '取消',
+        'board.preview': '预览',
+        'board.editMode': '编辑',
+        'board.titlePlaceholder': '记录标题',
+        'board.bodyPlaceholder': '用 Markdown 记录分析、决策、进展…',
+        'board.empty': '还没有记录。可以点「新建记录」，或让会话调用 timeback_note 写入。',
+        'board.sourceUser': '我',
+        'board.sourceAgent': '会话',
+        'board.deleteConfirm': '删除这条记录？',
+        'board.refresh': '刷新',
+        'board.saved': '记录已保存',
+        'board.deleted': '记录已删除',
+        'board.count': '{count} 条记录 · 版本 v{version}',
+        'board.error': '记录板操作失败：{error}',
+        'board.agentHint': '提示：让会话调用 timeback_note 工具即可把结论写进记录板；回溯时记录板会一起回退。',
+        'guide.boardTitle': '记录板',
+        'guide.boardDescription': '全局 Markdown 记录板：手动添加或让会话记录，回溯时一起回退。',
         'panel.recording': '记录设置',
         'panel.recordThis': '记录此工作区并保存文件快照',
         'panel.recordThisHint': '该开关按工作区目录生效（含子目录）：父目录开启后子目录默认继承；在子目录取消勾选可单独关闭该子目录，不影响父目录。',
@@ -222,6 +259,40 @@ window.__ModuleLoader__.load({
         'panel.reasonRunning': 'The session is running; wait for this turn or stop it first',
         'panel.reasonGit': 'git is unavailable, so files cannot be restored',
         'panel.reasonBusy': 'Another action is running',
+        'panel.notes': 'Notes board',
+        'panel.note': 'Card note',
+        'note.title': 'Card note',
+        'note.hint': 'Markdown text shown on the card; only this card is changed.',
+        'note.placeholder': 'Capture the reasoning, result or command of this step… (Markdown supported)',
+        'note.save': 'Save',
+        'note.delete': 'Delete note',
+        'note.cancel': 'Cancel',
+        'note.empty': '(no note)',
+        'note.saved': 'Card note saved',
+        'note.removed': 'Card note deleted',
+        'board.title': 'Notes board',
+        'board.subtitle': 'Global Markdown notes · rewinds restore them too',
+        'board.new': 'New note',
+        'board.edit': 'Edit',
+        'board.delete': 'Delete',
+        'board.save': 'Save',
+        'board.cancel': 'Cancel',
+        'board.preview': 'Preview',
+        'board.editMode': 'Edit',
+        'board.titlePlaceholder': 'Note title',
+        'board.bodyPlaceholder': 'Write analysis, decisions and progress in Markdown…',
+        'board.empty': 'No notes yet. Create one, or let the session call timeback_note.',
+        'board.sourceUser': 'Me',
+        'board.sourceAgent': 'Session',
+        'board.deleteConfirm': 'Delete this note?',
+        'board.refresh': 'Refresh',
+        'board.saved': 'Note saved',
+        'board.deleted': 'Note deleted',
+        'board.count': '{count} notes · version v{version}',
+        'board.error': 'Notes board failed: {error}',
+        'board.agentHint': 'Tip: ask the session to use the timeback_note tool; rewinds roll the board back with the conversation.',
+        'guide.boardTitle': 'Notes board',
+        'guide.boardDescription': 'Global Markdown notes: write manually or from the session; rewinds roll them back too.',
         'panel.recording': 'Recording',
         'panel.recordThis': 'Record this workspace and keep file snapshots',
         'panel.recordThisHint': 'Applies to the workspace directory and its subdirectories: a parent opt-in is inherited; unchecking in a subdirectory opts that subdirectory out without affecting the parent.',
@@ -398,6 +469,46 @@ window.__ModuleLoader__.load({
 .tb-card-action.danger{border-color:color-mix(in srgb, var(--dsw-alias-state-error-primary,#ff7a59) 55%, transparent);background:color-mix(in srgb, var(--dsw-alias-state-error-primary,#ff7a59) 10%, transparent);color:var(--dsw-alias-state-error-primary,#ff7a59)}
 .tb-card-action.danger:hover{background:color-mix(in srgb, var(--dsw-alias-state-error-primary,#ff7a59) 22%, transparent)}
 .tb-card:active{cursor:grabbing}
+.tb-card-note{font-size:10.5px;line-height:1.35;color:var(--dsw-alias-label-primary,#d7dbe2);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word;border-left:2px solid color-mix(in srgb, var(--tb-color,#4d7cfe) 65%, transparent);padding-left:6px}
+.tb-card-prompt.withnote{-webkit-line-clamp:1;font-size:11px}
+.tb-card-editnote{margin-left:auto;appearance:none;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.05));color:var(--dsw-alias-label-secondary,#9aa0a6);border-radius:4px;padding:0 5px;line-height:15px;font-size:9.5px;cursor:pointer;white-space:nowrap}
+.tb-card-editnote:hover{color:var(--dsw-alias-label-primary,#e6e6e6)}
+.tb-card-editnote.has{color:var(--tb-color,#4d7cfe);border-color:color-mix(in srgb, var(--tb-color,#4d7cfe) 50%, transparent)}
+.tb-overlay{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.35);display:flex;justify-content:flex-end;align-items:stretch}
+.tb-overlay.center{justify-content:center;align-items:center;padding:16px}
+.tb-note-dialog{width:min(520px,92vw);height:100%;background:var(--dsw-alias-bg-base,#16181d);border-left:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));padding:12px;display:flex;flex-direction:column;gap:8px;overflow:auto;box-shadow:-8px 0 24px rgba(0,0,0,.28)}
+.tb-note-dialog textarea,.tb-board-dialog textarea,.tb-board-dialog input{width:100%;box-sizing:border-box;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.04));color:var(--dsw-alias-label-primary,#e6e6e6);border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));border-radius:7px;padding:7px 9px;font-size:12px;line-height:1.5;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical}
+.tb-note-dialog textarea{min-height:180px}
+.tb-note-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;margin-top:auto}
+.tb-board-dialog{width:100%;box-sizing:border-box;background:var(--dsw-alias-bg-layer-2,rgba(28,32,40,.98));border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 48px);overflow:auto}
+.tb-board-dialog textarea{min-height:180px}
+.tb-board-panel{display:flex;flex-direction:column;height:100%;min-height:100%;width:100%;font-size:12.5px;color:var(--dsw-alias-label-primary,#e6e6e6);background:var(--dsw-alias-bg-base,#16181d)}
+.tb-board-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));flex-wrap:wrap}
+.tb-board-title{font-weight:600;font-size:13.5px}
+.tb-board-sub{font-size:11px;color:var(--dsw-alias-label-secondary,#9aa0a6)}
+.tb-board-body{flex:1;min-height:120px;overflow:auto;padding:10px 12px 28px;display:flex;flex-direction:column;gap:10px}
+.tb-board-hint{margin:0;padding:7px 9px;border-radius:7px;border:1px dashed var(--dsw-alias-border-l2,rgba(255,255,255,.16));font-size:11px;line-height:1.55;color:var(--dsw-alias-label-secondary,#9aa0a6)}
+.tb-board-empty{margin:0;padding:18px 10px;text-align:center;color:var(--dsw-alias-label-secondary,#9aa0a6);font-size:12px;line-height:1.6}
+.tb-board-note{border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:9px;padding:9px 11px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.03));display:flex;flex-direction:column;gap:6px}
+.tb-board-note-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tb-board-note-title{font-weight:600;font-size:12.5px;word-break:break-word}
+.tb-board-meta{font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8a919c);white-space:nowrap}
+.tb-board-actions{margin-left:auto;display:flex;gap:4px;flex-wrap:wrap}
+.tb-md{font-size:12px;line-height:1.6;color:var(--dsw-alias-label-primary,#d7dbe2);word-break:break-word}
+.tb-md>*:first-child{margin-top:0}
+.tb-md>*:last-child{margin-bottom:0}
+.tb-md h1,.tb-md h2,.tb-md h3,.tb-md h4,.tb-md h5,.tb-md h6{margin:8px 0 4px;font-size:13px;line-height:1.4}
+.tb-md h1{font-size:15px}.tb-md h2{font-size:14px}
+.tb-md p{margin:4px 0}
+.tb-md ul,.tb-md ol{margin:4px 0;padding-left:20px}
+.tb-md li{margin:2px 0}
+.tb-md blockquote{margin:6px 0;padding:2px 10px;border-left:3px solid var(--dsw-alias-border-l2,rgba(255,255,255,.24));color:var(--dsw-alias-label-secondary,#9aa0a6)}
+.tb-md code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,.08));border-radius:4px;padding:1px 4px}
+.tb-md pre{margin:6px 0;padding:8px 10px;border-radius:7px;background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.28));overflow:auto;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1))}
+.tb-md pre code{background:transparent;padding:0}
+.tb-md a{color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff)}
+.tb-md hr{border:0;border-top:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));margin:8px 0}
+.tb-md strong{font-weight:700}
 .tb-lane-label{cursor:pointer}
 .tb-canvas-hint{font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8a919c)}
 .tb-tree-section{display:flex;flex-direction:column;gap:8px}
@@ -504,6 +615,117 @@ window.__ModuleLoader__.load({
       const cleaned = String(value || '').replace(/[\\/]+$/, '')
       const parts = cleaned.split(/[\\/]/)
       return parts[parts.length - 1] || cleaned
+    }
+
+    /** Flatten Markdown into one plain-text line for compact card previews. */
+    function stripMarkdown(value) {
+      return String(value ?? '')
+        .replace(/```[\s\S]*?```/g, ' ')
+        .replace(/`([^`]*)`/g, '$1')
+        .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+        .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/^[ \t]*(?:#{1,6}|>|[-*+]|\d+[.)])\s+/gm, '')
+        .replace(/[*_~]{1,3}/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+    }
+
+    /** Parse inline Markdown (bold/italic/code/link) into React children. */
+    function inlineMarkdown(text, keyPrefix) {
+      const nodes = []
+      const pattern = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*[^*\n]+\*|_[^_\n]+_)/g
+      let last = 0
+      let match
+      let index = 0
+      while ((match = pattern.exec(text)) !== null) {
+        if (match.index > last) nodes.push(text.slice(last, match.index))
+        const token = match[0]
+        const key = `${keyPrefix}-i${index++}`
+        if (token.startsWith('`')) nodes.push(h('code', { key }, token.slice(1, -1)))
+        else if (token.startsWith('**') || token.startsWith('__')) nodes.push(h('strong', { key }, token.slice(2, -2)))
+        else if (token.startsWith('[')) {
+          const link = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(token)
+          nodes.push(h('a', { key, href: link[2], target: '_blank', rel: 'noreferrer noopener' }, link[1]))
+        } else nodes.push(h('em', { key }, token.slice(1, -1)))
+        last = match.index + token.length
+      }
+      if (last < text.length) nodes.push(text.slice(last))
+      return nodes
+    }
+
+    /** Render a line-oriented Markdown subset as React nodes (escaping by construction). */
+    function renderMarkdown(source, keyPrefix) {
+      const lines = String(source ?? '').replace(/\r\n?/g, '\n').split('\n')
+      const blocks = []
+      const prefix = keyPrefix ?? 'md'
+      let index = 0
+      const keyOf = () => `${prefix}-b${blocks.length}`
+      while (index < lines.length) {
+        const line = lines[index]
+        if (/^\s*$/.test(line)) {
+          index += 1
+          continue
+        }
+        if (/^```/.test(line)) {
+          const code = []
+          index += 1
+          while (index < lines.length && !/^```/.test(lines[index])) code.push(lines[index++])
+          index += 1
+          blocks.push(h('pre', { key: keyOf() }, h('code', null, code.join('\n'))))
+          continue
+        }
+        const heading = /^(#{1,6})\s+(.*)$/.exec(line)
+        if (heading) {
+          const level = Math.min(6, heading[1].length)
+          blocks.push(h(`h${level}`, { key: keyOf() }, ...inlineMarkdown(heading[2], `${prefix}-h${blocks.length}`)))
+          index += 1
+          continue
+        }
+        if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+          blocks.push(h('hr', { key: keyOf() }))
+          index += 1
+          continue
+        }
+        if (/^\s*>/.test(line)) {
+          const inner = []
+          while (index < lines.length && /^\s*>/.test(lines[index])) inner.push(lines[index++].replace(/^\s*>\s?/, ''))
+          blocks.push(h('blockquote', { key: keyOf() }, renderMarkdown(inner.join('\n'), `${prefix}-q${blocks.length}`)))
+          continue
+        }
+        if (/^\s*[-*+]\s+/.test(line)) {
+          const items = []
+          while (index < lines.length) {
+            const item = /^\s*[-*+]\s+(.*)$/.exec(lines[index])
+            if (!item) break
+            items.push(h('li', { key: `li${items.length}` }, ...inlineMarkdown(item[1], `${prefix}-l${blocks.length}-${items.length}`)))
+            index += 1
+          }
+          blocks.push(h('ul', { key: keyOf() }, ...items))
+          continue
+        }
+        if (/^\s*\d+[.)]\s+/.test(line)) {
+          const items = []
+          while (index < lines.length) {
+            const item = /^\s*\d+[.)]\s+(.*)$/.exec(lines[index])
+            if (!item) break
+            items.push(h('li', { key: `li${items.length}` }, ...inlineMarkdown(item[1], `${prefix}-o${blocks.length}-${items.length}`)))
+            index += 1
+          }
+          blocks.push(h('ol', { key: keyOf() }, ...items))
+          continue
+        }
+        const paragraph = [line]
+        index += 1
+        while (
+          index < lines.length &&
+          !/^\s*$/.test(lines[index]) &&
+          !/^```|^#{1,6}\s|^\s*>|^\s*[-*+]\s|^\s*\d+[.)]\s|^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(lines[index])
+        ) {
+          paragraph.push(lines[index++])
+        }
+        blocks.push(h('p', { key: keyOf() }, ...inlineMarkdown(paragraph.join(' '), `${prefix}-p${blocks.length}`)))
+      }
+      return blocks.length > 0 ? blocks : [h('p', { key: `${prefix}-empty` }, '')]
     }
 
     /** One bounded JSON request to the Host route. */
@@ -756,6 +978,7 @@ window.__ModuleLoader__.load({
             label: '起点',
             title: `${session.title || session.sessionId.slice(0, 8)} · 分支起点`,
             prompt,
+            note: session.note ?? null,
             checkpoints: startCheckpoints,
             onPath,
             createdAt: startCheckpoints[0]?.createdAt ?? null,
@@ -783,6 +1006,7 @@ window.__ModuleLoader__.load({
             label: `T${turn}`,
             title: `${session.title || session.sessionId.slice(0, 8)} · 第 ${turn} 回合${prompt ? ` · ${prompt}` : ''}`,
             prompt,
+            note: [...list].reverse().find((checkpoint) => checkpoint.note)?.note ?? null,
             checkpoints: list,
             manualCount: group.manual?.length ?? 0,
             onPath,
@@ -803,6 +1027,7 @@ window.__ModuleLoader__.load({
             label: '手动',
             title: `${session.title || session.sessionId.slice(0, 8)} · 手动检查点`,
             prompt: manual.prompt ?? null,
+            note: manual.note ?? null,
             checkpoints: [manual],
             onPath,
             createdAt: manual.createdAt ?? null,
@@ -873,7 +1098,7 @@ window.__ModuleLoader__.load({
     }
 
     /** One card of the conversation canvas. */
-    function CanvasCard({ card, t, selectedKey, onSelect, onOpen, onBranch, onPrune, onDragStart, suppressClickRef }) {
+    function CanvasCard({ card, t, selectedKey, onSelect, onOpen, onBranch, onPrune, onNote, onDragStart, suppressClickRef }) {
       const files = (card.checkpoints ?? []).reduce(
         (total, checkpoint) => ({
           added: total.added + (checkpoint.files?.added ?? 0),
@@ -935,10 +1160,27 @@ window.__ModuleLoader__.load({
           h('span', { className: 'tb-card-badge' }, card.label),
           h('span', { className: 'tb-card-branch', title: card.sessionTitle, style: { color: card.color } }, card.sessionTitle),
           h('span', { className: 'tb-card-spacer' }),
+          typeof onNote === 'function'
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  className: `tb-card-editnote${card.note ? ' has' : ''}`,
+                  title: t('note.title'),
+                  'aria-label': t('note.title'),
+                  onClick: (event) => {
+                    event.stopPropagation()
+                    onNote(card)
+                  },
+                },
+                '📝',
+              )
+            : null,
           card.createdAt ? h('span', { className: 'tb-card-time' }, clock(card.createdAt)) : null,
           card.isCurrentPosition ? h('span', { className: 'tb-card-dot', title: t('panel.current') }) : null,
         ),
-        h('div', { className: 'tb-card-prompt' }, card.prompt || t('tree.noPrompt')),
+        h('div', { className: `tb-card-prompt${card.note ? ' withnote' : ''}` }, card.prompt || t('tree.noPrompt')),
+        card.note ? h('div', { className: 'tb-card-note', title: card.note }, stripMarkdown(card.note)) : null,
         h(
           'div',
           { className: 'tb-card-foot' },
@@ -996,6 +1238,7 @@ window.__ModuleLoader__.load({
       onSelect,
       onOpen,
       onBranch,
+      onNote,
       onDragStart,
       onResetLayout,
       autoPan,
@@ -1071,7 +1314,7 @@ window.__ModuleLoader__.load({
             ),
           ),
           ...layout.cards.map((card) =>
-            CanvasCard({ card, t, selectedKey, onSelect, onOpen, onBranch, onPrune, onDragStart, suppressClickRef }),
+            CanvasCard({ card, t, selectedKey, onSelect, onOpen, onBranch, onPrune, onNote, onDragStart, suppressClickRef }),
           ),
         ),
       )
@@ -1178,7 +1421,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Detail card for the selected canvas card. */
-    function renderCheckpointDetail({ node, layout, t, act, busy, gitOff, currentSessionId }) {
+    function renderCheckpointDetail({ node, layout, t, act, busy, gitOff, currentSessionId, onNote }) {
       if (!node) return h('div', { className: 'tb-detail' }, h('div', { className: 'tb-ws-hint' }, t('detail.empty')))
       const session = layout?.byId?.get(node.sessionId)
       const title =
@@ -1197,6 +1440,19 @@ window.__ModuleLoader__.load({
           node.onPath ? h('span', { className: 'tb-chip ok' }, t('panel.current')) : null,
         ),
         node.prompt ? h('div', { className: 'tb-detail-prompt' }, `“${node.prompt}”`) : null,
+        node.note
+          ? h(
+              'div',
+              { className: 'tb-detail-note' },
+              h('div', { className: 'tb-ws-hint' }, t('note.title')),
+              h('div', { className: 'tb-md' }, ...renderMarkdown(node.note, 'detail-note')),
+            )
+          : null,
+        h(
+          'button',
+          { type: 'button', className: 'tb-btn', disabled: busy !== '', onClick: () => onNote?.(node) },
+          node.note ? `${t('note.title')} ✎` : `+ ${t('panel.note')}`,
+        ),
         ...checkpointRows({ node, t, act, busy, gitOff, session, currentSessionId }),
       )
     }
@@ -1236,6 +1492,7 @@ window.__ModuleLoader__.load({
       })
       const panSpeedRef = React.useRef(panSpeed)
       panSpeedRef.current = panSpeed
+      const [noteEditor, setNoteEditor] = React.useState(null)
       const viewportRef = React.useRef(null)
       const worldRef = React.useRef(null)
       const cameraRef = React.useRef({ x: 0, y: 0, scale: 1 })
@@ -1391,6 +1648,13 @@ window.__ModuleLoader__.load({
               pruneCandidate,
             })
             if (action === 'prune' && result.childSessionId) openChild(result.childSessionId)
+            if (action === 'rewind') {
+              try {
+                window.dispatchEvent(new CustomEvent('dsh-timeback:board-changed'))
+              } catch {
+                // The board tab simply refreshes on its next open.
+              }
+            }
           }
           setTick((value) => value + 1)
         } catch (error) {
@@ -1751,6 +2015,44 @@ window.__ModuleLoader__.load({
         })
       }
 
+      /** Open the card-note editor for one canvas card. */
+      const openCardNote = (card) => {
+        if (!card) return
+        const checkpoints = card.checkpoints ?? []
+        const target =
+          [...checkpoints].reverse().find((checkpoint) => checkpoint.note) ?? checkpoints[checkpoints.length - 1] ?? null
+        setNoteEditor({
+          card,
+          checkpointId: card.kind === 'start' ? '' : target?.id ?? '',
+          text: card.note ?? '',
+          busy: false,
+          error: null,
+        })
+      }
+
+      /** Save (or clear) the note on the card being edited. */
+      const saveCardNote = async (clear) => {
+        const editor = noteEditor
+        if (!editor || editor.busy) return
+        setNoteEditor({ ...editor, busy: true, error: null })
+        try {
+          await request('action', {
+            method: 'POST',
+            body: {
+              action: 'card-note',
+              sessionId: editor.card.sessionId,
+              ...(editor.checkpointId ? { checkpointId: editor.checkpointId } : {}),
+              note: clear === true ? '' : editor.text,
+            },
+          })
+          setFeedback({ tone: 'ok', text: clear === true ? t('note.removed') : t('note.saved') })
+          setNoteEditor(null)
+          setTick((value) => value + 1)
+        } catch (error) {
+          setNoteEditor({ ...editor, busy: false, error: error?.message || String(error) })
+        }
+      }
+
       /** Clear dragged positions and return to the automatic layout. */
       const resetCardPositions = () => {
         try {
@@ -1784,6 +2086,11 @@ window.__ModuleLoader__.load({
           ),
           h('span', { className: 'tb-muted tb-small', title: 'timeback client build' }, BUILD),
           h('span', { style: { flex: 1 } }),
+          h(
+            'button',
+            { type: 'button', className: 'tb-btn', title: t('board.subtitle'), onClick: () => openBoardBridge?.() },
+            `📋 ${t('panel.notes')}`,
+          ),
           h('button', { type: 'button', className: 'tb-btn', disabled: busy !== '', onClick: () => setTick((value) => value + 1) }, t('panel.refresh')),
           h(
             'button',
@@ -1901,6 +2208,7 @@ window.__ModuleLoader__.load({
                     onOpen: openSessionByCard,
                     onBranch: branchFromCard,
                     onPrune: pruneFromCard,
+                    onNote: openCardNote,
                     expanded: canvasExpanded,
                     onToggleExpand: () => setCanvasExpanded((value) => !value),
                     onDragStart: onCardDragStart,
@@ -1921,7 +2229,7 @@ window.__ModuleLoader__.load({
                   h('div', { className: 'tb-canvas-hint' }, t('tree.panHint')),
                   h('div', { className: 'tb-canvas-hint' }, t('tree.dragHint')),
                   layout.truncated ? h('div', { className: 'tb-ws-hint' }, format(t('tree.truncated'), { count: MAX_TREE_TURNS })) : null,
-                  renderCheckpointDetail({ node: selectedNode, layout, t, act, busy, gitOff, currentSessionId: data.currentSessionId }),
+                  renderCheckpointDetail({ node: selectedNode, layout, t, act, busy, gitOff, currentSessionId: data.currentSessionId, onNote: openCardNote }),
                 )
               : h(
                   'div',
@@ -1948,6 +2256,39 @@ window.__ModuleLoader__.load({
               )
             : null,
         ),
+        noteEditor
+          ? h(
+              'div',
+              { className: 'tb-overlay', onClick: () => { if (!noteEditor.busy) setNoteEditor(null) } },
+              h(
+                'div',
+                { className: 'tb-note-dialog', role: 'dialog', 'aria-modal': true, onClick: (event) => event.stopPropagation() },
+                h(
+                  'div',
+                  { className: 'tb-detail-head' },
+                  h('span', { className: 'tb-detail-title' }, `${t('note.title')} · ${noteEditor.card.label}`),
+                  h('span', { style: { flex: 1 } }),
+                  h('button', { type: 'button', className: 'tb-btn', disabled: noteEditor.busy, onClick: () => setNoteEditor(null) }, t('note.cancel')),
+                ),
+                h('div', { className: 'tb-ws-hint' }, t('note.hint')),
+                h('textarea', {
+                  value: noteEditor.text,
+                  placeholder: t('note.placeholder'),
+                  disabled: noteEditor.busy,
+                  onChange: (event) => setNoteEditor({ ...noteEditor, text: event.target.value }),
+                }),
+                noteEditor.error ? h('div', { className: 'tb-feedback err' }, noteEditor.error) : null,
+                h(
+                  'div',
+                  { className: 'tb-note-actions' },
+                  noteEditor.text.trim() !== '' || noteEditor.card.note
+                    ? h('button', { type: 'button', className: 'tb-btn danger', disabled: noteEditor.busy, onClick: () => saveCardNote(true) }, t('note.delete'))
+                    : null,
+                  h('button', { type: 'button', className: 'tb-btn primary', disabled: noteEditor.busy, onClick: () => saveCardNote(false) }, t('note.save')),
+                ),
+              ),
+            )
+          : null,
       )
     }
 
@@ -2207,6 +2548,14 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** Error boundary for the global board page (reuses the panel fallback). */
+    class BoardBoundary extends PanelBoundary {
+      render() {
+        if (this.state.error !== null) return super.render()
+        return h(BoardPanel, this.props)
+      }
+    }
+
     /**
      * Workspace recording checkbox shown in the New Session row, i.e. right
      * after a Workspace is created. The flag belongs to the workspace
@@ -2336,8 +2685,179 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /* ---------------------------------------------------------------- */
+    /* global notes board page                                           */
+    /* ---------------------------------------------------------------- */
+
+    function BoardPanel(props) {
+      const t = typeof props?.t === 'function' ? props.t : (key) => key
+      const [state, setState] = React.useState({ loading: true, board: null, error: null })
+      const [draft, setDraft] = React.useState(null)
+      const [busy, setBusy] = React.useState('')
+
+      const refresh = React.useCallback(async () => {
+        try {
+          const body = await request('notes')
+          setState({ loading: false, board: body.board ?? null, error: null })
+        } catch (error) {
+          setState((previous) => ({ ...previous, loading: false, error: error?.message || String(error) }))
+        }
+      }, [])
+
+      React.useEffect(() => {
+        refresh()
+        const handler = () => {
+          refresh()
+        }
+        window.addEventListener('dsh-timeback:board-changed', handler)
+        return () => window.removeEventListener('dsh-timeback:board-changed', handler)
+      }, [refresh])
+
+      const entries = [...(state.board?.entries ?? [])].sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))
+      const boardVersion = state.board?.version ?? 0
+      const startCreate = () => setDraft({ id: '', title: '', body: '', preview: false, busy: false, error: null })
+      const startEdit = (entry) => setDraft({ id: entry.id, title: entry.title, body: entry.body, preview: false, busy: false, error: null })
+      const closeDraft = () => {
+        if (draft && !draft.busy) setDraft(null)
+      }
+      const saveDraft = async () => {
+        if (!draft || draft.busy) return
+        setDraft({ ...draft, busy: true, error: null })
+        try {
+          const body = await request('action', {
+            method: 'POST',
+            body: { action: 'note-save', ...(draft.id ? { id: draft.id } : {}), title: draft.title, body: draft.body },
+          })
+          setDraft(null)
+          setState({ loading: false, board: body.board ?? state.board, error: null })
+        } catch (error) {
+          setDraft({ ...draft, busy: false, error: error?.message || String(error) })
+        }
+      }
+      const removeEntry = async (id) => {
+        if (!id || busy !== '') return
+        let confirmed = true
+        try {
+          confirmed = typeof window.confirm === 'function' ? window.confirm(t('board.deleteConfirm')) : true
+        } catch {
+          confirmed = true
+        }
+        if (!confirmed) return
+        setBusy(id)
+        try {
+          const body = await request('action', { method: 'POST', body: { action: 'note-delete', id } })
+          setState({ loading: false, board: body.board ?? state.board, error: null })
+        } catch (error) {
+          setState((previous) => ({ ...previous, error: error?.message || String(error) }))
+        } finally {
+          setBusy('')
+        }
+      }
+
+      return h(
+        'div',
+        { className: 'tb-board-panel' },
+        h(
+          'div',
+          { className: 'tb-board-head' },
+          h('span', { className: 'tb-board-title' }, `📋 ${t('board.title')}`),
+          h('span', { className: 'tb-board-sub' }, t('board.subtitle')),
+          h('span', { style: { flex: 1 } }),
+          h('span', { className: 'tb-muted tb-small' }, format(t('board.count'), { count: entries.length, version: boardVersion })),
+          h('button', { type: 'button', className: 'tb-btn', disabled: state.loading, onClick: refresh }, t('board.refresh')),
+          h('button', { type: 'button', className: 'tb-btn primary', onClick: startCreate }, `+ ${t('board.new')}`),
+        ),
+        h(
+          'div',
+          { className: 'tb-board-body' },
+          h('p', { className: 'tb-board-hint' }, t('board.agentHint')),
+          state.error ? h('div', { className: 'tb-feedback err' }, format(t('board.error'), { error: state.error })) : null,
+          state.loading && !state.board ? h('p', { className: 'tb-board-empty' }, t('panel.loading')) : null,
+          !state.loading && entries.length === 0
+            ? h('p', { className: 'tb-board-empty' }, t('board.empty'))
+            : null,
+          ...entries.map((entry) =>
+            h(
+              'article',
+              { key: entry.id, className: 'tb-board-note' },
+              h(
+                'div',
+                { className: 'tb-board-note-head' },
+                h('span', { className: 'tb-board-note-title' }, entry.title || '未命名记录'),
+                h(
+                  'span',
+                  { className: `tb-chip ${entry.source === 'agent' ? 'ok' : ''}` },
+                  entry.source === 'agent' ? t('board.sourceAgent') : t('board.sourceUser'),
+                ),
+                h('span', { className: 'tb-board-meta' }, clock(entry.updatedAt)),
+                h(
+                  'div',
+                  { className: 'tb-board-actions' },
+                  h('button', { type: 'button', className: 'tb-btn', onClick: () => startEdit(entry) }, t('board.edit')),
+                  h(
+                    'button',
+                    { type: 'button', className: 'tb-btn danger', disabled: busy !== '', onClick: () => removeEntry(entry.id) },
+                    busy === entry.id ? '…' : t('board.delete'),
+                  ),
+                ),
+              ),
+              entry.body ? h('div', { className: 'tb-md' }, ...renderMarkdown(entry.body, `board-${entry.id}`)) : null,
+            ),
+          ),
+        ),
+        draft
+          ? h(
+              'div',
+              { className: 'tb-overlay center', onClick: closeDraft },
+              h(
+                'div',
+                { className: 'tb-board-dialog', role: 'dialog', 'aria-modal': true, onClick: (event) => event.stopPropagation() },
+                h(
+                  'div',
+                  { className: 'tb-detail-head' },
+                  h('span', { className: 'tb-detail-title' }, draft.id ? t('board.edit') : t('board.new')),
+                  h('span', { style: { flex: 1 } }),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: `tb-viewtab${draft.preview ? ' on' : ''}`,
+                      onClick: () => setDraft({ ...draft, preview: !draft.preview }),
+                    },
+                    draft.preview ? t('board.editMode') : t('board.preview'),
+                  ),
+                ),
+                h('input', {
+                  value: draft.title,
+                  placeholder: t('board.titlePlaceholder'),
+                  disabled: draft.busy,
+                  onChange: (event) => setDraft({ ...draft, title: event.target.value }),
+                }),
+                draft.preview
+                  ? h('div', { className: 'tb-md' }, ...renderMarkdown(draft.body, 'board-draft'))
+                  : h('textarea', {
+                      value: draft.body,
+                      placeholder: t('board.bodyPlaceholder'),
+                      disabled: draft.busy,
+                      onChange: (event) => setDraft({ ...draft, body: event.target.value }),
+                    }),
+                draft.error ? h('div', { className: 'tb-feedback err' }, format(t('board.error'), { error: draft.error })) : null,
+                h(
+                  'div',
+                  { className: 'tb-note-actions' },
+                  h('button', { type: 'button', className: 'tb-btn', disabled: draft.busy, onClick: closeDraft }, t('board.cancel')),
+                  h('button', { type: 'button', className: 'tb-btn primary', disabled: draft.busy, onClick: saveDraft }, t('board.save')),
+                ),
+              ),
+            )
+          : null,
+      )
+    }
+
     if (typeof window !== 'undefined' && window.__TIMEBACK_TEST__) {
       window.__TIMEBACK_TEST__.edgePanVector = edgePanVector
+      window.__TIMEBACK_TEST__.renderMarkdown = renderMarkdown
+      window.__TIMEBACK_TEST__.stripMarkdown = stripMarkdown
     }
 
     return {
@@ -2357,6 +2877,13 @@ window.__ModuleLoader__.load({
             ctx.sidebarRight.openTab(KIND)
           } catch (error) {
             console.warn('[timeback] openTab failed', error)
+          }
+        }
+        openBoardBridge = () => {
+          try {
+            ctx.sidebarRight.openTab(BOARD_KIND)
+          } catch (error) {
+            console.warn('[timeback] open board tab failed', error)
           }
         }
         ctx.effect(() => ctx.locale.register(NS, DICT), 'timeback: dictionaries')
@@ -2389,6 +2916,35 @@ window.__ModuleLoader__.load({
               ctx.slots.register({ name: 'sidebar.right.pane.tab', key: ID, locale: NS }, PanelBoundary),
             ),
           'timeback: panel body',
+        )
+
+        ctx.effect(
+          () =>
+            ctx.sidebarRightTabs.register({
+              id: BOARD_ID,
+              kind: BOARD_KIND,
+              priority: 'extension',
+              title: () => t('board.title'),
+              keepMounted: true,
+              guide: [
+                {
+                  id: 'timeback-board',
+                  order: 71,
+                  title: () => t('guide.boardTitle'),
+                  description: () => t('guide.boardDescription'),
+                  icon: GuideIcon,
+                },
+              ],
+            }),
+          'timeback: board tab type',
+        )
+
+        ctx.effect(
+          () =>
+            ctx.slots.inject('sidebar.right.pane.tab', () =>
+              ctx.slots.register({ name: 'sidebar.right.pane.tab', key: BOARD_ID, locale: NS }, BoardBoundary),
+            ),
+          'timeback: board panel body',
         )
 
         ctx.effect(

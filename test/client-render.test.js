@@ -49,6 +49,14 @@ function hookRuntime() {
     useEffect() {
       hookIndex += 1
     },
+    useCallback(fn) {
+      hookIndex += 1
+      return fn
+    },
+    useMemo(fn) {
+      hookIndex += 1
+      return fn()
+    },
   }
   return {
     React,
@@ -184,10 +192,13 @@ function loadPanel() {
     },
     contextMenus: { register: () => () => {}, notify() {} },
   })
-  const panelSlot = slots.find((entry) => entry.options.name === 'sidebar.right.pane.tab')
+  const paneSlots = slots.filter((entry) => entry.options.name === 'sidebar.right.pane.tab')
+  const panelSlot = paneSlots.find((entry) => entry.options.key === 'dsh-timeback') ?? paneSlots[0]
+  const boardSlot = paneSlots.find((entry) => entry.options.key === 'dsh-timeback-board') ?? paneSlots[1]
   return {
     runtime,
     Boundary: panelSlot.component,
+    BoardBoundary: boardSlot?.component,
     opened,
     requests,
     storage,
@@ -300,7 +311,7 @@ test('panel renders the loading state, empty checkpoints, and a populated tree',
   assert.ok(!loadedText.includes('Panel render failed'))
 
   // 4. Hook order stays stable across renders (React would throw otherwise).
-  assert.equal(runtime.hookCount, 30)
+  assert.equal(runtime.hookCount, 31)
 })
 
 test('branch structure renders as a node-link tree with lanes and fork edges', () => {
@@ -580,6 +591,118 @@ test('edge auto-pan is symmetric on all four sides', () => {
   }
   const deepTop = testApi.edgePanVector({ x: 200, y: 0 }, bounds, band)
   assert.ok(deepTop.y > top.y, 'deeper inside the band pans faster')
+})
+
+
+test('Markdown helpers render headings, lists, code and strip to one line', () => {
+  const { testApi } = loadPanel()
+  const nodes = testApi.renderMarkdown('# Title\n\n- one\n- **two**\n\n```js\nconst a = 1\n```\n\n> quote', 'k')
+  const types = nodes.map((node) => node.type)
+  assert.ok(types.includes('h1'))
+  assert.ok(types.includes('ul'))
+  assert.ok(types.includes('pre'))
+  assert.ok(types.includes('blockquote'))
+  const flat = JSON.stringify(nodes)
+  assert.ok(flat.includes('two'))
+  assert.ok(flat.includes('const a = 1'))
+  assert.equal(testApi.stripMarkdown('## Heading\n\n- **bold** item\n\n```\ncode\n```'), 'Heading bold item')
+})
+
+test('the global board page lists notes and creates a note', async () => {
+  const { runtime, BoardBoundary, requests } = loadPanel()
+  assert.equal(typeof BoardBoundary, 'function', 'board tab body is registered')
+  const boundary = new BoardBoundary({ t })
+  boundary.state = { error: null }
+  const Board = boundary.render().type
+
+  const first = renderComponent(runtime, Board, { t })
+  const firstText = textOf(first.tree).join(' ')
+  assert.ok(firstText.includes('board.title'))
+  assert.ok(firstText.includes('board.agentHint'))
+  assert.ok(firstText.includes('panel.loading'))
+
+  const entry = { id: 'nt-1', title: 'Plan', body: '## Hello\n\n- **bold** item', source: 'agent', updatedAt: 123 }
+  first.setters.get(0)({ loading: false, board: { version: 3, entries: [entry] }, error: null })
+  const loaded = renderComponent(runtime, Board, { t }).tree
+  const loadedText = textOf(loaded).join(' ')
+  assert.ok(loadedText.includes('Plan'))
+  assert.ok(loadedText.includes('Hello'))
+  assert.ok(loadedText.includes('bold'))
+  assert.ok(loadedText.includes('board.sourceAgent'))
+
+  // New note -> save posts to note-save with the Markdown body.
+  const newButton = elementsOf(loaded).find((el) => el.type === 'button' && textOf(el).join(' ').includes('board.new'))
+  assert.ok(newButton, 'new note button rendered')
+  newButton.props.onClick({})
+  const editing = renderComponent(runtime, Board, { t }).tree
+  const textarea = elementsOf(editing).find((el) => el.type === 'textarea')
+  assert.ok(textarea, 'editor textarea rendered')
+  textarea.props.onChange({ target: { value: '# Fresh note' } })
+  const saveButton = elementsOf(renderComponent(runtime, Board, { t }).tree).find(
+    (el) => el.type === 'button' && textOf(el).join(' ').includes('board.save'),
+  )
+  assert.ok(saveButton, 'save button rendered')
+  await saveButton.props.onClick({})
+  await new Promise((resolve) => setImmediate(resolve))
+  const posted = requests.filter((entry) => String(entry.url).includes('timeback/api/action')).at(-1)
+  assert.ok(posted, 'note-save request was sent')
+  const saveBody = JSON.parse(posted.options.body)
+  assert.equal(saveBody.action, 'note-save')
+  assert.equal(saveBody.body, '# Fresh note')
+
+  assert.equal(runtime.hookCount, 5)
+})
+
+test('cards show a Markdown note and the editor saves it', async () => {
+  const { runtime, Boundary, requests } = loadPanel()
+  const boundary = new Boundary({ sessionId: 'session-note', t })
+  boundary.state = { error: null }
+  const Panel = boundary.render().type
+
+  const checkpoint = {
+    id: 'cp-note',
+    turn: 1,
+    phase: 'after',
+    seq: 9,
+    createdAt: 2,
+    label: null,
+    prompt: 'fix login',
+    note: '**root cause** found',
+    hasSnapshot: true,
+    snapshotCwd: '/home/kali/project',
+    files: null,
+    error: null,
+  }
+  const data = fixture({
+    workspace: { ...fixture().workspace, enabled: true },
+    sessions: [baseSession({ sessionId: 'session-note', recording: true, checkpoints: [checkpoint] })],
+  })
+  const first = renderComponent(runtime, Panel, { sessionId: 'session-note', t })
+  first.setters.get(0)({ loading: false, data, error: null })
+  const tree = renderComponent(runtime, Panel, { sessionId: 'session-note', t }).tree
+  const flat = textOf(tree).join(' ')
+  assert.ok(flat.includes('root cause found'), 'the note preview is rendered on the card')
+  const noteButton = elementsOf(tree).find((el) => el.type === 'button' && String(el.props?.className || '').includes('tb-card-editnote'))
+  assert.ok(noteButton, 'the card has a note button')
+  noteButton.props.onClick({ stopPropagation() {} })
+  const editing = renderComponent(runtime, Panel, { sessionId: 'session-note', t }).tree
+  const editor = elementsOf(editing).find((el) => el.type === 'textarea')
+  const textarea = elementsOf(editing).find((el) => el.type === 'textarea')
+  assert.ok(textarea, 'the note editor is open')
+  assert.equal(textarea.props.value, '**root cause** found')
+  textarea.props.onChange({ target: { value: 'updated note' } })
+  const saveButton = elementsOf(renderComponent(runtime, Panel, { sessionId: 'session-note', t }).tree).find(
+    (el) => el.type === 'button' && textOf(el).join(' ').includes('note.save'),
+  )
+  assert.ok(saveButton, 'save button rendered')
+  await saveButton.props.onClick({})
+  await new Promise((resolve) => setImmediate(resolve))
+  const posted = requests.filter((entry) => String(entry.url).includes('timeback/api/action')).at(-1)
+  assert.ok(posted, 'card-note request was sent')
+  const cardBody = JSON.parse(posted.options.body)
+  assert.equal(cardBody.action, 'card-note')
+  assert.equal(cardBody.checkpointId, 'cp-note')
+  assert.equal(cardBody.note, 'updated note')
 })
 
 test('the error boundary turns a render crash into a visible message', () => {

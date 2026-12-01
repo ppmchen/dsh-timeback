@@ -7,6 +7,9 @@ A DeepSeek Harness plugin that combines two things the built-in UI keeps apart:
 2. **Workspace snapshots tied to the conversation** — after you enable recording
    for a workspace, every turn records the state of the work tree, so a rewind
    also restores the files the agent had at that point.
+3. **A Markdown notes board** — cards carry free-text (Markdown) notes, and a
+   global notes page holds analysis/decisions from the user or the session; a
+   rewind restores the board to the state it had at that checkpoint.
 
 Recording is **opt-in per workspace and off by default**. The switch is a
 **workspace-level flag stored against the workspace directory**: enabling a
@@ -47,6 +50,11 @@ files:        s0  s1  s2  s3     │          └─ C′   (new branch, context
 
 ## Where it appears
 
+- **Notes board** — its own right-sidebar tab (open it from the Timeback panel
+  header or the sidebar guide): a global Markdown board for hand-written notes
+  and for notes written by the session through `timeback_note`.
+- **Card notes** — every canvas card has a 📝 button; the Markdown note shows on
+  the card and in the detail pane.
 - **Workspace menu / New Session row**: the workspace-level recording switch
   (see above).
 - **Right sidebar → timeback tab**: the same recording switch, plus a
@@ -148,12 +156,31 @@ so archiving or unarchiving a session through DSH is reflected immediately.
   can be undone.
 - Branching only (`branch-only`) and file-only restore (`files-only`) are also
   available.
+- Each checkpoint also stores the **notes-board version** it saw, and a rewind
+  restores that Markdown state too (the old board versions stay in history).
 
 The enabled-workspace list and checkpoints are stored in a JSON registry under
 `<DSH_HOME>/timeback/`. Snapshots are stored in a **private git object store per
 workspace** under `<DSH_HOME>/timeback/repos/<hash>/`. The workspace's own `.git` directory, index,
 commits and refs are never read or written. `node_modules/`, virtualenvs and
 caches are excluded by default (configurable), keeping snapshots small and fast.
+
+## Notes board (记录板)
+
+- Open it from the Timeback panel header (**📋 记录板**) or the right-sidebar
+  guide. It is a **global** page: one board for the whole profile, independent of
+  workspaces and sessions.
+- **Manual notes**: New note → title + Markdown body; edit/delete any entry;
+  preview before saving.
+- **Session notes**: the model writes through the `timeback_note` tool
+  (`list` / `create` / `update` / `delete`); entries show their source
+  (`我` / `会话`).
+- **Card notes**: the 📝 button on a canvas card opens a Markdown editor for
+  that card; the note appears on the card and in the detail pane. Session-start
+  cards store their note on the session.
+- **Rewind rolls the board back**: checkpoints capture the board version; a
+  rewind restores the board entries to what existed at that point. Every
+  mutation is kept in `notes-history/` so older versions stay restorable.
 
 ## Using it
 
@@ -213,6 +240,7 @@ Session's working directory, then reload the plugin (config changes remount it).
 | `timeback_checkpoint` | Create a manual checkpoint (conversation position + workspace snapshot). In `capture: workspace` mode this requires the workspace to be enabled; with `capture: off` it stays available as an explicit action |
 | `timeback_rewind` | Rewind: `branch-and-files` (default), `branch-only`, or `files-only` |
 | `timeback_workspace` | `list` / `enable` / `disable` the recording switch for one workspace (or the current one). It is a user-only privacy decision: the agent may only change it after an explicit request |
+| `timeback_note` | Read/write the global Markdown notes board (`list`, `create`, `update`, `delete`); rewinds restore the board with the conversation |
 
 ## Limitations
 
@@ -254,7 +282,7 @@ Session's working directory, then reload the plugin (config changes remount it).
 
 ## Verification status
 
-- Host + client tests (37 cases, `npm test`) cover snapshot/restore semantics
+- Host + client tests (48 cases, `npm test`) cover snapshot/restore semantics
   (add/edit/delete/symlink/mode, delete-extra policy, nested repositories,
   file↔directory collisions, refusal to delete untracked content blocking a
   restore, excludes, missing trees), registry persistence/trimming, and a
@@ -262,14 +290,17 @@ Session's working directory, then reload the plugin (config changes remount it).
   real turn events, HTTP routes, model tools, file restores and branch
   registration, and the opt-in workspace flow (nothing recorded before the switch
   is ticked, checkpoints start after enabling, disabling stops new checkpoints
-  while keeping old ones). A separate client-contract test loads `client.js`
+  while keeping old ones), the Markdown notes board (versioned store, card notes,
+  checkpoint board-version capture, and a rewind restoring the board to the
+  checkpoint state). A separate client-contract test loads `client.js`
   through the Web module-loader protocol and checks the tab type, panel/header/
   composer/New-Session/workspace-menu registrations and zh/en dictionaries
   without a browser, and render the card canvas (two lanes, fork curve, current
   path highlight, lane labels) plus the selected-card detail actions from real
   payload shapes, the double-click jump, the quick branch request body, and
   drag-position persistence, and the delete-after flow (branch reuse + archive +
-  hidden-from-map).
+  hidden-from-map), the global board page (listing, Markdown render, create
+  request), the card-note editor and Markdown helpers.
 - Installed into the Web profile and exercised through the Host routes
   (`/timeback/api/health`, `/timeback/api/tree`, `/timeback/api/action`) against a
   real Session; the branch child Session is created through the Session

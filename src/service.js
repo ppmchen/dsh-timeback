@@ -72,6 +72,7 @@ export class TimebackService {
     this.liveSessions = options.sessions ?? null
     this.sessionTitle = options.sessionTitle ?? null
     this.workspaceRegistry = options.workspaceRegistry ?? null
+    this.notes = options.notes ?? null
   }
 
   /** Prepare persistent state and probe git availability. */
@@ -282,6 +283,7 @@ export class TimebackService {
         prompt: record.prompt,
         snapshot: after.snapshot,
         files: after.files,
+        boardVersion: this.notes?.version ?? null,
         lastEndSeq: seq,
       })
       record.lastTree = checkpoint?.snapshot?.tree ?? record.lastTree
@@ -304,6 +306,7 @@ export class TimebackService {
       }
     }
     if (!record.recording) return null
+    await this.notes?.open?.()
     if (record.afterSnapshot) return record.afterSnapshot
     if (record.afterPromise) return record.afterPromise
     record.afterPromise = (async () => {
@@ -334,6 +337,7 @@ export class TimebackService {
    * @returns {Promise<object>} the stored checkpoint.
    */
   async capture(input) {
+    await this.notes?.open?.()
     const sessionId = String(input.session.id)
     await this.registry.ensureSession({ sessionId, cwd: input.cwd })
     const checkpointId = `cp-${randomUUID()}`
@@ -353,6 +357,7 @@ export class TimebackService {
       prompt: input.prompt,
       snapshot: { tree: snapshot.tree, cwd: snapshot.cwd, repoId: snapshot.repoId },
       files: snapshot.files,
+      boardVersion: this.notes?.version ?? null,
     })
     return checkpoint
   }
@@ -486,6 +491,7 @@ export class TimebackService {
         createdAt: session.createdAt,
         running: summary?.running === true,
         checkpointCount: session.checkpoints.length,
+        note: session.note ?? null,
         recording: recordingHere,
         status: { error: recordingHere ? captureRecord?.lastError ?? session.captureError ?? null : null },
         checkpoints: session.checkpoints.map((checkpoint) => presentCheckpoint(checkpoint, input.includeFiles === true)),
@@ -500,6 +506,7 @@ export class TimebackService {
       dataDir: this.config.dataDir,
       currentSessionId,
       rootSessionId: root.id,
+      boardVersion: this.notes?.version ?? null,
       workspace,
       sessions,
       limits: {
@@ -566,6 +573,7 @@ export class TimebackService {
         prompt: checkpoint.prompt,
         snapshot: checkpoint.snapshot,
         files: null,
+        boardVersion: checkpoint.boardVersion ?? null,
       })
     }
     let safety = null
@@ -602,6 +610,26 @@ export class TimebackService {
         this.logger?.warn?.(`timeback: restore left ${restore.failed.length} path(s) failed in ${cwd}`)
       }
     }
+    // The notes board travels with the rewind: a checkpoint stores the board
+    // version it saw, so rewinding restores that Markdown state too.
+    let board = null
+    if (this.notes && Number.isSafeInteger(checkpoint.boardVersion)) {
+      try {
+        board = await this.notes.restore(checkpoint.boardVersion)
+      } catch (error) {
+        this.logger?.warn?.(`timeback: board restore failed: ${error?.message ?? error}`)
+        board = { restoredFrom: checkpoint.boardVersion, error: error?.message ? String(error.message) : String(error) }
+      }
+    }
+    if (this.notes) {
+      const referenced = new Set()
+      for (const item of this.registry.sessions()) {
+        for (const candidate of item.checkpoints ?? []) {
+          if (Number.isSafeInteger(candidate.boardVersion)) referenced.add(candidate.boardVersion)
+        }
+      }
+      this.notes.pruneHistory(referenced).catch(() => {})
+    }
     return {
       ok: true,
       mode,
@@ -611,6 +639,7 @@ export class TimebackService {
       checkpointTurn: checkpoint.turn,
       safetyCheckpointId: safety?.id ?? null,
       restore,
+      board,
       warning: wantsFiles && restore?.skipped > 0 ? `${restore.skipped} 个新增文件被保留（restoreDeletesExtra=false）` : null,
     }
   }
@@ -703,6 +732,96 @@ export class TimebackService {
     const workspace = await this.workspaceStatus(resolved)
     return { workspace, workspaces: workspace.enabledWorkspaces, ...result }
   }
+
+  /* ---------------------------------------------------------------- */
+  /* notes board                                                       */
+  /* ---------------------------------------------------------------- */
+
+  /** @returns {Promise<{version:number,updatedAt:number,entries:object[]}>} the Markdown board. */
+  async board() {
+    await this.start()
+    if (!this.notes) throw new TimebackError('记录板存储不可用', 'timeback/notes-unavailable')
+    return this.notes.board()
+  }
+
+  /**
+   * Create or update one board note.
+   * @param input - `{id?, title?, body?, sessionId?}`.
+   * @param source - `user` for panel edits, `agent` for tool calls.
+   */
+  async saveBoardNote(input, source = 'user') {
+    await this.start()
+    if (!this.notes) throw new TimebackError('记录板存储不可用', 'timeback/notes-unavailable')
+    const id = typeof input.id === 'string' && input.id !== '' ? input.id : ''
+    const title = typeof input.title === 'string' ? input.title : ''
+    const body = typeof input.body === 'string' ? input.body : ''
+    if (id) {
+      try {
+        return { ok: true, ...(await this.notes.update(id, { title, body })) }
+      } catch (error) {
+        if (error?.code === 'notes/not-found') throw new TimebackError('记录不存在或已删除', 'timeback/note-unknown')
+        throw error
+      }
+    }
+    if (body.trim() === '' && title.trim() === '') throw new TimebackError('记录内容不能为空', 'timeback/note-empty')
+    return {
+      ok: true,
+      ...(await this.notes.create({
+        title,
+        body,
+        source: source === 'agent' ? 'agent' : 'user',
+        sessionId: typeof input.sessionId === 'string' && input.sessionId !== '' ? input.sessionId : null,
+        workspace: typeof input.cwd === 'string' && input.cwd !== '' ? input.cwd : null,
+      })),
+    }
+  }
+
+  /** Delete one board note. */
+  async deleteBoardNote(id) {
+    await this.start()
+    if (!this.notes) throw new TimebackError('记录板存储不可用', 'timeback/notes-unavailable')
+    if (typeof id !== 'string' || id === '') throw new TimebackError('缺少记录 id', 'timeback/note-id-required')
+    try {
+      return { ok: true, ...(await this.notes.remove(id)) }
+    } catch (error) {
+      if (error?.code === 'notes/not-found') throw new TimebackError('记录不存在或已删除', 'timeback/note-unknown')
+      throw error
+    }
+  }
+
+  /**
+   * Save the free-text note attached to one checkpoint card (or to the session
+   * start card when `checkpointId` is omitted).
+   */
+  async saveCardNote(input) {
+    await this.start()
+    const sessionId = String(input.sessionId ?? '')
+    if (!sessionId) throw new TimebackError('缺少会话 id', 'timeback/session-required')
+    if (!this.registry.session(sessionId)) {
+      const live = this.liveSession(sessionId)
+      const summary = (await this.summaryMap()).get(sessionId)
+      if (!live && !summary) throw new TimebackError('未知会话', 'timeback/session-unknown')
+      await this.registry.ensureSession({
+        sessionId,
+        cwd: this.cwdOf(live) ?? summary?.cwd ?? null,
+        title: this.titleOf(live, summary),
+      })
+    }
+    const checkpointId = typeof input.checkpointId === 'string' && input.checkpointId !== '' ? input.checkpointId : ''
+    if (checkpointId) {
+      const found = this.registry.findCheckpoint(checkpointId)
+      if (!found) throw new TimebackError('找不到该检查点', 'timeback/checkpoint-unknown')
+      if (found.sessionId !== sessionId) throw new TimebackError('该检查点不属于当前会话', 'timeback/checkpoint-mismatch')
+      const checkpoint = await this.registry.updateCheckpointNote(sessionId, checkpointId, input.note)
+      return { ok: true, checkpoint: presentCheckpoint(checkpoint, false) }
+    }
+    const session = await this.registry.updateSessionNote(sessionId, input.note)
+    return { ok: true, sessionId, sessionNote: session.note ?? null }
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* pruning / archiving                                               */
+  /* ---------------------------------------------------------------- */
 
   /** @returns {Set<string>} Session ids archived in the workspace registry. */
   archivedSessionIds() {
@@ -890,6 +1009,7 @@ export function presentCheckpoint(checkpoint, includeFiles) {
     createdAt: checkpoint.createdAt,
     label: checkpoint.label,
     prompt: checkpoint.prompt,
+    note: checkpoint.note ?? null,
     hasSnapshot: Boolean(checkpoint.snapshot?.tree),
     snapshotCwd: checkpoint.snapshot?.cwd ?? null,
     files: files

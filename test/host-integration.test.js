@@ -186,7 +186,7 @@ test('a turn records before/after checkpoints with file changes', async () => {
 })
 
 test('the model tools are registered and timeback_tree returns checkpoints', async () => {
-  assert.deepEqual([...tools.keys()].sort(), ['timeback_checkpoint', 'timeback_rewind', 'timeback_tree', 'timeback_workspace'])
+  assert.deepEqual([...tools.keys()].sort(), ['timeback_checkpoint', 'timeback_note', 'timeback_rewind', 'timeback_tree', 'timeback_workspace'])
   const tree = await tools.get('timeback_tree').execute({}, { agent: { session } })
   assert.equal(tree.ok, true)
   assert.equal(tree.currentSessionId, 'session-test')
@@ -264,4 +264,78 @@ test('checkpoint action through the HTTP route creates a manual checkpoint', asy
   assert.equal(body.ok, true, JSON.stringify(body))
   assert.equal(body.checkpoint.phase, 'manual')
   assert.equal(body.checkpoint.label, 'e2e')
+})
+
+test('the Markdown notes board is captured by checkpoints and restored by rewind', async () => {
+  const route = routes.find((entry) => entry.kind === 'prefix' && entry.path === '/timeback')
+
+  // A note written by the session tool (agent source)…
+  const firstNote = await tools.get('timeback_note').execute(
+    { action: 'create', title: 'Board A', body: '# Board A\n\nbefore the checkpoint' },
+    { agent: { session } },
+  )
+  assert.equal(firstNote.ok, true, JSON.stringify(firstNote))
+  assert.equal(firstNote.entry.source, 'agent')
+
+  // …then a manual checkpoint captures that board version.
+  const created = await tools.get('timeback_checkpoint').execute({ label: 'board-checkpoint' }, { agent: { session } })
+  assert.ok(created.checkpoint, JSON.stringify(created))
+  const checkpointId = created.checkpoint.id
+
+  // Notes created after the checkpoint, plus a card note on the checkpoint.
+  const secondNote = await (async () => {
+    const res = response()
+    await route.handler(request('POST', '/timeback/api/action', { action: 'note-save', title: 'Board B', body: '# Board B\n\nafter' }), res)
+    return JSON.parse(res.body)
+  })()
+  assert.equal(secondNote.ok, true, JSON.stringify(secondNote))
+  assert.equal(secondNote.board.entries.length, 2)
+
+  const cardNote = await (async () => {
+    const res = response()
+    await route.handler(
+      request('POST', '/timeback/api/action', {
+        action: 'card-note',
+        sessionId: 'session-test',
+        checkpointId,
+        note: '**card note** from the panel',
+      }),
+      res,
+    )
+    return JSON.parse(res.body)
+  })()
+  assert.equal(cardNote.ok, true, JSON.stringify(cardNote))
+  assert.equal(cardNote.checkpoint.note, '**card note** from the panel')
+
+  // The GET route exposes the board for the panel.
+  const notesRes = response()
+  await route.handler(request('GET', '/timeback/api/notes'), notesRes)
+  assert.equal(JSON.parse(notesRes.body).board.entries.length, 2)
+
+  // Rewinding restores the board to the checkpoint version: Board B is gone.
+  const rewound = await tools.get('timeback_rewind').execute({ checkpointId, mode: 'branch-only' }, { agent: { session } })
+  assert.equal(rewound.ok, true, JSON.stringify(rewound))
+  assert.ok(rewound.board?.restoredFrom >= 0, JSON.stringify(rewound.board))
+  const afterRewind = await (async () => {
+    const res = response()
+    await route.handler(request('POST', '/timeback/api/action', { action: 'notes-list' }), res)
+    return JSON.parse(res.body)
+  })()
+  assert.deepEqual(afterRewind.board.entries.map((entry) => entry.title), ['Board A'])
+
+  // Card notes survive the rewind (they belong to the checkpoint card).
+  const tree = await tools.get('timeback_tree').execute({}, { agent: { session } })
+  const stored = tree.sessions.flatMap((entry) => entry.checkpoints).find((checkpoint) => checkpoint.id === checkpointId)
+  assert.equal(stored.note, '**card note** from the panel')
+
+  // Delete the remaining board note through the route.
+  const removed = await (async () => {
+    const res = response()
+    await route.handler(
+      request('POST', '/timeback/api/action', { action: 'note-delete', id: afterRewind.board.entries[0].id }),
+      res,
+    )
+    return JSON.parse(res.body)
+  })()
+  assert.equal(removed.board.entries.length, 0)
 })

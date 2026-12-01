@@ -128,7 +128,7 @@ test('client module registers its id, tab type and entry points', () => {
   const { ctx, slots, tabs, dictionaries, menus } = fakeClientContext()
   plugin.apply(ctx)
 
-  assert.equal(tabs.length, 1)
+  assert.equal(tabs.length, 2)
   const tab = tabs[0]
   assert.equal(tab.id, 'dsh-timeback')
   assert.equal(tab.kind, 'timeback')
@@ -138,9 +138,16 @@ test('client module registers its id, tab type and entry points', () => {
   assert.equal(tab.guide[0].id, 'timeback-tree')
   assert.equal(typeof tab.guide[0].icon, 'function')
 
-  const byName = new Map(slots.map((entry) => [entry.options.name, entry]))
-  assert.ok(byName.has('sidebar.right.pane.tab'))
-  assert.equal(byName.get('sidebar.right.pane.tab').options.key, 'dsh-timeback')
+  const boardTab = tabs[1]
+  assert.equal(boardTab.id, 'dsh-timeback-board')
+  assert.equal(boardTab.kind, 'timeback-board')
+  assert.equal(boardTab.keepMounted, true)
+  assert.equal(boardTab.guide.length, 1)
+  assert.equal(boardTab.guide[0].id, 'timeback-board')
+
+  const paneSlots = slots.filter((entry) => entry.options.name === 'sidebar.right.pane.tab')
+  assert.deepEqual(paneSlots.map((entry) => entry.options.key).sort(), ['dsh-timeback', 'dsh-timeback-board'])
+  const byName = new Map(paneSlots.map((entry) => [entry.options.key, entry]))
 
   const composer = slots.find((entry) => entry.options.name === 'conversation.composer.dock')
   assert.ok(composer, 'the composer dock entry opens the panel')
@@ -150,7 +157,7 @@ test('client module registers its id, tab type and entry points', () => {
   assert.ok(header, 'the conversation header button opens the panel')
   assert.equal(header.options.id, 'dsh-timeback')
 
-  for (const entry of [byName.get('sidebar.right.pane.tab').component, composer.component, header.component]) {
+  for (const entry of [byName.get('dsh-timeback').component, byName.get('dsh-timeback-board').component, composer.component, header.component]) {
     assert.equal(typeof entry, 'function')
   }
 

@@ -1,0 +1,252 @@
+/**
+ * Notes board storage.
+ *
+ * The board is a Markdown note collection shared by the whole profile, not by a
+ * workspace: the user edits it from the panel, and the agent appends notes with
+ * a tool. Every mutation creates a numbered snapshot in `notes-history/`; a
+ * checkpoint records the board version it saw, and a rewind restores that board
+ * state together with the files and the conversation.
+ */
+
+import { randomUUID } from 'node:crypto'
+import { promises as fs } from 'node:fs'
+import path from 'node:path'
+
+const TITLE_LIMIT = 200
+const BODY_LIMIT = 20_000
+const SOURCES = new Set(['user', 'agent', 'session'])
+const MAX_HISTORY = 800
+
+/** One notes-board failure with a stable code. */
+export class NotesError extends Error {
+  constructor(message, code = 'notes/failed') {
+    super(message)
+    this.name = 'NotesError'
+    this.code = code
+  }
+}
+
+function clip(value, limit) {
+  const text = typeof value === 'string' ? value : value == null ? '' : String(value)
+  return text.length <= limit ? text : text.slice(0, limit)
+}
+
+function normalizeEntry(input, now) {
+  const source = SOURCES.has(input?.source) ? input.source : 'user'
+  return {
+    id: typeof input?.id === 'string' && input.id !== '' ? input.id : `nt-${randomUUID()}`,
+    title: clip(input?.title, TITLE_LIMIT).trim() || '未命名记录',
+    body: clip(input?.body, BODY_LIMIT),
+    source,
+    sessionId: typeof input?.sessionId === 'string' && input.sessionId !== '' ? input.sessionId : null,
+    checkpointId: typeof input?.checkpointId === 'string' && input.checkpointId !== '' ? input.checkpointId : null,
+    workspace: typeof input?.workspace === 'string' && input.workspace !== '' ? input.workspace : null,
+    createdAt: Number.isFinite(input?.createdAt) ? input.createdAt : now,
+    updatedAt: Number.isFinite(input?.updatedAt) ? input.updatedAt : now,
+  }
+}
+
+/** Clone one board state without sharing references. */
+function cloneBoard(board) {
+  return {
+    version: board.version,
+    updatedAt: board.updatedAt,
+    entries: board.entries.map((entry) => ({ ...entry })),
+  }
+}
+
+export class NotesStore {
+  /**
+   * @param options - data directory, logger, clock and id factories.
+   */
+  constructor(options = {}) {
+    this.dataDir = options.dataDir
+    if (typeof this.dataDir !== 'string' || this.dataDir === '') throw new NotesError('缺少 notes 数据目录', 'notes/no-dir')
+    this.file = path.join(this.dataDir, 'notes.json')
+    this.historyDir = path.join(this.dataDir, 'notes-history')
+    this.logger = options.logger
+    this.now = options.now ?? (() => Date.now())
+    this.maxHistory = Number.isSafeInteger(options.maxHistory) && options.maxHistory >= 10 ? options.maxHistory : MAX_HISTORY
+    this.state = null
+    this.opening = null
+    this.queue = Promise.resolve()
+  }
+
+  /** @returns {number} current board version. */
+  get version() {
+    return this.state?.version ?? 0
+  }
+
+  /** Load the board once. */
+  async open() {
+    if (this.state) return this
+    if (this.opening) return this.opening
+    this.opening = (async () => {
+      await fs.mkdir(this.dataDir, { recursive: true, mode: 0o700 })
+      await fs.mkdir(this.historyDir, { recursive: true, mode: 0o700 })
+      let loaded = null
+      try {
+        loaded = JSON.parse(await fs.readFile(this.file, 'utf8'))
+      } catch (error) {
+        if (error?.code !== 'ENOENT') throw new NotesError(`读取记录板失败：${error?.message ?? error}`, 'notes/read-failed')
+      }
+      const now = this.now()
+      const entries = Array.isArray(loaded?.entries) ? loaded.entries.filter((entry) => entry && typeof entry === 'object').map((entry) => normalizeEntry(entry, now)) : []
+      this.state = {
+        version: Number.isSafeInteger(loaded?.version) && loaded.version >= 0 ? loaded.version : 0,
+        updatedAt: Number.isFinite(loaded?.updatedAt) ? loaded.updatedAt : now,
+        entries,
+      }
+      return this
+    })().finally(() => {
+      this.opening = null
+    })
+    return this.opening
+  }
+
+  /** @returns {Promise<{version:number,updatedAt:number,entries:object[]}>} cloned board. */
+  async board() {
+    await this.open()
+    return cloneBoard(this.state)
+  }
+
+  /** One note by id (or undefined). */
+  async get(id) {
+    await this.open()
+    return this.state.entries.find((entry) => entry.id === id)
+  }
+
+  /** Run one board mutation under the write queue and snapshot the result. */
+  async mutate(mutator, what = '记录板操作') {
+    const run = async () => {
+      await this.open()
+      const draft = cloneBoard(this.state)
+      const result = await mutator(draft)
+      draft.version = this.state.version + 1
+      draft.updatedAt = this.now()
+      await this.writeHistory(draft)
+      this.state = draft
+      await this.writeCurrent(draft)
+      return { board: cloneBoard(draft), result }
+    }
+    const task = this.queue.then(run, run)
+    this.queue = task.catch(() => {})
+    const outcome = await task.catch((error) => {
+      throw error instanceof NotesError ? error : new NotesError(`${what}失败：${error?.message ?? error}`, 'notes/mutate-failed')
+    })
+    return outcome
+  }
+
+  /** Create one note. */
+  async create(input) {
+    const now = this.now()
+    const entry = normalizeEntry({ ...input, createdAt: now, updatedAt: now }, now)
+    const outcome = await this.mutate((draft) => {
+      draft.entries.push(entry)
+      return { entry }
+    }, '新建记录')
+    return { entry: outcome.result.entry, board: outcome.board }
+  }
+
+  /** Update one note's title and/or body. */
+  async update(id, patch) {
+    const outcome = await this.mutate((draft) => {
+      const entry = draft.entries.find((candidate) => candidate.id === id)
+      if (!entry) throw new NotesError('记录不存在或已删除', 'notes/not-found')
+      if (patch.title !== undefined) entry.title = clip(patch.title, TITLE_LIMIT).trim() || '未命名记录'
+      if (patch.body !== undefined) entry.body = clip(patch.body, BODY_LIMIT)
+      entry.updatedAt = this.now()
+      return { entry }
+    }, '更新记录')
+    return { entry: outcome.result.entry, board: outcome.board }
+  }
+
+  /** Delete one note. */
+  async remove(id) {
+    const outcome = await this.mutate((draft) => {
+      const index = draft.entries.findIndex((candidate) => candidate.id === id)
+      if (index === -1) throw new NotesError('记录不存在或已删除', 'notes/not-found')
+      const [entry] = draft.entries.splice(index, 1)
+      return { entry }
+    }, '删除记录')
+    return { entry: outcome.result.entry, board: outcome.board }
+  }
+
+  /**
+   * Restore the board to one version. The restore itself becomes a new version,
+   * so later rewinds can still point at older snapshots and the monotonic
+   * version numbers never collide.
+   * @returns {Promise<{restoredFrom:number,version:number,entries:number}|null>}
+   */
+  async restore(version) {
+    await this.open()
+    if (!Number.isSafeInteger(version) || version < 0) return null
+    // Version 0 is the empty board a profile starts with; its snapshot is
+    // implicit because the file is only written on the first mutation.
+    let snapshot = { entries: [] }
+    if (version > 0) {
+      try {
+        snapshot = JSON.parse(await fs.readFile(path.join(this.historyDir, `${version}.json`), 'utf8'))
+      } catch {
+        return null
+      }
+    }
+    if (!Array.isArray(snapshot?.entries)) return null
+    const outcome = await this.mutate((draft) => {
+      draft.entries = snapshot.entries.filter((entry) => entry && typeof entry === 'object').map((entry) => normalizeEntry(entry, this.now()))
+      return { restoredFrom: version }
+    }, '回溯记录板')
+    return { restoredFrom: version, version: outcome.board.version, entries: outcome.board.entries.length }
+  }
+
+  /** Keep history bounded: referenced versions plus the newest unreferenced ones. */
+  async pruneHistory(referenced, keep = 200) {
+    await this.open()
+    const keepVersions = new Set()
+    for (const version of referenced ?? []) {
+      if (Number.isSafeInteger(version) && version >= 0) keepVersions.add(version)
+    }
+    let names
+    try {
+      names = await fs.readdir(this.historyDir)
+    } catch {
+      return
+    }
+    const versions = names
+      .map((name) => /^(\d+)\.json$/.exec(name)?.[1])
+      .filter(Boolean)
+      .map(Number)
+      .sort((left, right) => right - left)
+    const newestUnreferenced = []
+    for (const version of versions) {
+      if (keepVersions.has(version)) continue
+      if (newestUnreferenced.length < Math.max(20, keep)) newestUnreferenced.push(version)
+    }
+    const drop = new Set(newestUnreferenced.slice(0, Math.max(0, newestUnreferenced.length - keep)))
+    for (const version of drop) {
+      if (keepVersions.has(version)) continue
+      await fs.rm(path.join(this.historyDir, `${version}.json`), { force: true }).catch(() => {})
+    }
+  }
+
+  /** Persist the current board atomically. */
+  async writeCurrent(board) {
+    await this.writeJson(this.file, board)
+  }
+
+  /** Persist one historical snapshot. */
+  async writeHistory(board) {
+    await this.writeJson(path.join(this.historyDir, `${board.version}.json`), board)
+  }
+
+  /** Write one JSON file atomically with private permissions. */
+  async writeJson(file, value) {
+    await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
+    const temp = `${file}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`
+    await fs.writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 })
+    await fs.rename(temp, file)
+    await fs.chmod(file, 0o600).catch(() => {})
+  }
+}
+
+export default { NotesStore, NotesError }

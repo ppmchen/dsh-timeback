@@ -143,6 +143,7 @@ export class CheckpointRegistry {
       createdAt: at,
       updatedAt: at,
       lastEndSeq: null,
+      note: null,
       checkpoints: [],
     }
     this.state.sessions[input.sessionId] = record
@@ -170,6 +171,8 @@ export class CheckpointRegistry {
       prompt: checkpoint.prompt ?? null,
       snapshot: checkpoint.snapshot ?? null,
       files: checkpoint.files ?? null,
+      note: normalizeNote(checkpoint.note),
+      boardVersion: Number.isSafeInteger(checkpoint.boardVersion) ? checkpoint.boardVersion : null,
       error: checkpoint.error ?? null,
     }
     session.checkpoints.push(stored)
@@ -188,6 +191,33 @@ export class CheckpointRegistry {
       }
     }
     return stored
+  }
+
+  /**
+   * Save the free-text note shown on one checkpoint card.
+   * @returns {Promise<object|undefined>} the updated checkpoint.
+   */
+  async updateCheckpointNote(sessionId, checkpointId, note) {
+    await this.open()
+    const session = this.state.sessions[sessionId]
+    if (!session) throw new RegistryError(`未知会话：${sessionId}`, 'registry/session-unknown')
+    const checkpoint = session.checkpoints.find((candidate) => candidate.id === checkpointId)
+    if (!checkpoint) throw new RegistryError('找不到该检查点', 'registry/checkpoint-unknown')
+    checkpoint.note = normalizeNote(note)
+    session.updatedAt = this.now()
+    await this.flush()
+    return checkpoint
+  }
+
+  /** Save the session-level note shown on the branch start card. */
+  async updateSessionNote(sessionId, note) {
+    await this.open()
+    const session = this.state.sessions[sessionId]
+    if (!session) throw new RegistryError(`未知会话：${sessionId}`, 'registry/session-unknown')
+    session.note = normalizeNote(note)
+    session.updatedAt = this.now()
+    await this.flush()
+    return session
   }
 
   /** @returns {{sessionId: string, checkpoint: object}|undefined} a checkpoint by id. */
@@ -303,6 +333,14 @@ export class CheckpointRegistry {
   }
 }
 
+const NOTE_LIMIT = 4000
+
+/** Trim a user note to the stored shape. */
+function normalizeNote(value) {
+  const text = typeof value === 'string' ? value.trim() : ''
+  return text === '' ? null : text.slice(0, NOTE_LIMIT)
+}
+
 /** Validate a loaded document and repair a missing or partial shape. */
 function normalizeState(parsed) {
   const state = parsed && typeof parsed === 'object' ? parsed : {}
@@ -330,6 +368,11 @@ function normalizeState(parsed) {
     }
     session.id = session.id ?? sessionId
     session.checkpoints = Array.isArray(session.checkpoints) ? session.checkpoints.filter((entry) => entry && typeof entry === 'object') : []
+    session.note = typeof session.note === 'string' && session.note !== '' ? session.note.slice(0, NOTE_LIMIT) : null
+    for (const checkpoint of session.checkpoints) {
+      checkpoint.note = typeof checkpoint.note === 'string' && checkpoint.note !== '' ? checkpoint.note.slice(0, NOTE_LIMIT) : null
+      checkpoint.boardVersion = Number.isSafeInteger(checkpoint.boardVersion) ? checkpoint.boardVersion : null
+    }
     session.updatedAt = Number.isFinite(session.updatedAt) ? session.updatedAt : Date.now()
     session.createdAt = Number.isFinite(session.createdAt) ? session.createdAt : session.updatedAt
     session.captureError = typeof session.captureError === 'string' ? session.captureError : null
