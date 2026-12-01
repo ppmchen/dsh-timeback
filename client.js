@@ -203,6 +203,8 @@ window.__ModuleLoader__.load({
         'panel.workspaceDisabled': '已关闭此工作区的自动记录',
         'panel.workspaceStillOn': '操作已提交，但该目录仍被其它记录设置覆盖；请在上方已开启列表里取消对应路径。',
         'panel.selectAllHint': '只记录勾选的文件夹和文件',
+        'panel.expandFolder': '展开文件夹',
+        'panel.collapseFolder': '收起文件夹',
         'panel.selectedCount': '已选择 {selected} / {total} 项（文件夹包含其内部文件）',
         'panel.selectNothing': '没有选择任何路径，不会创建文件快照',
         'panel.pathsLoading': '正在读取工作区文件…',
@@ -448,11 +450,15 @@ window.__ModuleLoader__.load({
         'panel.workspaceEnabled': 'Recording enabled for this workspace',
         'panel.workspaceDisabled': 'Recording disabled for this workspace',
         'panel.selectAllHint': '只记录勾选的文件夹和文件',
+        'panel.expandFolder': '展开文件夹',
+        'panel.collapseFolder': '收起文件夹',
         'panel.selectedCount': '已选择 {selected} / {total} 项（文件夹包含其内部文件）',
         'panel.selectNothing': '没有选择任何路径，不会创建文件快照',
         'panel.pathsLoading': '正在读取工作区文件…',
         'panel.pathsFailed': '读取工作区文件失败：{error}',
         'panel.selectAllHint': 'Only selected folders/files are recorded',
+        'panel.expandFolder': 'Expand folder',
+        'panel.collapseFolder': 'Collapse folder',
         'panel.selectedCount': '{selected} / {total} selected (a folder includes its contents)',
         'panel.selectNothing': 'No paths selected; no file snapshots will be created',
         'panel.pathsLoading': 'Reading workspace files…',
@@ -557,6 +563,11 @@ window.__ModuleLoader__.load({
 .tb-ws-node:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.07))}
 .tb-ws-node.disabled{opacity:.45;cursor:not-allowed}
 .tb-ws-node .tb-ws-folder{opacity:.85}
+.tb-ws-caret{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#9aa0a6);width:14px;height:16px;padding:0;font-size:10px;line-height:1;cursor:pointer;flex:0 0 auto}
+.tb-ws-caret:hover{color:var(--dsw-alias-label-primary,#e6e6e6)}
+.tb-ws-caret-space{width:14px;flex:0 0 auto}
+.tb-ws-name{cursor:default}
+.tb-ws-node.dir .tb-ws-name{cursor:pointer}
 .tb-ws{}
 .tb-ws{border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:9px;padding:8px 10px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.03));display:flex;flex-direction:column;gap:6px}
 .tb-ws-row{display:flex;align-items:flex-start;gap:8px;cursor:pointer}
@@ -2569,6 +2580,7 @@ window.__ModuleLoader__.load({
       const workspace = props?.workspace || null
       const cwd = workspace?.cwd || ''
       const [state, setState] = React.useState({ loading: true, entries: [], excludePaths: [], error: '', saving: false })
+      const [expanded, setExpanded] = React.useState({})
       const masterRef = React.useRef(null)
       const workspaceEnabled = workspace?.enabled === true
       const selectable = workspace?.mode === 'workspace' && workspace?.exists !== false && Boolean(cwd)
@@ -2661,6 +2673,18 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const toggleExpand = (folderPath) => {
+        setExpanded((previous) => ({ ...previous, [folderPath]: !previous[folderPath] }))
+      }
+      const hiddenByCollapse = (entry) => {
+        const segments = entry.path.split('/')
+        for (let index = 1; index < segments.length; index += 1) {
+          const ancestor = segments.slice(0, index).join('/')
+          if (!expanded[ancestor]) return true
+        }
+        return false
+      }
+      const visibleEntries = state.entries.filter((entry) => !hiddenByCollapse(entry))
       const entries = state.entries
       const excludes = state.excludePaths
       const excludedByAncestor = (entry) => excludes.some((value) => entry.path.startsWith(`${value}/`))
@@ -2697,23 +2721,45 @@ window.__ModuleLoader__.load({
                 h(
                   'div',
                   { className: 'tb-ws-tree' },
-                  ...entries.map((entry) => {
+                  ...visibleEntries.map((entry) => {
                     const inherited = excludedByAncestor(entry)
                     const excluded = excludes.includes(entry.path)
                     const checked = !inherited && !excluded
                     const disabled = inherited || !workspaceEnabled || state.saving
                     const depth = entry.path.split('/').length - 1
+                    const isDir = entry.type === 'dir'
+                    const open = expanded[entry.path] === true
                     return h(
-                      'label',
-                      { key: entry.path, className: `tb-ws-node${disabled ? ' disabled' : ''}`, title: entry.path, style: { paddingLeft: 5 + depth * 14 } },
+                      'div',
+                      { key: entry.path, className: `tb-ws-node${isDir ? ' dir' : ''}${disabled ? ' disabled' : ''}`, title: entry.path, style: { paddingLeft: 5 + depth * 14 } },
+                      isDir
+                        ? h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: 'tb-ws-caret',
+                              title: open ? t('panel.collapseFolder') : t('panel.expandFolder'),
+                              'aria-expanded': open,
+                              onClick: () => toggleExpand(entry.path),
+                            },
+                            open ? '▾' : '▸',
+                          )
+                        : h('span', { className: 'tb-ws-caret-space' }),
                       h('input', {
                         type: 'checkbox',
                         checked,
                         disabled,
                         onChange: (event) => toggleEntry(entry, event.target.checked),
                       }),
-                      h('span', { className: 'tb-ws-folder' }, entry.type === 'dir' ? '📁' : '📄'),
-                      h('span', null, entry.path),
+                      h('span', { className: 'tb-ws-folder' }, isDir ? '📁' : '📄'),
+                      h(
+                        'span',
+                        {
+                          className: 'tb-ws-name',
+                          onClick: isDir ? () => toggleExpand(entry.path) : undefined,
+                        },
+                        entry.path,
+                      ),
                     )
                   }),
                 ),

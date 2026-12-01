@@ -909,19 +909,32 @@ test('workspace path selector lists folders/files and saves the checked subset',
   const tree = renderComponent(runtime, testApi.WorkspacePathSelector, { sessionId: 'session-sel', workspace, t }).tree
   const text = textOf(tree).join(' ')
   assert.ok(text.includes('panel.recordThis'), 'select-all master label rendered')
-  assert.ok(text.includes('src') && text.includes('src/a.js') && text.includes('README.md'), 'folders and files are listed')
-  const checkboxes = elementsOf(tree).filter((el) => el.type === 'input' && el.props?.type === 'checkbox')
-  assert.equal(checkboxes.length, 4, 'master checkbox plus one per entry')
+  assert.ok(text.includes('src') && text.includes('README.md'), 'top-level folders and files are listed')
+  assert.ok(!text.includes('src/a.js'), 'folders start collapsed instead of auto-expanding')
+  const caret = elementsOf(tree).find((el) => String(el.props?.className || '') === 'tb-ws-caret')
+  assert.ok(caret, 'folder expand/collapse caret rendered')
+  assert.equal(caret.props['aria-expanded'], false)
+  let checkboxes = elementsOf(tree).filter((el) => el.type === 'input' && el.props?.type === 'checkbox')
+  assert.equal(checkboxes.length, 3, 'master checkbox plus visible top-level entries')
   assert.equal(checkboxes[0].props.checked, true, 'select all starts checked')
-  assert.deepEqual(checkboxes.slice(1).map((el) => el.props.checked), [true, true, true])
+  assert.deepEqual(checkboxes.slice(1).map((el) => el.props.checked), [true, true])
+
+  caret.props.onClick()
+  const expandedTree = renderComponent(runtime, testApi.WorkspacePathSelector, { sessionId: 'session-sel', workspace, t }).tree
+  const expandedText = textOf(expandedTree).join(' ')
+  assert.ok(expandedText.includes('src/a.js'), 'clicking the caret expands the folder')
+  const expandedCaret = elementsOf(expandedTree).find((el) => String(el.props?.className || '') === 'tb-ws-caret')
+  assert.equal(expandedCaret.props['aria-expanded'], true)
+  const checkboxesExpanded = elementsOf(expandedTree).filter((el) => el.type === 'input' && el.props?.type === 'checkbox')
+  assert.equal(checkboxesExpanded.length, 4, 'child file becomes visible when expanded')
 
   // Unchecking a file stores it as an excluded path.
-  await checkboxes[3].props.onChange({ target: { checked: false } })
+  await checkboxesExpanded[3].props.onChange({ target: { checked: false } })
   await new Promise((resolve) => setImmediate(resolve))
   const save = requests.find((entry) => JSON.parse(entry.options.body).action === 'set-workspace-paths')
   assert.ok(save, 'selection saved through the action route')
   assert.deepEqual(JSON.parse(save.options.body).excludePaths, ['README.md'])
-  assert.equal(runtime.hookCount, 4)
+  assert.equal(runtime.hookCount, 5)
 })
 
 test('workspace path selector enables recording from the select-all master', async () => {
