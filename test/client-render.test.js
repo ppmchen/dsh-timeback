@@ -820,9 +820,12 @@ test('Markdown editor is WYSIWYG with a formatting toolbar, colour and preview',
   for (const key of ['md.bold', 'md.italic', 'md.strike', 'md.inlineCode', 'md.codeBlock', 'md.bullet', 'md.numbered', 'md.task', 'md.quote', 'md.link', 'md.hr']) {
     assert.ok(buttonTitles.includes(key), `${key} toolbar button rendered`)
   }
-  assert.ok(buttonTitles.some((title) => title.startsWith('md.color')), 'text-colour controls rendered')
   const modeText = textOf(tree).join(' ')
   for (const key of ['md.rich', 'md.source', 'md.preview']) assert.ok(modeText.includes(key), `${key} mode tab rendered`)
+  assert.ok(modeText.includes('md.color'), 'text-colour label rendered')
+  const colorSwatches = elementsOf(tree).filter((el) => String(el.props?.className || '') === 'tb-md-color')
+  assert.equal(colorSwatches.length, 8, 'all eight text-colour swatches visible')
+  assert.ok(elementsOf(tree).some((el) => el.props?.type === 'color'), 'custom colour picker rendered')
 
   // WYSIWYG is the default: one editable document, no separate textarea/block preview.
   const rich = elementsOf(tree).find((el) => el.props?.contentEditable === true)
@@ -852,7 +855,7 @@ test('Markdown editor is WYSIWYG with a formatting toolbar, colour and preview',
   assert.ok(previewText.includes('标题') && previewText.includes('你好') && previewText.includes('彩色'), 'preview renders the document')
   assert.ok(!previewText.includes('L1'), 'continuous preview has no line labels')
   assert.ok(elementsOf(tree).some((el) => el.props?.style?.color === '#ff6600'), 'coloured Markdown text is rendered')
-  assert.equal(runtime.hookCount, 5)
+  assert.equal(runtime.hookCount, 7)
 })
 
 test('Markdown <-> editor HTML conversions keep formatting and colours', () => {
@@ -880,6 +883,7 @@ test('Markdown <-> editor HTML conversions keep formatting and colours', () => {
   assert.ok(markdown.includes('**世界**'), 'bold serialized back to Markdown')
   assert.ok(markdown.includes('<span style="color:#ff6600">彩色</span>'), 'colour serialized back to Markdown')
   assert.ok(markdown.includes('- 一') && markdown.includes('- 二'), 'list serialized back to Markdown')
+  assert.equal(testApi.domToMarkdown(element('DIV', {}, [element('P', {}, [text('你好')])])), '你好', 'a single typed line serializes exactly once')
 })
 
 test('the error boundary turns a render crash into a visible message', () => {

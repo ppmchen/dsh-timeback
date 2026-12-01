@@ -699,15 +699,18 @@ window.__ModuleLoader__.load({
 .tb-md-rich hr{border:0;border-top:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.2));margin:10px 0}
 .tb-md-rich a{color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff)}
 .tb-md-readonly{flex:1;min-height:0;overflow:auto;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));border-radius:8px;padding:12px 14px;background:var(--dsw-alias-bg-base,#16181d)}
-.tb-md-colors{display:flex;align-items:center;gap:3px;margin-left:4px}
-.tb-md-color{width:16px;height:16px;padding:0;border-radius:3px;border:1px solid rgba(255,255,255,.28);cursor:pointer}
-.tb-md-color-input{width:22px;height:20px;padding:0;border:0;background:transparent;cursor:pointer}
+.tb-md-color{width:21px;height:21px;padding:0;border-radius:4px;border:1px solid rgba(255,255,255,.32);cursor:pointer;flex:0 0 auto}
+.tb-md-color:hover{transform:scale(1.12)}
+.tb-md-color-input{width:27px;height:23px;padding:0;border:0;background:transparent;cursor:pointer;flex:0 0 auto}
 .tb-md-editor{display:flex;flex-direction:column;gap:6px;flex:1;min-height:0}
-.tb-md-toolbar{display:flex;align-items:center;gap:3px;flex-wrap:wrap;padding:4px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:8px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.03))}
-.tb-md-tool{appearance:none;border:1px solid transparent;background:transparent;color:var(--dsw-alias-label-secondary,#9aa0a6);border-radius:5px;min-width:24px;height:24px;padding:0 6px;font-size:11.5px;line-height:1;cursor:pointer;white-space:nowrap}
+.tb-md-toolbar{display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap;padding:5px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:8px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.03))}
+.tb-md-tools{display:flex;align-items:center;gap:3px;flex-wrap:wrap;flex:1;min-width:0}
+.tb-md-tool{appearance:none;border:1px solid transparent;background:transparent;color:var(--dsw-alias-label-secondary,#c3c9d2);border-radius:5px;min-width:30px;height:28px;padding:0 8px;font-size:13px;line-height:1;cursor:pointer;white-space:nowrap;flex:0 0 auto}
 .tb-md-tool:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.1));color:var(--dsw-alias-label-primary,#e6e6e6)}
 .tb-md-tool.on{color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff);border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6)}
-.tb-md-mode{margin-left:auto;display:flex;gap:2px}
+.tb-md-mode{margin-left:auto;display:flex;gap:2px;flex:0 0 auto}
+.tb-md-colorbar{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:3px 5px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.10));border-radius:7px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.02))}
+.tb-md-color-label{font-size:12px;color:var(--dsw-alias-label-secondary,#9aa0a6);margin-right:1px}
 .tb-md-body{display:flex;gap:8px;flex:1;min-height:0;overflow:hidden}
 .tb-md-source{flex:1;min-width:0;resize:none;box-sizing:border-box;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.04));color:var(--dsw-alias-label-primary,#e6e6e6);border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));border-radius:8px;padding:10px 12px;font-size:14px;line-height:1.7;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .tb-md-preview{flex:1;min-width:0;overflow:auto;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));border-radius:8px;padding:8px 10px;background:var(--dsw-alias-bg-base,#16181d)}
@@ -3331,22 +3334,32 @@ window.__ModuleLoader__.load({
       const sourceRef = React.useRef(null)
       const richRef = React.useRef(null)
       const lastMarkdownRef = React.useRef(null)
-
-      React.useEffect(() => {
-        if (mode !== 'rich') return
-        const element = richRef.current
+      const valueRef = React.useRef(value)
+      valueRef.current = value
+      const composingRef = React.useRef(false)
+      // Stable callback ref: seed the editable document whenever the element is
+      // (re)mounted (e.g. switching preview -> source -> rich). This is what keeps
+      // the content from vanishing on mode switches.
+      const setRichRef = React.useCallback((element) => {
+        richRef.current = element
         if (!element) return
-        if (lastMarkdownRef.current === value) return
-        element.innerHTML = markdownToEditorHtml(value)
-        lastMarkdownRef.current = value
-      }, [mode, value])
+        element.innerHTML = markdownToEditorHtml(valueRef.current)
+        lastMarkdownRef.current = valueRef.current
+      }, [])
 
       const syncRich = () => {
+        if (composingRef.current) return
         const element = richRef.current
         if (!element) return
         const markdown = domToMarkdown(element)
         lastMarkdownRef.current = markdown
-        if (markdown !== value) onChange(markdown)
+        if (markdown !== valueRef.current) onChange(markdown)
+      }
+
+      const switchMode = (next) => {
+        if (next === mode) return
+        if (mode === 'rich') syncRich()
+        setMode(next)
       }
 
       const exec = (command, argument = null) => {
@@ -3464,30 +3477,12 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'tb-md-toolbar', role: 'toolbar' },
-          ...tools.map((tool) =>
-            h('button', { key: tool.key, type: 'button', className: 'tb-md-tool', title: tool.title, disabled, onClick: tool.run }, tool.label),
-          ),
           h(
             'div',
-            { className: 'tb-md-colors' },
-            ...BOARD_INKS.slice(0, 8).map((color) =>
-              h('button', {
-                key: `color-${color}`,
-                type: 'button',
-                className: 'tb-md-color',
-                title: `${t('md.color')} ${color}`,
-                style: { background: color },
-                disabled,
-                onClick: () => applyColor(color),
-              }),
+            { className: 'tb-md-tools' },
+            ...tools.map((tool) =>
+              h('button', { key: tool.key, type: 'button', className: 'tb-md-tool', title: tool.title, disabled, onClick: tool.run }, tool.label),
             ),
-            h('input', {
-              type: 'color',
-              className: 'tb-md-color-input',
-              title: t('md.color'),
-              disabled,
-              onChange: (event) => applyColor(event.target.value),
-            }),
           ),
           h(
             'div',
@@ -3495,11 +3490,34 @@ window.__ModuleLoader__.load({
             ...['rich', 'source', 'preview'].map((value_) =>
               h(
                 'button',
-                { key: value_, type: 'button', className: `tb-md-tool${mode === value_ ? ' on' : ''}`, onClick: () => setMode(value_) },
+                { key: value_, type: 'button', className: `tb-md-tool${mode === value_ ? ' on' : ''}`, onClick: () => switchMode(value_) },
                 t(`md.${value_}`),
               ),
             ),
           ),
+        ),
+        h(
+          'div',
+          { className: 'tb-md-colorbar' },
+          h('span', { className: 'tb-md-color-label' }, t('md.color')),
+          ...BOARD_INKS.slice(0, 8).map((color) =>
+            h('button', {
+              key: `color-${color}`,
+              type: 'button',
+              className: 'tb-md-color',
+              title: color,
+              style: { background: color },
+              disabled,
+              onClick: () => applyColor(color),
+            }),
+          ),
+          h('input', {
+            type: 'color',
+            className: 'tb-md-color-input',
+            title: t('md.color'),
+            disabled,
+            onChange: (event) => applyColor(event.target.value),
+          }),
         ),
         h('div', { className: 'tb-ws-hint', style: { fontSize: '10.5px' } }, t('md.hint')),
         h(
@@ -3507,7 +3525,7 @@ window.__ModuleLoader__.load({
           { className: 'tb-md-body' },
           mode === 'rich'
             ? h('div', {
-                ref: richRef,
+                ref: setRichRef,
                 className: 'tb-md-rich',
                 contentEditable: true,
                 suppressContentEditableWarning: true,
@@ -3517,6 +3535,13 @@ window.__ModuleLoader__.load({
                 onInput: syncRich,
                 onBlur: syncRich,
                 onKeyUp: syncRich,
+                onCompositionStart: () => {
+                  composingRef.current = true
+                },
+                onCompositionEnd: () => {
+                  composingRef.current = false
+                  syncRich()
+                },
                 onPaste: () => window.setTimeout(syncRich, 0),
               })
             : mode === 'source'
