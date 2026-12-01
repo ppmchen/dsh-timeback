@@ -101,6 +101,12 @@ window.__ModuleLoader__.load({
         'board.newSticky': '新建便签',
         'board.stickyHint': '便签可拖动；画笔可在方格纸背景或便签上绘制，橡皮擦除笔画。',
         'board.toolSelect': '拖动',
+        'board.shapeRect': '矩形',
+        'board.shapeEllipse': '圆形',
+        'board.shapeLine': '直线',
+        'board.shapeArrow': '箭头',
+        'board.shapeTriangle': '三角形',
+        'board.panHint': '拖动工具下按住空白方格纸可平移画布',
         'board.toolPen': '画笔',
         'board.toolEraser': '橡皮',
         'board.clearBg': '清背景笔迹',
@@ -289,6 +295,12 @@ window.__ModuleLoader__.load({
         'board.newSticky': 'New sticky',
         'board.stickyHint': 'Sticky notes are draggable; draw on the grid or on a note, erase strokes with the eraser.',
         'board.toolSelect': 'Move',
+        'board.shapeRect': 'Rectangle',
+        'board.shapeEllipse': 'Ellipse',
+        'board.shapeLine': 'Line',
+        'board.shapeArrow': 'Arrow',
+        'board.shapeTriangle': 'Triangle',
+        'board.panHint': 'With the Move tool, drag on empty grid to pan the canvas',
         'board.toolPen': 'Pen',
         'board.toolEraser': 'Eraser',
         'board.clearBg': 'Clear drawings',
@@ -523,7 +535,8 @@ window.__ModuleLoader__.load({
 .tb-swatch{width:18px;height:18px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}
 .tb-swatch.on{border-color:var(--dsw-alias-label-primary,#e6e6e6);box-shadow:0 0 0 2px rgba(0,0,0,.3)}
 .tb-board-canvas{position:relative;flex:1;min-height:240px;overflow:auto;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));background-color:var(--dsw-alias-bg-base,#16181d);background-image:linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px);background-size:22px 22px,22px 22px,110px 110px,110px 110px;cursor:crosshair}
-.tb-board-canvas.select{cursor:default}
+.tb-board-canvas.select{cursor:grab}
+.tb-board-canvas.select:active{cursor:grabbing}
 .tb-board-stage{position:relative;width:1800px;height:1200px}
 .tb-board-bgdraw{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
 .tb-sticky{position:absolute;width:232px;height:176px;box-sizing:border-box;border-radius:5px;padding:8px 9px;display:flex;flex-direction:column;gap:5px;color:#2a2418;box-shadow:0 6px 16px rgba(0,0,0,.28);border:1px solid rgba(0,0,0,.18);overflow:hidden;cursor:grab;user-select:none}
@@ -540,6 +553,7 @@ window.__ModuleLoader__.load({
 .tb-sticky-linkline{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#1c4d8f;text-decoration:underline;cursor:pointer;background:rgba(255,255,255,.35);border-radius:5px;padding:6px 8px}
 .tb-sticky-src{font-size:9.5px;font-weight:600;opacity:.6;white-space:nowrap}
 .tb-sticky-draw{position:absolute;inset:0;pointer-events:none;z-index:1}
+.tb-board-bgdraw rect,.tb-board-bgdraw ellipse,.tb-board-bgdraw polygon,.tb-board-bgdraw line,.tb-sticky-draw rect,.tb-sticky-draw ellipse,.tb-sticky-draw polygon,.tb-sticky-draw line,.tb-board-bgdraw polyline,.tb-sticky-draw polyline{vector-effect:non-scaling-stroke}
 .tb-board-md-pane{flex:0 0 36%;min-height:140px;overflow:auto;padding:8px 12px 20px;display:flex;flex-direction:column;gap:8px;background:var(--dsw-alias-bg-base,#16181d)}
 .tb-board-md-head{font-size:11px;color:var(--dsw-alias-label-secondary,#9aa0a6);position:sticky;top:0;background:var(--dsw-alias-bg-base,#16181d);padding:2px 0;z-index:1}
 .tb-board-md-item{border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:5px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.03))}
@@ -2784,18 +2798,99 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** SVG polylines for one stroke layer. */
-    function boardPolylines(strokes, keyPrefix) {
-      return (strokes ?? []).map((stroke, index) =>
-        h('polyline', {
-          key: `${keyPrefix}-${index}`,
-          points: stroke.points.map((point) => `${point[0]},${point[1]}`).join(' '),
+    /** Arrowhead polygon points for one arrow stroke. */
+    function boardArrowHead(first, last, size) {
+      const dx = last[0] - first[0]
+      const dy = last[1] - first[1]
+      const length = Math.hypot(dx, dy)
+      if (length < 1) return ''
+      const ux = dx / length
+      const uy = dy / length
+      const px = -uy
+      const py = ux
+      const head = Math.min(18, Math.max(8, size * 4))
+      const width = head * 0.55
+      const p1 = `${last[0] - ux * head + px * width},${last[1] - uy * head + py * width}`
+      const p2 = `${last[0] - ux * head - px * width},${last[1] - uy * head - py * width}`
+      return `${last[0]},${last[1]} ${p1} ${p2}`
+    }
+
+    /** Render pen strokes and common shapes for one stroke layer. */
+    function boardStrokeElements(strokes, keyPrefix) {
+      return (strokes ?? []).map((stroke, index) => {
+        const key = `${keyPrefix}-${index}`
+        const points = stroke.points ?? []
+        const kind = stroke.kind || 'pen'
+        const color = stroke.color
+        const width = stroke.width
+        if (kind === 'pen' || points.length < 2) {
+          return h('polyline', {
+            key,
+            points: points.map((point) => `${point[0]},${point[1]}`).join(' '),
+            fill: 'none',
+            stroke: color,
+            strokeWidth: width,
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+          })
+        }
+        const a = points[0]
+        const b = points[1]
+        const x = Math.min(a[0], b[0])
+        const y = Math.min(a[1], b[1])
+        const w = Math.abs(b[0] - a[0])
+        const hgt = Math.abs(b[1] - a[1])
+        if (kind === 'rect') {
+          return h('rect', { key, x, y, width: w, height: hgt, rx: 2, fill: 'none', stroke: color, strokeWidth: width })
+        }
+        if (kind === 'ellipse') {
+          return h('ellipse', { key, cx: x + w / 2, cy: y + hgt / 2, rx: w / 2, ry: hgt / 2, fill: 'none', stroke: color, strokeWidth: width })
+        }
+        if (kind === 'line') {
+          return h('line', { key, x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: color, strokeWidth: width, strokeLinecap: 'round' })
+        }
+        if (kind === 'triangle') {
+          return h('polygon', {
+            key,
+            points: `${(a[0] + b[0]) / 2},${y} ${x},${y + hgt} ${x + w},${y + hgt}`,
+            fill: 'none',
+            stroke: color,
+            strokeWidth: width,
+            strokeLinejoin: 'round',
+          })
+        }
+        if (kind === 'arrow') {
+          return h(
+            'g',
+            { key },
+            h('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: color, strokeWidth: width, strokeLinecap: 'round' }),
+            h('polygon', { points: boardArrowHead(a, b, width), fill: color, stroke: 'none' }),
+          )
+        }
+        return h('polyline', {
+          key,
+          points: points.map((point) => `${point[0]},${point[1]}`).join(' '),
           fill: 'none',
-          stroke: stroke.color,
-          strokeWidth: stroke.width,
+          stroke: color,
+          strokeWidth: width,
           strokeLinecap: 'round',
-          strokeLinejoin: 'round',
-        }),
+        })
+      })
+    }
+
+    /** Whether an eraser click hits one stroke. */
+    function boardStrokeHit(stroke, point) {
+      const points = stroke.points ?? []
+      if ((stroke.kind || 'pen') === 'pen') {
+        return points.some(([x, y]) => Math.hypot(x - point[0], y - point[1]) < 12)
+      }
+      if (points.length < 2) return false
+      const [a, b] = points
+      return (
+        point[0] >= Math.min(a[0], b[0]) - 10 &&
+        point[0] <= Math.max(a[0], b[0]) + 10 &&
+        point[1] >= Math.min(a[1], b[1]) - 10 &&
+        point[1] <= Math.max(a[1], b[1]) + 10
       )
     }
 
@@ -2843,6 +2938,7 @@ window.__ModuleLoader__.load({
       const selectedRef = React.useRef(selected)
       selectedRef.current = selected
       const stageRef = React.useRef(null)
+      const viewportRef = React.useRef(null)
       const saveTimerRef = React.useRef(null)
       const gestureRef = React.useRef(null)
 
@@ -3008,6 +3104,14 @@ window.__ModuleLoader__.load({
         const move = (event) => {
           const current = gestureRef.current
           if (!current) return
+          if (current.type === 'pan') {
+            const viewport = viewportRef.current
+            if (viewport) {
+              viewport.scrollLeft = current.scrollLeft - (event.clientX - current.startX)
+              viewport.scrollTop = current.scrollTop - (event.clientY - current.startY)
+            }
+            return
+          }
           if (current.type === 'drag') {
             const next = cloneBoardCanvas(canvasRef.current)
             const layout = { ...(next.notes[current.noteId] ?? autoBoardLayout(0)) }
@@ -3021,10 +3125,14 @@ window.__ModuleLoader__.load({
           const point = [Math.round(event.clientX - current.rect.left), Math.round(event.clientY - current.rect.top)]
           if (current.type === 'draw') {
             const stroke = current.stroke
-            const last = stroke.points[stroke.points.length - 1]
-            if (last && Math.abs(last[0] - point[0]) + Math.abs(last[1] - point[1]) < 2) return
-            if (stroke.points.length >= 800) return
-            stroke.points.push(point)
+            if (current.shape) {
+              stroke.points[1] = point
+            } else {
+              const last = stroke.points[stroke.points.length - 1]
+              if (last && Math.abs(last[0] - point[0]) + Math.abs(last[1] - point[1]) < 2) return
+              if (stroke.points.length >= 800) return
+              stroke.points.push(point)
+            }
             const next = cloneBoardCanvas(canvasRef.current)
             if (current.layer === 'background') {
               next.background = [...next.background]
@@ -3057,7 +3165,7 @@ window.__ModuleLoader__.load({
       const eraseAt = (gesture, point) => {
         const next = cloneBoardCanvas(canvasRef.current)
         const list = gesture.layer === 'background' ? [...next.background] : [...(next.drawings[gesture.noteId] ?? [])]
-        const kept = list.filter((stroke) => !stroke.points.some(([x, y]) => Math.hypot(x - point[0], y - point[1]) < 12))
+        const kept = list.filter((stroke) => !boardStrokeHit(stroke, point))
         if (kept.length === list.length) return
         if (gesture.layer === 'background') next.background = kept
         else if (kept.length > 0) next.drawings[gesture.noteId] = kept
@@ -3075,7 +3183,16 @@ window.__ModuleLoader__.load({
         const noteId = noteElement?.getAttribute?.('data-note-id') || ''
         if (toolRef.current === 'select') {
           if (!noteId) {
+            event.preventDefault()
             setSelected('')
+            const viewport = viewportRef.current
+            setGesture({
+              type: 'pan',
+              startX: event.clientX,
+              startY: event.clientY,
+              scrollLeft: viewport?.scrollLeft ?? 0,
+              scrollTop: viewport?.scrollTop ?? 0,
+            })
             return
           }
           event.preventDefault()
@@ -3101,7 +3218,8 @@ window.__ModuleLoader__.load({
           setGesture(gesture)
           return
         }
-        const stroke = { color: inkRef.current, width: 2, points: [point] }
+        const shape = ['rect', 'ellipse', 'line', 'arrow', 'triangle'].includes(toolRef.current)
+        const stroke = { kind: shape ? toolRef.current : 'pen', color: inkRef.current, width: 2, points: shape ? [point, [...point]] : [point] }
         const next = cloneBoardCanvas(canvasRef.current)
         let strokeIndex
         if (layer === 'background') {
@@ -3115,7 +3233,7 @@ window.__ModuleLoader__.load({
         }
         canvasRef.current = next
         setCanvas(next)
-        setGesture({ type: 'draw', layer, noteId, rect, stroke, strokeIndex })
+        setGesture({ type: 'draw', shape, layer, noteId, rect, stroke, strokeIndex })
       }
 
       const clearBackground = () => {
@@ -3135,7 +3253,7 @@ window.__ModuleLoader__.load({
       /* -------------------------------------------------------------- */
 
       const drawingLayer = (strokes, prefix) =>
-        h('svg', { className: prefix === 'bg' ? 'tb-board-bgdraw' : 'tb-sticky-draw', width: prefix === 'bg' ? BOARD_STAGE_W : '100%', height: prefix === 'bg' ? BOARD_STAGE_H : '100%' }, ...boardPolylines(strokes, prefix))
+        h('svg', { className: prefix === 'bg' ? 'tb-board-bgdraw' : 'tb-sticky-draw', width: prefix === 'bg' ? BOARD_STAGE_W : '100%', height: prefix === 'bg' ? BOARD_STAGE_H : '100%' }, ...boardStrokeElements(strokes, prefix))
 
       const stickyFor = (entry, index) => {
         const layout = layoutFor(entry, index)
@@ -3199,6 +3317,15 @@ window.__ModuleLoader__.load({
         h('button', { type: 'button', className: `tb-tool${tool === 'select' ? ' on' : ''}`, onClick: () => setTool('select') }, t('board.toolSelect')),
         h('button', { type: 'button', className: `tb-tool${tool === 'pen' ? ' on' : ''}`, onClick: () => setTool('pen') }, `✏️ ${t('board.toolPen')}`),
         h('button', { type: 'button', className: `tb-tool${tool === 'eraser' ? ' on' : ''}`, onClick: () => setTool('eraser') }, `🧽 ${t('board.toolEraser')}`),
+        ...[
+          ['rect', '▭', t('board.shapeRect')],
+          ['ellipse', '◯', t('board.shapeEllipse')],
+          ['line', '╱', t('board.shapeLine')],
+          ['arrow', '→', t('board.shapeArrow')],
+          ['triangle', '△', t('board.shapeTriangle')],
+        ].map(([value, glyph, label]) =>
+          h('button', { key: value, type: 'button', className: `tb-tool${tool === value ? ' on' : ''}`, title: label, onClick: () => setTool(value) }, `${glyph} ${label}`),
+        ),
         h('span', { className: 'tb-board-meta' }, t('board.color')),
         ...BOARD_INKS.map((value) =>
           h('button', {
@@ -3230,11 +3357,11 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'tb-btn primary', onClick: startCreate }, `+ ${t('board.newSticky')}`),
         ),
         toolbar,
-        h('div', { className: 'tb-board-hint-wrap' }, h('span', { className: 'tb-ws-hint' }, t('board.stickyHint'))),
+        h('div', { className: 'tb-board-hint-wrap' }, h('span', { className: 'tb-ws-hint' }, `${t('board.stickyHint')} · ${t('board.panHint')}`)),
         state.error ? h('div', { className: 'tb-feedback err' }, format(t('board.error'), { error: state.error })) : null,
         h(
           'div',
-          { className: `tb-board-canvas${tool === 'select' ? ' select' : ''}`, onPointerDown: beginPointer },
+          { className: `tb-board-canvas${tool === 'select' ? ' select' : ''}`, ref: viewportRef, onPointerDown: beginPointer },
           h(
             'div',
             { className: 'tb-board-stage', ref: stageRef, style: { width: BOARD_STAGE_W, height: BOARD_STAGE_H } },

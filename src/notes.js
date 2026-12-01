@@ -52,6 +52,7 @@ function emptyCanvas() {
 }
 
 const STROKE_COLORS = /^#[0-9a-f]{3,8}$/i
+const STROKE_KINDS = new Set(['pen', 'line', 'rect', 'ellipse', 'arrow', 'triangle'])
 const MAX_STROKES = 120
 const MAX_POINTS = 800
 
@@ -61,12 +62,15 @@ function normalizeStrokes(list) {
   const strokes = []
   for (const raw of list.slice(0, MAX_STROKES)) {
     if (raw === null || typeof raw !== 'object' || !Array.isArray(raw.points)) continue
-    const points = raw.points
+    const kind = STROKE_KINDS.has(raw.kind) ? raw.kind : 'pen'
+    let points = raw.points
       .filter((point) => Array.isArray(point) && point.length >= 2)
       .map((point) => [Math.round(Number(point[0]) || 0), Math.round(Number(point[1]) || 0)])
       .slice(0, MAX_POINTS)
+    if (kind !== 'pen') points = points.slice(0, 2)
     if (points.length < 2) continue
     strokes.push({
+      kind,
       color: STROKE_COLORS.test(String(raw.color || '')) ? String(raw.color) : '#e6b84c',
       width: Math.min(8, Math.max(1, Number(raw.width) || 2)),
       points,

@@ -174,9 +174,11 @@ The board is a **sticky-note canvas** with a graph-paper background:
 
 - **Movable sticky notes** — every Markdown note is a card you can drag around the
   grid; positions and colours are remembered per board.
-- **Drawing tools** — a pen, an eraser and colour swatches. You can draw on the
-  graph-paper background and on any sticky note; strokes are stored with the
-  board and **roll back with a rewind** just like the Markdown entries.
+- **Drawing tools** — pen, eraser, colour swatches and common shapes (rectangle,
+  ellipse, line, arrow, triangle). You can draw on the graph-paper background and
+  on any sticky note; strokes and shapes are stored with the board and **roll back
+  with a rewind** just like the Markdown entries. With the Move tool, dragging the
+  empty grid pans the canvas; stickies drag under the cursor.
 - **New sticky** — the “新建便签” button opens the centred Markdown editor
   (resizable dialog); saving creates a note and places a sticky card.
 - **Session notes are hyperlink stickies** — when the model writes a note through

@@ -622,7 +622,26 @@ test('the global board page lists notes and creates a note', async () => {
   assert.ok(firstText.includes('panel.loading'))
 
   const entry = { id: 'nt-1', title: 'Plan', body: '## Hello\n\n- **bold** item', source: 'agent', updatedAt: 123 }
-  first.setters.get(0)({ loading: false, board: { version: 3, entries: [entry] }, error: null })
+  first.setters.get(0)({
+    loading: false,
+    board: {
+      version: 3,
+      entries: [entry],
+      canvas: {
+        notes: { 'nt-1': { x: 12, y: 34, z: 1, color: '#f0c36b' } },
+        background: [{ kind: 'rect', color: '#ffffff', width: 2, points: [[1, 1], [40, 30]] }],
+        drawings: {},
+      },
+    },
+    error: null,
+  })
+  // The effect that copies board.canvas into local state is not pumped by the
+  // hook runtime, so set the canvas state (hook index 4) directly.
+  first.setters.get(5)({
+    notes: { 'nt-1': { x: 12, y: 34, z: 1, color: '#f0c36b' } },
+    background: [{ kind: 'rect', color: '#ffffff', width: 2, points: [[1, 1], [40, 30]] }],
+    drawings: {},
+  })
   const loaded = renderComponent(runtime, Board, { t }).tree
   const loadedText = textOf(loaded).join(' ')
   assert.ok(loadedText.includes('Plan'))
@@ -635,6 +654,9 @@ test('the global board page lists notes and creates a note', async () => {
   assert.ok(String(sticky.props.className).includes('link'), 'agent-created notes become hyperlink stickies')
   assert.ok(elementsOf(loaded).some((el) => String(el.props?.className || '').includes('tb-board-canvas')), 'grid canvas rendered')
   assert.ok(elementsOf(loaded).some((el) => String(el.props?.className || '').includes('tb-board-md-pane')), 'Markdown pane rendered below the canvas')
+  assert.ok(elementsOf(loaded).some((el) => el.type === 'rect'), 'shape strokes render as SVG shapes')
+  assert.equal(sticky.props.style?.left, 12, 'saved sticky position is used')
+  assert.ok(loadedText.includes('board.shapeRect') && loadedText.includes('board.shapeTriangle'), 'shape tools are in the toolbar')
 
   // New sticky -> save posts to note-save with the Markdown body.
   const newButton = elementsOf(loaded).find((el) => el.type === 'button' && textOf(el).join(' ').includes('board.newSticky'))
@@ -665,7 +687,7 @@ test('the global board page lists notes and creates a note', async () => {
   assert.equal(saveBody.action, 'note-save')
   assert.equal(saveBody.body, '# Fresh note')
 
-  assert.equal(runtime.hookCount, 19)
+  assert.equal(runtime.hookCount, 20)
 })
 
 test('cards show a Markdown note and the editor saves it', async () => {

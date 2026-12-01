@@ -83,14 +83,17 @@ test('sticky-note canvas layout and drawings version with the board', async () =
   const id = note.entry.id
   const versionBeforeCanvas = note.board.version
   const stroke = { color: '#ff8800', width: 3, points: [[10, 10], [40, 50], [90, 20]] }
+  const shape = { kind: 'rect', color: '#7ad3ff', width: 2, points: [[5, 6], [120, 90]] }
   const saved = await store.updateCanvas({
     notes: { [id]: { x: 120, y: 80, z: 2, color: '#f0c36b' } },
-    background: [stroke],
+    background: [stroke, shape],
     drawings: { [id]: [{ color: '#4499ff', width: 2, points: [[5, 5], [60, 60]] }] },
   })
   assert.equal(saved.board.version, versionBeforeCanvas + 1)
   assert.deepEqual(saved.board.canvas.notes[id], { x: 120, y: 80, z: 2, color: '#f0c36b' })
-  assert.equal(saved.board.canvas.background.length, 1)
+  assert.equal(saved.board.canvas.background.length, 2)
+  assert.equal(saved.board.canvas.background[0].kind, 'pen')
+  assert.equal(saved.board.canvas.background[1].kind, 'rect')
   assert.equal(saved.board.canvas.drawings[id].length, 1)
 
   // Normalisation keeps values bounded and rejects gibberish.
