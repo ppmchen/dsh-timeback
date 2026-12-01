@@ -635,6 +635,15 @@ test('the global board page lists notes and creates a note', async () => {
   assert.ok(newButton, 'new note button rendered')
   newButton.props.onClick({})
   const editing = renderComponent(runtime, Board, { t }).tree
+  const dialog = elementsOf(editing).find((el) => String(el.props?.className || '').includes('tb-board-dialog'))
+  assert.ok(dialog, 'note dialog rendered')
+  assert.ok(Number.isFinite(dialog.props.style?.width), 'dialog has a bounded width instead of stretching')
+  assert.ok(Number.isFinite(dialog.props.style?.height), 'dialog has a bounded height')
+  const overlay = elementsOf(editing).find((el) => String(el.props?.className || '').includes('tb-overlay'))
+  assert.ok(String(overlay?.props?.className || '').includes('center'), 'dialog overlay centers the panel')
+  const handles = elementsOf(editing).filter((el) => String(el.props?.className || '').includes('tb-resize-handle'))
+  assert.equal(handles.length, 3, 'right, bottom and corner resize handles are rendered')
+  assert.equal(typeof handles[0].props.onPointerDown, 'function')
   const textarea = elementsOf(editing).find((el) => el.type === 'textarea')
   assert.ok(textarea, 'editor textarea rendered')
   textarea.props.onChange({ target: { value: '# Fresh note' } })
@@ -650,7 +659,7 @@ test('the global board page lists notes and creates a note', async () => {
   assert.equal(saveBody.action, 'note-save')
   assert.equal(saveBody.body, '# Fresh note')
 
-  assert.equal(runtime.hookCount, 5)
+  assert.equal(runtime.hookCount, 7)
 })
 
 test('cards show a Markdown note and the editor saves it', async () => {

@@ -23,7 +23,7 @@ window.__ModuleLoader__.load({
     const REFRESH_MS = 3000
     const MAX_ROWS = 240
     /** Bump together with package.json so a stale browser bundle is obvious. */
-    const BUILD = '0.6.0+board'
+    const BUILD = '0.6.1+dialog'
     /** Set by apply(): opens another Session in the main column. */
     let openSessionBridge = null
     /** Set by apply(): opens the Timeback tab in the right sidebar. */
@@ -115,6 +115,8 @@ window.__ModuleLoader__.load({
         'board.saved': '记录已保存',
         'board.deleted': '记录已删除',
         'board.count': '{count} 条记录 · 版本 v{version}',
+        'board.resetSize': '默认大小',
+        'board.resizeHint': '可拖拽弹框右边缘、下边缘或右下角调整大小',
         'board.error': '记录板操作失败：{error}',
         'board.agentHint': '提示：让会话调用 timeback_note 工具即可把结论写进记录板；回溯时记录板会一起回退。',
         'guide.boardTitle': '记录板',
@@ -289,6 +291,8 @@ window.__ModuleLoader__.load({
         'board.saved': 'Note saved',
         'board.deleted': 'Note deleted',
         'board.count': '{count} notes · version v{version}',
+        'board.resetSize': 'Default size',
+        'board.resizeHint': 'Drag the right edge, bottom edge or bottom-right corner to resize',
         'board.error': 'Notes board failed: {error}',
         'board.agentHint': 'Tip: ask the session to use the timeback_note tool; rewinds roll the board back with the conversation.',
         'guide.boardTitle': 'Notes board',
@@ -480,8 +484,15 @@ window.__ModuleLoader__.load({
 .tb-note-dialog textarea,.tb-board-dialog textarea,.tb-board-dialog input{width:100%;box-sizing:border-box;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.04));color:var(--dsw-alias-label-primary,#e6e6e6);border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));border-radius:7px;padding:7px 9px;font-size:12px;line-height:1.5;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical}
 .tb-note-dialog textarea{min-height:180px}
 .tb-note-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;margin-top:auto}
-.tb-board-dialog{width:100%;box-sizing:border-box;background:var(--dsw-alias-bg-layer-2,rgba(28,32,40,.98));border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 48px);overflow:auto}
-.tb-board-dialog textarea{min-height:180px}
+.tb-board-dialog{box-sizing:border-box;position:relative;min-width:340px;min-height:260px;background:var(--dsw-alias-bg-layer-2,rgba(28,32,40,.98));border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;max-width:94vw;max-height:90vh;overflow:auto;box-shadow:0 18px 48px rgba(0,0,0,.38)}
+.tb-board-dialog textarea{min-height:120px;flex:1;resize:none}
+.tb-board-dialog .tb-md{flex:1;min-height:120px;overflow:auto;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));border-radius:7px;padding:8px 10px}
+.tb-resize-handle{position:absolute;z-index:6;background:transparent}
+.tb-resize-handle.e{top:10px;right:0;bottom:10px;width:8px;cursor:ew-resize}
+.tb-resize-handle.s{left:10px;right:10px;bottom:0;height:8px;cursor:ns-resize}
+.tb-resize-handle.se{right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize}
+.tb-resize-handle.se:after{content:"";position:absolute;right:3px;bottom:3px;width:8px;height:8px;border-right:2px solid var(--dsw-alias-label-secondary,#9aa0a6);border-bottom:2px solid var(--dsw-alias-label-secondary,#9aa0a6);opacity:.55}
+.tb-board-testid{display:none}
 .tb-board-panel{display:flex;flex-direction:column;height:100%;min-height:100%;width:100%;font-size:12.5px;color:var(--dsw-alias-label-primary,#e6e6e6);background:var(--dsw-alias-bg-base,#16181d)}
 .tb-board-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));flex-wrap:wrap}
 .tb-board-title{font-weight:600;font-size:13.5px}
@@ -2694,6 +2705,21 @@ window.__ModuleLoader__.load({
       const [state, setState] = React.useState({ loading: true, board: null, error: null })
       const [draft, setDraft] = React.useState(null)
       const [busy, setBusy] = React.useState('')
+      const [dialogSize, setDialogSize] = React.useState(() => {
+        const fallback = { width: 680, height: 520 }
+        try {
+          const raw = JSON.parse(window.localStorage.getItem('dsh-timeback:board-dialog-size') || 'null')
+          if (raw && Number.isFinite(raw.width) && Number.isFinite(raw.height)) {
+            return { width: Math.min(1200, Math.max(340, raw.width)), height: Math.min(900, Math.max(260, raw.height)) }
+          }
+        } catch {
+          // fall through to the default
+        }
+        const height = typeof window !== 'undefined' && Number.isFinite(window.innerHeight) ? Math.round(window.innerHeight * 0.62) : fallback.height
+        return { width: fallback.width, height: Math.max(320, Math.min(640, height)) }
+      })
+      const dialogSizeRef = React.useRef(dialogSize)
+      dialogSizeRef.current = dialogSize
 
       const refresh = React.useCallback(async () => {
         try {
@@ -2712,6 +2738,51 @@ window.__ModuleLoader__.load({
         window.addEventListener('dsh-timeback:board-changed', handler)
         return () => window.removeEventListener('dsh-timeback:board-changed', handler)
       }, [refresh])
+
+      const persistDialogSize = (value) => {
+        try {
+          window.localStorage.setItem('dsh-timeback:board-dialog-size', JSON.stringify(value))
+        } catch {
+          // Storage can be disabled.
+        }
+      }
+      const resetDialogSize = () => {
+        const next = { width: 680, height: 520 }
+        setDialogSize(next)
+        persistDialogSize(next)
+      }
+      /** Drag one edge/corner of the note dialog to resize it. */
+      const beginDialogResize = (event, direction) => {
+        if (event.button !== 0) return
+        event.preventDefault()
+        event.stopPropagation()
+        const startX = event.clientX
+        const startY = event.clientY
+        const start = { ...dialogSizeRef.current }
+        const apply = (width, height) => {
+          const next = {
+            width: Math.min(1200, Math.max(340, Math.round(width))),
+            height: Math.min(900, Math.max(260, Math.round(height))),
+          }
+          dialogSizeRef.current = next
+          setDialogSize(next)
+        }
+        const move = (next) => {
+          apply(
+            start.width + (direction.includes('e') ? next.clientX - startX : 0),
+            start.height + (direction.includes('s') ? next.clientY - startY : 0),
+          )
+        }
+        const finish = () => {
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', finish)
+          window.removeEventListener('pointercancel', finish)
+          persistDialogSize(dialogSizeRef.current)
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', finish)
+        window.addEventListener('pointercancel', finish)
+      }
 
       const entries = [...(state.board?.entries ?? [])].sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))
       const boardVersion = state.board?.version ?? 0
@@ -2811,7 +2882,13 @@ window.__ModuleLoader__.load({
               { className: 'tb-overlay center', onClick: closeDraft },
               h(
                 'div',
-                { className: 'tb-board-dialog', role: 'dialog', 'aria-modal': true, onClick: (event) => event.stopPropagation() },
+                {
+                  className: 'tb-board-dialog',
+                  role: 'dialog',
+                  'aria-modal': true,
+                  style: { width: dialogSize.width, height: dialogSize.height },
+                  onClick: (event) => event.stopPropagation(),
+                },
                 h(
                   'div',
                   { className: 'tb-detail-head' },
@@ -2826,6 +2903,7 @@ window.__ModuleLoader__.load({
                     },
                     draft.preview ? t('board.editMode') : t('board.preview'),
                   ),
+                  h('button', { type: 'button', className: 'tb-btn', title: t('board.resizeHint'), onClick: resetDialogSize }, t('board.resetSize')),
                 ),
                 h('input', {
                   value: draft.title,
@@ -2841,6 +2919,7 @@ window.__ModuleLoader__.load({
                       disabled: draft.busy,
                       onChange: (event) => setDraft({ ...draft, body: event.target.value }),
                     }),
+                h('div', { className: 'tb-ws-hint' }, t('board.resizeHint')),
                 draft.error ? h('div', { className: 'tb-feedback err' }, format(t('board.error'), { error: draft.error })) : null,
                 h(
                   'div',
@@ -2848,6 +2927,9 @@ window.__ModuleLoader__.load({
                   h('button', { type: 'button', className: 'tb-btn', disabled: draft.busy, onClick: closeDraft }, t('board.cancel')),
                   h('button', { type: 'button', className: 'tb-btn primary', disabled: draft.busy, onClick: saveDraft }, t('board.save')),
                 ),
+                h('div', { className: 'tb-resize-handle e', onPointerDown: (event) => beginDialogResize(event, 'e') }),
+                h('div', { className: 'tb-resize-handle s', onPointerDown: (event) => beginDialogResize(event, 's') }),
+                h('div', { className: 'tb-resize-handle se', onPointerDown: (event) => beginDialogResize(event, 'se') }),
               ),
             )
           : null,
