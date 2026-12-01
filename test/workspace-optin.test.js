@@ -321,3 +321,24 @@ test('turn checkpoints record only the selected workspace paths', async () => {
   assert.deepEqual(after.snapshot.excludePaths, ['sub'])
   assert.equal(after.files, null, 'changes inside an excluded folder create no diff')
 })
+
+test('excluded list only reports opt-outs that override an enabled parent', async () => {
+  const child = path.join(workspaceDir, 'child-optout')
+  await fs.mkdir(child, { recursive: true })
+  // Workspace currently disabled: its own off-state must not look like a
+  // subdirectory override.
+  await call('POST', '/timeback/api/action', { action: 'set-workspace', cwd: workspaceDir, enabled: false })
+  const off = await call('POST', '/timeback/api/action', { action: 'workspaces', cwd: workspaceDir })
+  assert.deepEqual(off.body.workspace.excludedWorkspaces, [])
+
+  // With the parent enabled, a child opt-out is a real override and is shown.
+  await call('POST', '/timeback/api/action', { action: 'set-workspace', cwd: workspaceDir, enabled: true })
+  await call('POST', '/timeback/api/action', { action: 'set-workspace', cwd: child, enabled: false })
+  const on = await call('POST', '/timeback/api/action', { action: 'workspaces', cwd: workspaceDir })
+  assert.deepEqual(on.body.workspace.excludedWorkspaces.map((entry) => entry.path), [child])
+
+  // Clean up: restore inheritance for the child.
+  await call('POST', '/timeback/api/action', { action: 'set-workspace', cwd: child, enabled: true })
+  const cleared = await call('POST', '/timeback/api/action', { action: 'workspaces', cwd: workspaceDir })
+  assert.deepEqual(cleared.body.workspace.excludedWorkspaces, [])
+})

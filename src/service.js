@@ -193,7 +193,15 @@ export class TimebackService {
       enabled: await this.recordingEnabled(cwd),
       excludePaths: [...selection.excludePaths],
       enabledWorkspaces: this.captureMode === 'workspace' ? this.registry.workspaces() : [],
-      excludedWorkspaces: this.captureMode === 'workspace' ? this.registry.excludedWorkspaces() : [],
+      // Only show opt-outs that actually override an enabled parent workspace;
+      // a plain "recording is off" workspace is the default state, not an
+      // interesting subdirectory override.
+      excludedWorkspaces:
+        this.captureMode === 'workspace'
+          ? this.registry.excludedWorkspaces().filter((entry) =>
+              this.registry.workspaces().some((root) => root.path !== entry.path && workspaceContains(root.path, entry.path)),
+            )
+          : [],
     }
   }
 
