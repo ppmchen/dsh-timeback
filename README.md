@@ -185,9 +185,10 @@ The board is a **sticky-note canvas** with a graph-paper background:
   continue onto a note, or the reverse). A pen stroke is split at the crossing
   point with no gap, and a shape is drawn on **both** the grid and every sticky it
   crossed (each layer clips its own copy).
-  With the Move tool, dragging empty grid pans the canvas (the view starts centred
-  on the notes; **居中** recentres); stickies drag under the cursor and have a
-  bottom-right **resize handle** (sizes are saved with the board). The canvas is a
+  With the Move tool, dragging empty grid pans the canvas; on open the view
+  **auto-fits** every note and stroke (zoom + scroll) and the **自动调整** button
+  recomputes that fit whenever the board grows); stickies drag under the cursor
+  and have a bottom-right **resize handle** (sizes are saved with the board). The canvas is a
   4000×3000 grid that scrolls with the content. **打开 md**
   opens a large Markdown reader overlay.
 - **New sticky** — the “新建便签” button opens the centred Markdown editor

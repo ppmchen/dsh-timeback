@@ -669,7 +669,10 @@ test('the global board page lists notes and creates a note', async () => {
   assert.ok(elementsOf(loaded).some((el) => String(el.props?.className || '').includes('tb-board-edge-path')), 'connector edges render as SVG paths')
   const anchors = elementsOf(loaded).filter((el) => String(el.props?.className || '').includes('tb-anchor'))
   assert.equal(anchors.length, 8, 'four anchor points per sticky')
-  assert.ok(loadedText.includes('board.center'), 'center-view button is in the toolbar')
+  assert.ok(loadedText.includes('board.center'), 'auto-fit button is in the toolbar')
+  const stage = elementsOf(loaded).find((el) => String(el.props?.className || '').includes('tb-board-stage'))
+  assert.ok(stage, 'scaled stage rendered')
+  assert.equal(stage.props.style?.transform, 'scale(1)', 'stage transform carries the zoom')
   assert.equal(sticky.props.style?.left, 12, 'saved sticky position is used')
   assert.equal(sticky.props.style?.width, 232, 'sticky default width is applied')
   assert.equal(sticky.props.style?.height, 176, 'sticky default height is applied')
@@ -725,7 +728,7 @@ test('the global board page lists notes and creates a note', async () => {
   assert.equal(saveBody.action, 'note-save')
   assert.equal(saveBody.body, '# Fresh note')
 
-  assert.equal(runtime.hookCount, 29)
+  assert.equal(runtime.hookCount, 31)
 })
 
 test('cards show a Markdown note and the editor saves it', async () => {

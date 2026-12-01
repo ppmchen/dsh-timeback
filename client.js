@@ -105,7 +105,7 @@ window.__ModuleLoader__.load({
         'board.drawOnStickyOn': '便签可画：开',
         'board.drawOnStickyOff': '便签可画：关',
         'board.drawOnStickyHint': '开启后画笔/图形可直接画在便签上；关闭则只画在方格纸背景。',
-        'board.center': '居中',
+        'board.center': '自动调整',
         'board.reader': '阅读 md',
         'board.close': '关闭',
         'board.toolSelect': '拖动',
@@ -313,7 +313,7 @@ window.__ModuleLoader__.load({
         'board.drawOnStickyOn': 'Sticky drawing: on',
         'board.drawOnStickyOff': 'Sticky drawing: off',
         'board.drawOnStickyHint': 'When on, pen/shape tools draw directly on sticky notes; when off they only draw on the grid.',
-        'board.center': 'Center',
+        'board.center': 'Auto fit',
         'board.reader': 'Read md',
         'board.close': 'Close',
         'board.toolSelect': 'Move',
@@ -581,7 +581,8 @@ window.__ModuleLoader__.load({
 .tb-board-edge-preview{fill:none;stroke-dasharray:6 5;stroke-width:2;opacity:.7}
 .tb-board-canvas.draw .tb-sticky-resize{cursor:nwse-resize}
 .tb-board-canvas.select:active{cursor:grabbing}
-.tb-board-stage{position:relative;background-color:var(--dsw-alias-bg-base,#16181d);background-image:linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px);background-size:22px 22px,22px 22px,110px 110px,110px 110px}
+.tb-board-world{position:relative;flex:none}
+.tb-board-stage{position:absolute;left:0;top:0;transform-origin:0 0;background-color:var(--dsw-alias-bg-base,#16181d);background-image:linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px);background-size:22px 22px,22px 22px,110px 110px,110px 110px}
 .tb-board-bgdraw{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
 .tb-sticky{position:absolute;width:232px;height:176px;min-width:160px;min-height:120px;box-sizing:border-box;border-radius:5px;padding:8px 9px;display:flex;flex-direction:column;gap:5px;color:#2a2418;box-shadow:0 6px 16px rgba(0,0,0,.28);border:1px solid rgba(0,0,0,.18);overflow:hidden;cursor:grab;user-select:none}
 .tb-sticky:active{cursor:grabbing}
@@ -3056,6 +3057,9 @@ window.__ModuleLoader__.load({
       selectedRef.current = selected
       const [readerId, setReaderId] = React.useState('')
       const [linkPreview, setLinkPreview] = React.useState(null)
+      const [zoom, setZoom] = React.useState(1)
+      const zoomRef = React.useRef(zoom)
+      zoomRef.current = zoom
       const [drawOnSticky, setDrawOnSticky] = React.useState(() => {
         try {
           return window.localStorage.getItem('dsh-timeback:board-draw-on-sticky') !== '0'
@@ -3099,30 +3103,58 @@ window.__ModuleLoader__.load({
         if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
       }, [])
 
-      /** Centre the viewport on the sticky-note content (or stage centre). */
-      const centerView = () => {
+      /** Fit every note/stroke into view: pick a zoom and scroll offset. */
+      const autoFit = () => {
         const viewport = viewportRef.current
-        const stage = stageRef.current
-        if (!viewport || !stage) return
-        const list = (state.board?.entries ?? []).map((entry, index) => layoutFor(entry, index))
-        let centerX = BOARD_STAGE_W / 2
-        let centerY = BOARD_STAGE_H / 2
-        if (list.length > 0) {
-          const minX = Math.min(...list.map((layout) => Number(layout.x) || 0))
-          const maxX = Math.max(...list.map((layout) => (Number(layout.x) || 0) + BOARD_NOTE_W))
-          const minY = Math.min(...list.map((layout) => Number(layout.y) || 0))
-          const maxY = Math.max(...list.map((layout) => (Number(layout.y) || 0) + BOARD_NOTE_H))
-          centerX = (minX + maxX) / 2
-          centerY = (minY + maxY) / 2
+        if (!viewport) return
+        const notes = (state.board?.entries ?? []).map((entry, index) => layoutFor(entry, index))
+        let minX = Infinity
+        let minY = Infinity
+        let maxX = -Infinity
+        let maxY = -Infinity
+        const include = (x, y) => {
+          if (Number.isFinite(x) && Number.isFinite(y)) {
+            minX = Math.min(minX, x)
+            minY = Math.min(minY, y)
+            maxX = Math.max(maxX, x)
+            maxY = Math.max(maxY, y)
+          }
         }
-        viewport.scrollLeft = Math.max(0, centerX - viewport.clientWidth / 2)
-        viewport.scrollTop = Math.max(0, centerY - viewport.clientHeight / 2)
+        for (const layout of notes) {
+          const size = noteSize(layout)
+          include(Number(layout.x) || 0, Number(layout.y) || 0)
+          include((Number(layout.x) || 0) + size.width, (Number(layout.y) || 0) + size.height)
+        }
+        const addStrokes = (strokes) => {
+          for (const stroke of strokes ?? []) for (const point of stroke.points ?? []) include(point[0], point[1])
+        }
+        addStrokes(canvasRef.current.background)
+        for (const strokes of Object.values(canvasRef.current.drawings ?? {})) addStrokes(strokes)
+        if (!Number.isFinite(minX)) {
+          minX = BOARD_STAGE_W / 2 - 300
+          maxX = BOARD_STAGE_W / 2 + 300
+          minY = BOARD_STAGE_H / 2 - 200
+          maxY = BOARD_STAGE_H / 2 + 200
+        }
+        const spanX = Math.max(120, maxX - minX)
+        const spanY = Math.max(120, maxY - minY)
+        const nextZoom = Math.min(1.6, Math.max(0.2, Math.min((viewport.clientWidth - 40) / spanX, (viewport.clientHeight - 40) / spanY)))
+        setZoom(nextZoom)
+        zoomRef.current = nextZoom
+        const centerX = (minX + maxX) / 2
+        const centerY = (minY + maxY) / 2
+        window.requestAnimationFrame(() => {
+          const currentViewport = viewportRef.current
+          if (!currentViewport) return
+          currentViewport.scrollLeft = Math.max(0, centerX * nextZoom - currentViewport.clientWidth / 2)
+          currentViewport.scrollTop = Math.max(0, centerY * nextZoom - currentViewport.clientHeight / 2)
+        })
       }
 
       React.useEffect(() => {
         if (!state.board || centeredRef.current) return
         centeredRef.current = true
-        const frame = window.requestAnimationFrame(() => centerView())
+        const frame = window.requestAnimationFrame(() => autoFit())
         return () => window.cancelAnimationFrame(frame)
       }, [state.board])
 
@@ -3201,6 +3233,32 @@ window.__ModuleLoader__.load({
         width: Math.min(640, Math.max(160, Number(layout?.width) || BOARD_NOTE_W)),
         height: Math.min(560, Math.max(120, Number(layout?.height) || BOARD_NOTE_H)),
       })
+      /** Viewport client point -> unscaled stage coordinates. */
+      const stagePoint = (event) => {
+        const stage = stageRef.current
+        if (!stage) return [event.clientX, event.clientY]
+        const rect = stage.getBoundingClientRect()
+        const scale = zoomRef.current || 1
+        return [(event.clientX - rect.left) / scale, (event.clientY - rect.top) / scale]
+      }
+      /** Viewport rect of a sticky, as unscaled stage-relative offsets. */
+      const noteOffsets = (element) => {
+        const stage = stageRef.current
+        if (!stage) return { left: 0, top: 0 }
+        const stageRect = stage.getBoundingClientRect()
+        const rect = element.getBoundingClientRect()
+        const scale = zoomRef.current || 1
+        return { left: (rect.left - stageRect.left) / scale, top: (rect.top - stageRect.top) / scale }
+      }
+      const offsetsFromRect = (rect) => {
+        const stage = stageRef.current
+        if (!stage) return { left: 0, top: 0 }
+        const stageRect = stage.getBoundingClientRect()
+        const scale = zoomRef.current || 1
+        return { left: (rect.left - stageRect.left) / scale, top: (rect.top - stageRect.top) / scale }
+      }
+      const zoomScale = () => zoomRef.current || 1
+
       /** Which layer (background or one sticky) is under the pointer. */
       const layerAt = (event) => {
         let element = event.target
@@ -3313,20 +3371,16 @@ window.__ModuleLoader__.load({
         const next = cloneBoardCanvas(gesture.baseCanvas)
         const start = gesture.startWorld
         const end = snapShapeEnd(gesture, gesture.endWorld)
-        const stageRect = gesture.stageRect ?? { left: 0, top: 0 }
         next.background.push({
           kind: gesture.kind,
           color: gesture.color,
           width: gesture.width,
-          points: [
-            [start[0] - stageRect.left, start[1] - stageRect.top],
-            [end[0] - stageRect.left, end[1] - stageRect.top],
-          ],
+          points: [start, end],
         })
-        for (const [noteId, rect] of gesture.targets) {
+        for (const [noteId, offset] of gesture.targets) {
           const local = [
-            [start[0] - rect.left, start[1] - rect.top],
-            [end[0] - rect.left, end[1] - rect.top],
+            [start[0] - offset.left, start[1] - offset.top],
+            [end[0] - offset.left, end[1] - offset.top],
           ]
           const list = [...(next.drawings[noteId] ?? [])]
           list.push({ kind: gesture.kind, color: gesture.color, width: gesture.width, points: local })
@@ -3341,9 +3395,7 @@ window.__ModuleLoader__.load({
           const current = gestureRef.current
           if (!current) return
           if (current.type === 'link') {
-            const stage = stageRef.current
-            const viewportRect = stage ? stage.getBoundingClientRect() : { left: 0, top: 0 }
-            const localPoint = [event.clientX - viewportRect.left, event.clientY - viewportRect.top]
+            const localPoint = stagePoint(event)
             const under = layerAt(event)
             let targetNoteId = ''
             let targetAnchor = ''
@@ -3362,9 +3414,9 @@ window.__ModuleLoader__.load({
           if (current.type === 'shape') {
             const under = layerAt(event)
             if (under?.layer === 'note' && drawOnStickyRef.current && under.noteId && !current.targets.has(under.noteId)) {
-              current.targets.set(under.noteId, under.rect)
+              current.targets.set(under.noteId, offsetsFromRect(under.rect))
             }
-            current.endWorld = [event.clientX, event.clientY]
+            current.endWorld = stagePoint(event)
             current.ctrl = event.ctrlKey || event.metaKey || event.shiftKey
             const next = buildShapeCanvas(current)
             canvasRef.current = next
@@ -3380,8 +3432,9 @@ window.__ModuleLoader__.load({
             return
           }
           if (current.type === 'resize') {
-            const width = Math.min(640, Math.max(160, Math.round(current.startW + (event.clientX - current.startX))))
-            const height = Math.min(560, Math.max(120, Math.round(current.startH + (event.clientY - current.startY))))
+            const scale = zoomScale()
+            const width = Math.min(640, Math.max(160, Math.round(current.startW + (event.clientX - current.startX) / scale)))
+            const height = Math.min(560, Math.max(120, Math.round(current.startH + (event.clientY - current.startY) / scale)))
             const next = cloneBoardCanvas(canvasRef.current)
             const layout = next.notes[current.noteId] ?? autoBoardLayout(0)
             layout.width = width
@@ -3395,14 +3448,16 @@ window.__ModuleLoader__.load({
             const next = cloneBoardCanvas(canvasRef.current)
             const layout = { ...(next.notes[current.noteId] ?? autoBoardLayout(0)) }
             const size = noteSize(layout)
-            layout.x = Math.max(0, Math.min(BOARD_STAGE_W - size.width, current.originX + event.clientX - current.startX))
-            layout.y = Math.max(0, Math.min(BOARD_STAGE_H - size.height, current.originY + event.clientY - current.startY))
+            const scale = zoomScale()
+            layout.x = Math.max(0, Math.min(BOARD_STAGE_W - size.width, current.originX + (event.clientX - current.startX) / scale))
+            layout.y = Math.max(0, Math.min(BOARD_STAGE_H - size.height, current.originY + (event.clientY - current.startY) / scale))
             next.notes[current.noteId] = layout
             canvasRef.current = next
             setCanvas(next)
             return
           }
-          const point = [Math.round(event.clientX - current.rect.left), Math.round(event.clientY - current.rect.top)]
+          const scale = zoomScale()
+          const point = [Math.round((event.clientX - current.rect.left) / scale), Math.round((event.clientY - current.rect.top) / scale)]
           if (current.type === 'draw') {
             const stroke = current.stroke
             if (!current.shape) {
@@ -3413,20 +3468,21 @@ window.__ModuleLoader__.load({
                 !(under.layer === 'note' && !drawOnStickyRef.current)
               if (changed) {
                 const previous = current.lastWorld ?? [event.clientX, event.clientY]
+                const crossScale = zoomScale()
                 const local = [
-                  Math.round(previous[0] - under.rect.left),
-                  Math.round(previous[1] - under.rect.top),
+                  Math.round((previous[0] - under.rect.left) / crossScale),
+                  Math.round((previous[1] - under.rect.top) / crossScale),
                 ]
                 const localCurrent = [
-                  Math.round(event.clientX - under.rect.left),
-                  Math.round(event.clientY - under.rect.top),
+                  Math.round((event.clientX - under.rect.left) / crossScale),
+                  Math.round((event.clientY - under.rect.top) / crossScale),
                 ]
                 const next = cloneBoardCanvas(canvasRef.current)
                 // Extend the old stroke to the crossing point so the sticky edge
                 // is not left with a gap (the sticky's own SVG clips it).
                 const oldLocal = [
-                  Math.round(event.clientX - current.rect.left),
-                  Math.round(event.clientY - current.rect.top),
+                  Math.round((event.clientX - current.rect.left) / crossScale),
+                  Math.round((event.clientY - current.rect.top) / crossScale),
                 ]
                 const oldLast = stroke.points[stroke.points.length - 1]
                 if (!oldLast || oldLast[0] !== oldLocal[0] || oldLast[1] !== oldLocal[1]) stroke.points.push(oldLocal)
@@ -3550,9 +3606,7 @@ window.__ModuleLoader__.load({
             setLinkPreview(null)
             const under = event ? layerAt(event) : null
             if (!under || under.layer !== 'note' || !under.noteId || under.noteId === current.fromNoteId) return
-            const stage = stageRef.current
-            const viewportRect = stage ? stage.getBoundingClientRect() : { left: 0, top: 0 }
-            const localPoint = [event.clientX - viewportRect.left, event.clientY - viewportRect.top]
+            const localPoint = stagePoint(event)
             const layout = canvasRef.current.notes[under.noteId] ?? autoBoardLayout(0)
             const anchor = nearestBoardAnchor(layout, localPoint)
             const next = cloneBoardCanvas(canvasRef.current)
@@ -3594,8 +3648,7 @@ window.__ModuleLoader__.load({
         if (toolRef.current === 'link') {
           event.preventDefault()
           if (!noteId) return
-          const viewportRect = stage.getBoundingClientRect()
-          const localPoint = [event.clientX - viewportRect.left, event.clientY - viewportRect.top]
+          const localPoint = stagePoint(event)
           const layout = canvasRef.current.notes[noteId] ?? autoBoardLayout(0)
           const anchorElement = event.target?.closest?.('.tb-anchor')
           const anchor = anchorElement?.getAttribute?.('data-anchor') || nearestBoardAnchor(layout, localPoint)
@@ -3655,7 +3708,8 @@ window.__ModuleLoader__.load({
         }
         event.preventDefault()
         const rect = (noteElement ?? stage).getBoundingClientRect()
-        const point = [Math.round(event.clientX - rect.left), Math.round(event.clientY - rect.top)]
+        const scale = zoomScale()
+        const point = [Math.round((event.clientX - rect.left) / scale), Math.round((event.clientY - rect.top) / scale)]
         const layer = noteId ? 'note' : 'background'
         if (toolRef.current === 'eraser') {
           const gesture = { type: 'erase', layer, noteId, rect }
@@ -3667,17 +3721,16 @@ window.__ModuleLoader__.load({
         if (shape) {
           const baseCanvas = cloneBoardCanvas(canvasRef.current)
           const targets = new Map()
-          if (noteId && noteElement) targets.set(noteId, noteElement.getBoundingClientRect())
-          const viewportRect = stage.getBoundingClientRect()
+          if (noteId && noteElement) targets.set(noteId, noteOffsets(noteElement))
+          const startWorld = stagePoint(event)
           const gesture = {
             type: 'shape',
             kind: toolRef.current,
             color: inkRef.current,
             width: inkWidthRef.current,
             baseCanvas,
-            stageRect: { left: viewportRect.left, top: viewportRect.top },
-            startWorld: [event.clientX, event.clientY],
-            endWorld: [event.clientX, event.clientY],
+            startWorld,
+            endWorld: [...startWorld],
             targets,
             ctrl: event.ctrlKey || event.metaKey || event.shiftKey,
           }
@@ -3962,7 +4015,7 @@ window.__ModuleLoader__.load({
           drawOnSticky ? t('board.drawOnStickyOn') : t('board.drawOnStickyOff'),
         ),
         h('span', { style: { flex: 1 } }),
-        h('button', { type: 'button', className: 'tb-btn', onClick: centerView }, t('board.center')),
+        h('button', { type: 'button', className: 'tb-btn', onClick: autoFit }, t('board.center')),
         h('button', { type: 'button', className: 'tb-btn', disabled: canvas.background.length === 0, onClick: clearBackground }, t('board.clearBg')),
         h('button', { type: 'button', className: 'tb-btn', disabled: (canvas.edges ?? []).length === 0, onClick: () => { const next = cloneBoardCanvas(canvasRef.current); next.edges = []; saveCanvasSoon(next) } }, t('board.clearEdges')),
         h('button', { type: 'button', className: 'tb-btn', disabled: !selected || !(canvas.drawings[selected]?.length > 0), onClick: clearSelectedDrawing }, t('board.clearNote')),
@@ -3990,14 +4043,18 @@ window.__ModuleLoader__.load({
           { className: `tb-board-canvas${tool === 'select' ? ' select' : tool === 'link' ? ' link' : ' draw'}`, ref: viewportRef, onPointerDown: beginPointer },
           h(
             'div',
-            {
-              className: `tb-board-stage${tool === 'link' || linkPreview ? ' show-anchors' : ''}`,
-              ref: stageRef,
-              style: { width: BOARD_STAGE_W, height: BOARD_STAGE_H },
-            },
-            drawingLayer(canvas.background, 'bg'),
-            edgeLayer(),
-            ...entries.map((entry, index) => stickyFor(entry, index)),
+            { className: 'tb-board-world', style: { width: BOARD_STAGE_W * zoom, height: BOARD_STAGE_H * zoom } },
+            h(
+              'div',
+              {
+                className: `tb-board-stage${tool === 'link' || linkPreview ? ' show-anchors' : ''}`,
+                ref: stageRef,
+                style: { width: BOARD_STAGE_W, height: BOARD_STAGE_H, transform: `scale(${zoom})` },
+              },
+              drawingLayer(canvas.background, 'bg'),
+              edgeLayer(),
+              ...entries.map((entry, index) => stickyFor(entry, index)),
+            ),
           ),
           state.loading && !state.board ? h('p', { className: 'tb-board-md-empty' }, t('panel.loading')) : null,
           !state.loading && entries.length === 0 ? h('p', { className: 'tb-board-md-empty' }, t('board.empty')) : null,
