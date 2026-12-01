@@ -175,8 +175,10 @@ The board is a **sticky-note canvas** with a graph-paper background:
 - **Movable sticky notes** — every Markdown note is a card you can drag around the
   grid; positions and colours are remembered per board.
 - **Drawing tools** — pen with an adjustable **size slider (1–8 px)**, eraser,
-  a dedicated **colour box** (native picker, R/G/B sliders, HEX field, common and
-  recently used colours, plus an **EyeDropper** screen sampler where supported)
+  a dedicated **colour box** (native picker, R/G/B sliders, HEX field, common
+  colours and a **recent list that only records colours you actually drew with** —
+  dragging the RGB sliders does not pollute it — plus an **EyeDropper** screen
+  sampler where supported)
   and one grouped **常用图形** dropdown (rectangle, ellipse, line, arrow, triangle;
   hold Ctrl/Shift while dragging to constrain:
   rectangles/ellipses become square/circular, lines/arrows snap to 45°

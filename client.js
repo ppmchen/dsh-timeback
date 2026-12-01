@@ -3080,7 +3080,14 @@ window.__ModuleLoader__.load({
       const [tool, setTool] = React.useState('select')
       const toolRef = React.useRef(tool)
       toolRef.current = tool
-      const [ink, setInk] = React.useState(BOARD_INKS[0])
+      const [ink, setInk] = React.useState(() => {
+        try {
+          const stored = window.localStorage.getItem('dsh-timeback:board-ink-color') || ''
+          return /^#[0-9a-f]{6}$/i.test(stored) ? stored.toLowerCase() : BOARD_INKS[0]
+        } catch {
+          return BOARD_INKS[0]
+        }
+      })
       const inkRef = React.useRef(ink)
       inkRef.current = ink
       const [inkWidth, setInkWidth] = React.useState(() => {
@@ -3830,11 +3837,23 @@ window.__ModuleLoader__.load({
         })
       }
 
-      /** Change the drawing colour and remember it in the recent list. */
+      /** Change the drawing colour (recent colours are recorded only once used). */
       const applyInk = (value, options = {}) => {
         const normalized = /^#[0-9a-f]{6}$/i.test(String(value || '')) ? String(value).toLowerCase() : '#e6b84c'
         setInk(normalized)
         inkRef.current = normalized
+        try {
+          window.localStorage.setItem('dsh-timeback:board-ink-color', normalized)
+        } catch {
+          // Storage can be disabled.
+        }
+        if (options.close === true) setColorOpen(false)
+      }
+
+      /** Remember a colour in the recent list after a real stroke used it. */
+      const rememberInk = (value) => {
+        const normalized = /^#[0-9a-f]{6}$/i.test(String(value || '')) ? String(value).toLowerCase() : ''
+        if (normalized === '') return
         setRecentColors((previous) => {
           const next = [normalized, ...previous.filter((item) => item !== normalized)].slice(0, 8)
           try {
@@ -3844,7 +3863,6 @@ window.__ModuleLoader__.load({
           }
           return next
         })
-        if (options.close === true) setColorOpen(false)
       }
 
       const pickScreenColor = async () => {

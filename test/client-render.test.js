@@ -697,6 +697,12 @@ test('the global board page lists notes and creates a note', async () => {
   assert.ok(elementsOf(colorTree).some((el) => el.props?.type === 'color'), 'native RGB colour input rendered')
   assert.ok(elementsOf(colorTree).filter((el) => el.props?.type === 'range').length >= 3, 'R/G/B sliders rendered')
   assert.ok(elementsOf(colorTree).filter((el) => String(el.props?.className || '') === '' && el.type === 'button' && /^#[0-9a-f]{6}$/i.test(String(el.props?.title || ''))).length >= 10, 'common colour swatches rendered')
+  // Adjusting RGB changes the ink but must NOT populate the recent list.
+  const rgbSlider = elementsOf(colorTree).find((el) => el.props?.type === 'range' && String(el.props?.['aria-label'] || '').includes('board.rgb'))
+  assert.ok(rgbSlider, 'RGB slider rendered')
+  rgbSlider.props.onChange({ target: { value: '17' } })
+  const afterSlider = textOf(renderComponent(runtime, Board, { t }).tree).join(' ')
+  assert.ok(!afterSlider.includes('board.recentColors'), 'RGB adjustment alone does not add a recent colour')
 
   // New sticky -> save posts to note-save with the Markdown body.
   // The agent hyperlink sticky opens the Markdown reader overlay.
