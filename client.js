@@ -100,6 +100,7 @@ window.__ModuleLoader__.load({
         'board.subtitle': '全局 Markdown 记录板 · 回溯时一起恢复',
         'board.newSticky': '新建便签',
         'board.stickyHint': '便签可拖动；画笔可在方格纸背景或便签上绘制，橡皮擦除笔画。',
+        'board.resizeNote': '拖动缩放便签',
         'board.drawOnSticky': '便签可画',
         'board.drawOnStickyOn': '便签可画：开',
         'board.drawOnStickyOff': '便签可画：关',
@@ -301,6 +302,7 @@ window.__ModuleLoader__.load({
         'board.subtitle': 'Global Markdown notes · rewinds restore them too',
         'board.newSticky': 'New sticky',
         'board.stickyHint': 'Sticky notes are draggable; draw on the grid or on a note, erase strokes with the eraser.',
+        'board.resizeNote': 'Drag to resize the sticky',
         'board.drawOnSticky': 'Draw on stickies',
         'board.drawOnStickyOn': 'Sticky drawing: on',
         'board.drawOnStickyOff': 'Sticky drawing: off',
@@ -553,7 +555,7 @@ window.__ModuleLoader__.load({
 .tb-board-canvas.select:active{cursor:grabbing}
 .tb-board-stage{position:relative;width:1800px;height:1200px}
 .tb-board-bgdraw{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
-.tb-sticky{position:absolute;width:232px;height:176px;box-sizing:border-box;border-radius:5px;padding:8px 9px;display:flex;flex-direction:column;gap:5px;color:#2a2418;box-shadow:0 6px 16px rgba(0,0,0,.28);border:1px solid rgba(0,0,0,.18);overflow:hidden;cursor:grab;user-select:none}
+.tb-sticky{position:absolute;width:232px;height:176px;min-width:160px;min-height:120px;box-sizing:border-box;border-radius:5px;padding:8px 9px;display:flex;flex-direction:column;gap:5px;color:#2a2418;box-shadow:0 6px 16px rgba(0,0,0,.28);border:1px solid rgba(0,0,0,.18);overflow:hidden;cursor:grab;user-select:none}
 .tb-sticky:active{cursor:grabbing}
 .tb-sticky.selected{outline:2px solid var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);outline-offset:1px}
 .tb-sticky.link{border-style:dashed;cursor:pointer}
@@ -568,6 +570,9 @@ window.__ModuleLoader__.load({
 .tb-sticky-src{font-size:9.5px;font-weight:600;opacity:.6;white-space:nowrap}
 .tb-sticky-draw{position:absolute;inset:0;pointer-events:none;z-index:3}
 .tb-sticky-head{position:relative;z-index:4}
+.tb-sticky-resize{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;z-index:6;opacity:.55}
+.tb-sticky-resize:after{content:"";position:absolute;right:3px;bottom:3px;width:8px;height:8px;border-right:2px solid rgba(0,0,0,.45);border-bottom:2px solid rgba(0,0,0,.45)}
+.tb-sticky:hover .tb-sticky-resize{opacity:.9}
 .tb-sticky-linkline,.tb-sticky-actions{position:relative;z-index:4}
 .tb-board-bgdraw rect,.tb-board-bgdraw ellipse,.tb-board-bgdraw polygon,.tb-board-bgdraw line,.tb-sticky-draw rect,.tb-sticky-draw ellipse,.tb-sticky-draw polygon,.tb-sticky-draw line,.tb-board-bgdraw polyline,.tb-sticky-draw polyline{vector-effect:non-scaling-stroke}
 .tb-board-md-pane{flex:0 0 36%;min-height:140px;overflow:auto;padding:8px 12px 20px;display:flex;flex-direction:column;gap:8px;background:var(--dsw-alias-bg-base,#16181d)}
@@ -2916,6 +2921,8 @@ window.__ModuleLoader__.load({
       return {
         x: 24 + (index % columns) * (BOARD_NOTE_W + 20),
         y: 24 + Math.floor(index / columns) * (BOARD_NOTE_H + 20),
+        width: BOARD_NOTE_W,
+        height: BOARD_NOTE_H,
         z: index,
         color: BOARD_COLORS[index % BOARD_COLORS.length],
       }
@@ -3095,6 +3102,31 @@ window.__ModuleLoader__.load({
       const sortedEntries = [...entries].sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))
       const boardVersion = state.board?.version ?? 0
       const layoutFor = (entry, index) => canvas.notes[entry.id] ?? autoBoardLayout(index)
+      const noteSize = (layout) => ({
+        width: Math.min(640, Math.max(160, Number(layout?.width) || BOARD_NOTE_W)),
+        height: Math.min(560, Math.max(120, Number(layout?.height) || BOARD_NOTE_H)),
+      })
+      /** Which layer (background or one sticky) is under the pointer. */
+      const layerAt = (event) => {
+        let element = event.target
+        try {
+          if (typeof document !== 'undefined' && typeof document.elementFromPoint === 'function') {
+            element = document.elementFromPoint(event.clientX, event.clientY) || element
+          }
+        } catch {
+          // elementFromPoint is a convenience; event.target is the fallback.
+        }
+        const noteElement = element?.closest?.('.tb-sticky')
+        if (noteElement) {
+          return {
+            layer: 'note',
+            noteId: noteElement.getAttribute('data-note-id') || '',
+            rect: noteElement.getBoundingClientRect(),
+          }
+        }
+        const stage = stageRef.current
+        return stage ? { layer: 'background', noteId: '', rect: stage.getBoundingClientRect() } : null
+      }
       const startCreate = () => setDraft({ id: '', title: '', body: '', preview: false, busy: false, error: null })
       const startEdit = (entry) => setDraft({ id: entry.id, title: entry.title, body: entry.body, preview: false, busy: false, error: null })
       const closeDraft = () => {
@@ -3172,11 +3204,24 @@ window.__ModuleLoader__.load({
             }
             return
           }
+          if (current.type === 'resize') {
+            const width = Math.min(640, Math.max(160, Math.round(current.startW + (event.clientX - current.startX))))
+            const height = Math.min(560, Math.max(120, Math.round(current.startH + (event.clientY - current.startY))))
+            const next = cloneBoardCanvas(canvasRef.current)
+            const layout = next.notes[current.noteId] ?? autoBoardLayout(0)
+            layout.width = width
+            layout.height = height
+            next.notes[current.noteId] = layout
+            canvasRef.current = next
+            setCanvas(next)
+            return
+          }
           if (current.type === 'drag') {
             const next = cloneBoardCanvas(canvasRef.current)
             const layout = { ...(next.notes[current.noteId] ?? autoBoardLayout(0)) }
-            layout.x = Math.max(0, Math.min(BOARD_STAGE_W - BOARD_NOTE_W, current.originX + event.clientX - current.startX))
-            layout.y = Math.max(0, Math.min(BOARD_STAGE_H - BOARD_NOTE_H, current.originY + event.clientY - current.startY))
+            const size = noteSize(layout)
+            layout.x = Math.max(0, Math.min(BOARD_STAGE_W - size.width, current.originX + event.clientX - current.startX))
+            layout.y = Math.max(0, Math.min(BOARD_STAGE_H - size.height, current.originY + event.clientY - current.startY))
             next.notes[current.noteId] = layout
             canvasRef.current = next
             setCanvas(next)
@@ -3185,6 +3230,39 @@ window.__ModuleLoader__.load({
           const point = [Math.round(event.clientX - current.rect.left), Math.round(event.clientY - current.rect.top)]
           if (current.type === 'draw') {
             const stroke = current.stroke
+            if (!current.shape) {
+              const under = layerAt(event)
+              const changed =
+                under &&
+                (under.layer !== current.layer || (under.layer === 'note' && under.noteId !== current.noteId)) &&
+                !(under.layer === 'note' && !drawOnStickyRef.current)
+              if (changed) {
+                const local = [
+                  Math.round(event.clientX - under.rect.left),
+                  Math.round(event.clientY - under.rect.top),
+                ]
+                const next = cloneBoardCanvas(canvasRef.current)
+                const nextStroke = { kind: 'pen', color: stroke.color, width: stroke.width, points: [local] }
+                let nextIndex
+                if (under.layer === 'background') {
+                  nextIndex = next.background.length
+                  next.background.push(nextStroke)
+                } else {
+                  const list = [...(next.drawings[under.noteId] ?? [])]
+                  nextIndex = list.length
+                  list.push(nextStroke)
+                  next.drawings[under.noteId] = list
+                }
+                current.layer = under.layer
+                current.noteId = under.noteId
+                current.rect = under.rect
+                current.stroke = nextStroke
+                current.strokeIndex = nextIndex
+                canvasRef.current = next
+                setCanvas(next)
+                return
+              }
+            }
             if (current.shape) {
               const startPoint = stroke.points[0]
               if (event.ctrlKey || event.metaKey || event.shiftKey) {
@@ -3249,6 +3327,22 @@ window.__ModuleLoader__.load({
         if (!stage) return
         const noteElement = event.target?.closest?.('.tb-sticky')
         const noteId = noteElement?.getAttribute?.('data-note-id') || ''
+        if (noteId && event.target?.closest?.('.tb-sticky-resize')) {
+          event.preventDefault()
+          event.stopPropagation()
+          setSelected(noteId)
+          const layout = canvasRef.current.notes[noteId] ?? autoBoardLayout(0)
+          const size = noteSize(layout)
+          setGesture({
+            type: 'resize',
+            noteId,
+            startX: event.clientX,
+            startY: event.clientY,
+            startW: size.width,
+            startH: size.height,
+          })
+          return
+        }
         if (toolRef.current === 'select') {
           if (!noteId) {
             event.preventDefault()
@@ -3344,6 +3438,7 @@ window.__ModuleLoader__.load({
 
       const stickyFor = (entry, index) => {
         const layout = layoutFor(entry, index)
+        const size = noteSize(layout)
         const agent = entry.source === 'agent'
         return h(
           'article',
@@ -3354,6 +3449,8 @@ window.__ModuleLoader__.load({
             style: {
               left: Number(layout.x) || 0,
               top: Number(layout.y) || 0,
+              width: size.width,
+              height: size.height,
               zIndex: 100 + (Number(layout.z) || 0),
               background: layout.color || BOARD_COLORS[index % BOARD_COLORS.length],
             },
@@ -3395,6 +3492,7 @@ window.__ModuleLoader__.load({
               )
             : h('div', { className: 'tb-sticky-body md' }, stripMarkdown(entry.body) || t('board.empty')),
           drawingLayer(canvas.drawings[entry.id] ?? [], `d-${entry.id}`),
+          h('div', { className: 'tb-sticky-resize', title: t('board.resizeNote'), role: 'separator' }),
         )
       }
 

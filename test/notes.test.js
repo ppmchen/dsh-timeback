@@ -90,7 +90,10 @@ test('sticky-note canvas layout and drawings version with the board', async () =
     drawings: { [id]: [{ color: '#4499ff', width: 2, points: [[5, 5], [60, 60]] }] },
   })
   assert.equal(saved.board.version, versionBeforeCanvas + 1)
-  assert.deepEqual(saved.board.canvas.notes[id], { x: 120, y: 80, z: 2, color: '#f0c36b' })
+  assert.deepEqual(saved.board.canvas.notes[id], { x: 120, y: 80, width: 232, height: 176, z: 2, color: '#f0c36b' })
+  const resized = await store.updateCanvas({ notes: { [id]: { x: 120, y: 80, width: 480, height: 320, z: 2 } }, background: [], drawings: {} })
+  assert.equal(resized.board.canvas.notes[id].width, 480)
+  assert.equal(resized.board.canvas.notes[id].height, 320)
   assert.equal(saved.board.canvas.background.length, 2)
   assert.equal(saved.board.canvas.background[0].kind, 'pen')
   assert.equal(saved.board.canvas.background[1].kind, 'rect')

@@ -89,6 +89,8 @@ function normalizeCanvas(value) {
       notes[id] = {
         x: Math.round(Number(layout.x) || 0),
         y: Math.round(Number(layout.y) || 0),
+        width: Math.min(640, Math.max(160, Math.round(Number(layout.width) || 232))),
+        height: Math.min(560, Math.max(120, Math.round(Number(layout.height) || 176))),
         z: Math.round(Number(layout.z) || 0),
         color: STROKE_COLORS.test(String(layout.color || '')) ? String(layout.color) : '#f0c36b',
       }

@@ -658,6 +658,9 @@ test('the global board page lists notes and creates a note', async () => {
   assert.ok(loadedText.includes('board.drawOnStickyOn'), 'sticky drawing toggle is in the toolbar')
   assert.ok(loadedText.includes('board.center'), 'center-view button is in the toolbar')
   assert.equal(sticky.props.style?.left, 12, 'saved sticky position is used')
+  assert.equal(sticky.props.style?.width, 232, 'sticky default width is applied')
+  assert.equal(sticky.props.style?.height, 176, 'sticky default height is applied')
+  assert.ok(elementsOf(loaded).some((el) => String(el.props?.className || '').includes('tb-sticky-resize')), 'sticky has a resize handle')
   assert.ok(loadedText.includes('board.shapeRect') && loadedText.includes('board.shapeTriangle'), 'shape tools are in the toolbar')
 
   // New sticky -> save posts to note-save with the Markdown body.
