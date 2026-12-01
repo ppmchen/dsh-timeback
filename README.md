@@ -175,15 +175,18 @@ The board is a **sticky-note canvas** with a graph-paper background:
 - **Movable sticky notes** — every Markdown note is a card you can drag around the
   grid; positions and colours are remembered per board.
 - **Drawing tools** — pen, eraser, colour swatches and common shapes (rectangle,
-  ellipse, line, arrow, triangle; hold Ctrl/Shift while dragging a rectangle or
-  ellipse to keep it square/circular). A **“便签可画” switch** decides whether the
+  ellipse, line, arrow, triangle; hold Ctrl/Shift while dragging to constrain:
+  rectangles/ellipses become square/circular, lines/arrows snap to cardinal
+  directions). A **“便签可画” switch** decides whether the
   pen/shape tools may draw on sticky notes or only on the grid. Drawings are stored
   with the board and **roll back with a rewind** just like the Markdown entries.
-  A pen stroke can **cross the sticky boundary** (start on the grid and continue
-  onto a note, or the reverse) and is split into the two layers automatically.
+  Pen strokes and shapes can **cross the sticky boundary** (start on the grid and
+  continue onto a note, or the reverse): a pen stroke is split into the two layers
+  at the crossing point, and a shape follows the layer under the pointer.
   With the Move tool, dragging empty grid pans the canvas (the view starts centred
   on the notes; **居中** recentres); stickies drag under the cursor and have a
-  bottom-right **resize handle** (sizes are saved with the board). **打开 md**
+  bottom-right **resize handle** (sizes are saved with the board). The canvas is a
+  4000×3000 grid that scrolls with the content. **打开 md**
   opens a large Markdown reader overlay.
 - **New sticky** — the “新建便签” button opens the centred Markdown editor
   (resizable dialog); saving creates a note and places a sticky card.

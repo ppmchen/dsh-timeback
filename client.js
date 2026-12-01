@@ -550,10 +550,10 @@ window.__ModuleLoader__.load({
 .tb-tool.on{color:var(--dsw-alias-label-primary,#e6e6e6);border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.08))}
 .tb-swatch{width:18px;height:18px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}
 .tb-swatch.on{border-color:var(--dsw-alias-label-primary,#e6e6e6);box-shadow:0 0 0 2px rgba(0,0,0,.3)}
-.tb-board-canvas{position:relative;touch-action:none;flex:1;min-height:240px;overflow:auto;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));background-color:var(--dsw-alias-bg-base,#16181d);background-image:linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px);background-size:22px 22px,22px 22px,110px 110px,110px 110px;cursor:crosshair}
+.tb-board-canvas{position:relative;touch-action:none;flex:1;min-height:240px;overflow:auto;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));background:var(--dsw-alias-bg-base,#16181d);cursor:crosshair}
 .tb-board-canvas.select{cursor:grab}
 .tb-board-canvas.select:active{cursor:grabbing}
-.tb-board-stage{position:relative;width:1800px;height:1200px}
+.tb-board-stage{position:relative;background-color:var(--dsw-alias-bg-base,#16181d);background-image:linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px);background-size:22px 22px,22px 22px,110px 110px,110px 110px}
 .tb-board-bgdraw{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
 .tb-sticky{position:absolute;width:232px;height:176px;min-width:160px;min-height:120px;box-sizing:border-box;border-radius:5px;padding:8px 9px;display:flex;flex-direction:column;gap:5px;color:#2a2418;box-shadow:0 6px 16px rgba(0,0,0,.28);border:1px solid rgba(0,0,0,.18);overflow:hidden;cursor:grab;user-select:none}
 .tb-sticky:active{cursor:grabbing}
@@ -2791,8 +2791,8 @@ window.__ModuleLoader__.load({
 
     const BOARD_NOTE_W = 232
     const BOARD_NOTE_H = 176
-    const BOARD_STAGE_W = 1800
-    const BOARD_STAGE_H = 1200
+    const BOARD_STAGE_W = 4000
+    const BOARD_STAGE_H = 3000
     const BOARD_COLORS = ['#e6b84c', '#ff8f7a', '#7ad3ff', '#8be28b', '#d9a8ff', '#ffffff']
     const BOARD_INKS = ['#e6b84c', '#ff7a7a', '#7ad3ff', '#8be28b', '#ffffff']
 
@@ -3237,12 +3237,22 @@ window.__ModuleLoader__.load({
                 (under.layer !== current.layer || (under.layer === 'note' && under.noteId !== current.noteId)) &&
                 !(under.layer === 'note' && !drawOnStickyRef.current)
               if (changed) {
+                const previous = current.lastWorld ?? [event.clientX, event.clientY]
                 const local = [
+                  Math.round(previous[0] - under.rect.left),
+                  Math.round(previous[1] - under.rect.top),
+                ]
+                const localCurrent = [
                   Math.round(event.clientX - under.rect.left),
                   Math.round(event.clientY - under.rect.top),
                 ]
                 const next = cloneBoardCanvas(canvasRef.current)
-                const nextStroke = { kind: 'pen', color: stroke.color, width: stroke.width, points: [local] }
+                const nextStroke = {
+                  kind: 'pen',
+                  color: stroke.color,
+                  width: stroke.width,
+                  points: local[0] === localCurrent[0] && local[1] === localCurrent[1] ? [local] : [local, localCurrent],
+                }
                 let nextIndex
                 if (under.layer === 'background') {
                   nextIndex = next.background.length
@@ -3258,16 +3268,60 @@ window.__ModuleLoader__.load({
                 current.rect = under.rect
                 current.stroke = nextStroke
                 current.strokeIndex = nextIndex
+                current.lastWorld = [event.clientX, event.clientY]
                 canvasRef.current = next
                 setCanvas(next)
                 return
               }
             }
             if (current.shape) {
+              const underShape = layerAt(event)
+              const shapeChanged =
+                underShape &&
+                (underShape.layer !== current.layer || (underShape.layer === 'note' && underShape.noteId !== current.noteId)) &&
+                !(underShape.layer === 'note' && !drawOnStickyRef.current)
+              if (shapeChanged) {
+                const startWorld = current.startWorld ?? [event.clientX, event.clientY]
+                const next = cloneBoardCanvas(canvasRef.current)
+                if (current.layer === 'background') {
+                  next.background = next.background.filter((_, index) => index !== current.strokeIndex)
+                } else {
+                  const list = (next.drawings[current.noteId] ?? []).filter((_, index) => index !== current.strokeIndex)
+                  if (list.length > 0) next.drawings[current.noteId] = list
+                  else delete next.drawings[current.noteId]
+                }
+                current.layer = underShape.layer
+                current.noteId = underShape.noteId
+                current.rect = underShape.rect
+                stroke.points = [
+                  [startWorld[0] - underShape.rect.left, startWorld[1] - underShape.rect.top],
+                  [event.clientX - underShape.rect.left, event.clientY - underShape.rect.top],
+                ]
+                let nextIndex
+                if (underShape.layer === 'background') {
+                  nextIndex = next.background.length
+                  next.background.push(stroke)
+                } else {
+                  const list = [...(next.drawings[underShape.noteId] ?? [])]
+                  nextIndex = list.length
+                  list.push(stroke)
+                  next.drawings[underShape.noteId] = list
+                }
+                current.strokeIndex = nextIndex
+                canvasRef.current = next
+                setCanvas(next)
+                return
+              }
               const startPoint = stroke.points[0]
-              if (event.ctrlKey || event.metaKey || event.shiftKey) {
-                const dx = point[0] - startPoint[0]
-                const dy = point[1] - startPoint[1]
+              const ctrl = event.ctrlKey || event.metaKey || event.shiftKey
+              const dx = point[0] - startPoint[0]
+              const dy = point[1] - startPoint[1]
+              if (ctrl && (current.stroke.kind === 'line' || current.stroke.kind === 'arrow')) {
+                // Ctrl/Shift snaps lines and arrows to the nearest cardinal direction.
+                stroke.points[1] = Math.abs(dx) >= Math.abs(dy)
+                  ? [point[0], startPoint[1]]
+                  : [startPoint[0], point[1]]
+              } else if (ctrl) {
                 const size = Math.max(Math.abs(dx), Math.abs(dy))
                 stroke.points[1] = [startPoint[0] + (dx < 0 ? -size : size), startPoint[1] + (dy < 0 ? -size : size)]
               } else {
@@ -3278,6 +3332,7 @@ window.__ModuleLoader__.load({
               if (last && Math.abs(last[0] - point[0]) + Math.abs(last[1] - point[1]) < 2) return
               if (stroke.points.length >= 800) return
               stroke.points.push(point)
+              current.lastWorld = [event.clientX, event.clientY]
             }
             const next = cloneBoardCanvas(canvasRef.current)
             if (current.layer === 'background') {
@@ -3402,7 +3457,17 @@ window.__ModuleLoader__.load({
         }
         canvasRef.current = next
         setCanvas(next)
-        setGesture({ type: 'draw', shape, layer, noteId, rect, stroke, strokeIndex })
+        setGesture({
+          type: 'draw',
+          shape,
+          layer,
+          noteId,
+          rect,
+          stroke,
+          strokeIndex,
+          startWorld: [event.clientX, event.clientY],
+          lastWorld: [event.clientX, event.clientY],
+        })
       }
 
       const toggleDrawOnSticky = () => {
