@@ -98,6 +98,22 @@ window.__ModuleLoader__.load({
         'note.removed': '卡片记录已删除',
         'board.title': '记录板',
         'board.subtitle': '全局 Markdown 记录板 · 回溯时一起恢复',
+        'md.bold': '加粗',
+        'md.italic': '斜体',
+        'md.strike': '删除线',
+        'md.inlineCode': '行内代码',
+        'md.codeBlock': '代码块',
+        'md.heading': '标题',
+        'md.bullet': '无序列表',
+        'md.numbered': '有序列表',
+        'md.task': '任务列表',
+        'md.quote': '引用',
+        'md.link': '链接',
+        'md.hr': '分隔线',
+        'md.edit': '编辑',
+        'md.split': '分栏',
+        'md.preview': '预览',
+        'md.hint': '工具栏可插入 Markdown；分栏模式按块实时预览，点击预览块可跳回对应行。',
         'board.newSticky': '新建便签',
         'board.stickyHint': '便签可拖动；画笔可在方格纸背景或便签上绘制，橡皮擦除笔画。',
         'board.resizeNote': '拖动缩放便签',
@@ -319,6 +335,22 @@ window.__ModuleLoader__.load({
         'note.removed': 'Card note deleted',
         'board.title': 'Notes board',
         'board.subtitle': 'Global Markdown notes · rewinds restore them too',
+        'md.bold': 'Bold',
+        'md.italic': 'Italic',
+        'md.strike': 'Strikethrough',
+        'md.inlineCode': 'Inline code',
+        'md.codeBlock': 'Code block',
+        'md.heading': 'Heading',
+        'md.bullet': 'Bullet list',
+        'md.numbered': 'Numbered list',
+        'md.task': 'Task list',
+        'md.quote': 'Quote',
+        'md.link': 'Link',
+        'md.hr': 'Divider',
+        'md.edit': 'Edit',
+        'md.split': 'Split',
+        'md.preview': 'Preview',
+        'md.hint': 'Toolbar inserts Markdown; split mode previews block by block and clicking a block jumps back to its line.',
         'board.newSticky': 'New sticky',
         'board.stickyHint': 'Sticky notes are draggable; draw on the grid or on a note, erase strokes with the eraser.',
         'board.resizeNote': 'Drag to resize the sticky',
@@ -648,6 +680,21 @@ window.__ModuleLoader__.load({
 .tb-board-md-item-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .tb-board-md-item-title{font-weight:600;font-size:12px}
 .tb-board-md-empty{padding:10px;text-align:center;color:var(--dsw-alias-label-secondary,#9aa0a6);font-size:12px}
+.tb-md-editor{display:flex;flex-direction:column;gap:6px;flex:1;min-height:0}
+.tb-md-toolbar{display:flex;align-items:center;gap:3px;flex-wrap:wrap;padding:4px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:8px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.03))}
+.tb-md-tool{appearance:none;border:1px solid transparent;background:transparent;color:var(--dsw-alias-label-secondary,#9aa0a6);border-radius:5px;min-width:24px;height:24px;padding:0 6px;font-size:11.5px;line-height:1;cursor:pointer;white-space:nowrap}
+.tb-md-tool:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.1));color:var(--dsw-alias-label-primary,#e6e6e6)}
+.tb-md-tool.on{color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff);border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6)}
+.tb-md-mode{margin-left:auto;display:flex;gap:2px}
+.tb-md-body{display:flex;gap:8px;flex:1;min-height:0;overflow:hidden}
+.tb-md-source{flex:1;min-width:0;resize:none;box-sizing:border-box;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.04));color:var(--dsw-alias-label-primary,#e6e6e6);border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));border-radius:8px;padding:10px 12px;font-size:14px;line-height:1.7;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.tb-md-preview{flex:1;min-width:0;overflow:auto;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));border-radius:8px;padding:8px 10px;background:var(--dsw-alias-bg-base,#16181d)}
+.tb-md-block{padding:3px 7px 5px;border-left:2px solid transparent;border-radius:5px;margin-bottom:5px;cursor:text}
+.tb-md-block:hover{background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.04))}
+.tb-md-block.active{border-left-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.06))}
+.tb-md-line{display:block;font-size:10px;line-height:1.4;color:var(--dsw-alias-label-tertiary,#8a919c);margin-bottom:1px}
+.tb-md-empty{padding:12px;text-align:center;color:var(--dsw-alias-label-secondary,#9aa0a6);font-size:13px}
+@media (max-width: 760px){.tb-md-body{flex-direction:column}}
 .tb-board-panel{display:flex;flex-direction:column;height:100%;min-height:100%;width:100%;font-size:12.5px;color:var(--dsw-alias-label-primary,#e6e6e6);background:var(--dsw-alias-bg-base,#16181d)}
 .tb-board-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));flex-wrap:wrap}
 .tb-board-title{font-weight:600;font-size:13.5px}
@@ -660,17 +707,17 @@ window.__ModuleLoader__.load({
 .tb-board-note-title{font-weight:600;font-size:12.5px;word-break:break-word}
 .tb-board-meta{font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8a919c);white-space:nowrap}
 .tb-board-actions{margin-left:auto;display:flex;gap:4px;flex-wrap:wrap}
-.tb-md{font-size:12px;line-height:1.6;color:var(--dsw-alias-label-primary,#d7dbe2);word-break:break-word}
+.tb-md{font-size:14.5px;line-height:1.75;color:var(--dsw-alias-label-primary,#d7dbe2);word-break:break-word}
 .tb-md>*:first-child{margin-top:0}
 .tb-md>*:last-child{margin-bottom:0}
-.tb-md h1,.tb-md h2,.tb-md h3,.tb-md h4,.tb-md h5,.tb-md h6{margin:8px 0 4px;font-size:13px;line-height:1.4}
-.tb-md h1{font-size:15px}.tb-md h2{font-size:14px}
-.tb-md p{margin:4px 0}
-.tb-md ul,.tb-md ol{margin:4px 0;padding-left:20px}
-.tb-md li{margin:2px 0}
+.tb-md h1,.tb-md h2,.tb-md h3,.tb-md h4,.tb-md h5,.tb-md h6{margin:12px 0 6px;line-height:1.35;font-weight:700}
+.tb-md h1{font-size:24px}.tb-md h2{font-size:21px}.tb-md h3{font-size:18.5px}.tb-md h4{font-size:16.5px}.tb-md h5{font-size:15px}.tb-md h6{font-size:14px;color:var(--dsw-alias-label-secondary,#9aa0a6)}
+.tb-md p{margin:7px 0}
+.tb-md ul,.tb-md ol{margin:7px 0;padding-left:24px}
+.tb-md li{margin:4px 0}
 .tb-md blockquote{margin:6px 0;padding:2px 10px;border-left:3px solid var(--dsw-alias-border-l2,rgba(255,255,255,.24));color:var(--dsw-alias-label-secondary,#9aa0a6)}
-.tb-md code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,.08));border-radius:4px;padding:1px 4px}
-.tb-md pre{margin:6px 0;padding:8px 10px;border-radius:7px;background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.28));overflow:auto;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1))}
+.tb-md code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,.08));border-radius:4px;padding:1px 4px}
+.tb-md pre{margin:9px 0;padding:10px 12px;font-size:13px;line-height:1.6;border-radius:7px;background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.28));overflow:auto;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1))}
 .tb-md pre code{background:transparent;padding:0}
 .tb-md a{color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff)}
 .tb-md hr{border:0;border-top:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));margin:8px 0}
@@ -2437,11 +2484,12 @@ window.__ModuleLoader__.load({
                   h('button', { type: 'button', className: 'tb-btn', disabled: noteEditor.busy, onClick: () => setNoteEditor(null) }, t('note.cancel')),
                 ),
                 h('div', { className: 'tb-ws-hint' }, t('note.hint')),
-                h('textarea', {
+                h(MarkdownEditor, {
                   value: noteEditor.text,
-                  placeholder: t('note.placeholder'),
+                  onChange: (next) => setNoteEditor({ ...noteEditor, text: next }),
+                  t,
                   disabled: noteEditor.busy,
-                  onChange: (event) => setNoteEditor({ ...noteEditor, text: event.target.value }),
+                  placeholder: t('note.placeholder'),
                 }),
                 noteEditor.error ? h('div', { className: 'tb-feedback err' }, noteEditor.error) : null,
                 h(
@@ -3056,6 +3104,222 @@ window.__ModuleLoader__.load({
         z: index,
         color: BOARD_COLORS[index % BOARD_COLORS.length],
       }
+    }
+
+    /** Split Markdown into blocks separated by blank lines, tracking start lines. */
+    function markdownBlocks(source) {
+      const lines = String(source ?? '').replace(/\r\n?/g, '\n').split('\n')
+      const blocks = []
+      let current = []
+      let start = 1
+      const flush = () => {
+        if (current.length > 0) {
+          blocks.push({ startLine: start, endLine: start + current.length - 1, text: current.join('\n') })
+          current = []
+        }
+      }
+      lines.forEach((line, index) => {
+        if (/^\s*$/.test(line)) {
+          flush()
+          start = index + 2
+          return
+        }
+        if (current.length === 0) start = index + 1
+        current.push(line)
+      })
+      flush()
+      return blocks.length > 0 ? blocks : [{ startLine: 1, endLine: 1, text: '' }]
+    }
+
+    /**
+     * SiYuan-inspired Markdown editor: formatting toolbar + source column and a
+     * block-by-block live preview (the block under the caret is highlighted).
+     */
+    function MarkdownEditor(props) {
+      const t = typeof props?.t === 'function' ? props.t : (key) => key
+      const value = typeof props?.value === 'string' ? props.value : ''
+      const onChange = typeof props?.onChange === 'function' ? props.onChange : () => {}
+      const disabled = props?.disabled === true
+      const [mode, setMode] = React.useState('split')
+      const [caretLine, setCaretLine] = React.useState(1)
+      const areaRef = React.useRef(null)
+
+      const commit = (next, selection) => {
+        onChange(next)
+        window.requestAnimationFrame(() => {
+          const area = areaRef.current
+          if (!area) return
+          area.focus()
+          if (Array.isArray(selection)) area.setSelectionRange(selection[0], selection[1])
+        })
+      }
+
+      const currentSelection = () => {
+        const area = areaRef.current
+        const text = value
+        const start = area && Number.isFinite(area.selectionStart) ? area.selectionStart : text.length
+        const end = area && Number.isFinite(area.selectionEnd) ? area.selectionEnd : start
+        return { text, start, end, selected: text.slice(start, end) }
+      }
+
+      const surround = (before, after = '') => {
+        const { text, start, end, selected } = currentSelection()
+        const next = `${text.slice(0, start)}${before}${selected}${after}${text.slice(end)}`
+        const innerStart = start + before.length
+        commit(next, [innerStart, innerStart + selected.length])
+      }
+
+      const transformLines = (mapper) => {
+        const { text, start, end } = currentSelection()
+        const lineStart = text.lastIndexOf('\n', Math.max(0, start - 1)) + 1
+        let lineEnd = text.indexOf('\n', end)
+        if (lineEnd === -1) lineEnd = text.length
+        const block = text.slice(lineStart, lineEnd)
+        const transformed = block
+          .split('\n')
+          .map((line, index) => mapper(line, index))
+          .join('\n')
+        const next = `${text.slice(0, lineStart)}${transformed}${text.slice(lineEnd)}`
+        commit(next, [lineStart + transformed.length, lineStart + transformed.length])
+      }
+
+      const insertBlock = (snippet) => {
+        const { text, start, end } = currentSelection()
+        const before = start > 0 && !text.slice(0, start).endsWith('\n') ? '\n' : ''
+        const after = end < text.length && !text.slice(end).startsWith('\n') ? '\n' : ''
+        const payload = `${before}${snippet}${after}`
+        commit(`${text.slice(0, start)}${payload}${text.slice(end)}`, [start + payload.length, start + payload.length])
+      }
+
+      const setHeading = (level) => {
+        transformLines((line, index) => {
+          const plain = line.replace(/^#{1,6}\s+/, '')
+          return index === 0 ? `${'#'.repeat(level)} ${plain}` : line
+        })
+      }
+
+      const tools = [
+        { key: 'h1', label: 'H1', title: t('md.heading'), run: () => setHeading(1) },
+        { key: 'h2', label: 'H2', title: t('md.heading'), run: () => setHeading(2) },
+        { key: 'h3', label: 'H3', title: t('md.heading'), run: () => setHeading(3) },
+        { key: 'bold', label: 'B', title: t('md.bold'), run: () => surround('**', '**') },
+        { key: 'italic', label: 'I', title: t('md.italic'), run: () => surround('*', '*') },
+        { key: 'strike', label: 'S', title: t('md.strike'), run: () => surround('~~', '~~') },
+        { key: 'code', label: '`', title: t('md.inlineCode'), run: () => surround('`', '`') },
+        { key: 'codeblock', label: '```', title: t('md.codeBlock'), run: () => insertBlock('```\n\n```') },
+        { key: 'bullet', label: '•', title: t('md.bullet'), run: () => transformLines((line) => `- ${line.replace(/^[-*+]\s+/, '')}`) },
+        { key: 'numbered', label: '1.', title: t('md.numbered'), run: () => transformLines((line, index) => `${index + 1}. ${line.replace(/^\d+[.)]\s+/, '')}`) },
+        { key: 'task', label: '☐', title: t('md.task'), run: () => transformLines((line) => `- [ ] ${line.replace(/^[-*+]\s+(\[[ xX]\]\s+)?/, '')}`) },
+        { key: 'quote', label: '❝', title: t('md.quote'), run: () => transformLines((line) => `> ${line.replace(/^>\s?/, '')}`) },
+        { key: 'link', label: '🔗', title: t('md.link'), run: () => surround('[', '](https://)') },
+        { key: 'hr', label: '—', title: t('md.hr'), run: () => insertBlock('---') },
+      ]
+
+      const blocks = markdownBlocks(value)
+      const activeIndex = blocks.findIndex((block) => caretLine >= block.startLine && caretLine <= block.endLine)
+      const syncCaret = () => {
+        const area = areaRef.current
+        if (!area) return
+        const line = value.slice(0, area.selectionStart).split('\n').length
+        setCaretLine(line)
+      }
+      const focusBlock = (block) => {
+        const area = areaRef.current
+        if (!area) return
+        const lines = value.split('\n')
+        const offset = lines.slice(0, block.startLine - 1).join('\n').length + (block.startLine > 1 ? 1 : 0)
+        area.focus()
+        area.setSelectionRange(offset, offset)
+        setCaretLine(block.startLine)
+      }
+
+      return h(
+        'div',
+        { className: 'tb-md-editor' },
+        h(
+          'div',
+          { className: 'tb-md-toolbar', role: 'toolbar' },
+          ...tools.map((tool) =>
+            h(
+              'button',
+              { key: tool.key, type: 'button', className: 'tb-md-tool', title: tool.title, disabled, onClick: tool.run },
+              tool.label,
+            ),
+          ),
+          h(
+            'div',
+            { className: 'tb-md-mode' },
+            ...['edit', 'split', 'preview'].map((value_) =>
+              h(
+                'button',
+                {
+                  key: value_,
+                  type: 'button',
+                  className: `tb-md-tool${mode === value_ ? ' on' : ''}`,
+                  onClick: () => setMode(value_),
+                },
+                t(`md.${value_}`),
+              ),
+            ),
+          ),
+        ),
+        h('div', { className: 'tb-ws-hint', style: { fontSize: '10.5px' } }, t('md.hint')),
+        h(
+          'div',
+          { className: 'tb-md-body' },
+          mode !== 'preview'
+            ? h('textarea', {
+                ref: areaRef,
+                className: 'tb-md-source',
+                value,
+                disabled,
+                placeholder: props?.placeholder || '',
+                onChange: (event) => onChange(event.target.value),
+                onClick: syncCaret,
+                onKeyUp: syncCaret,
+                onSelect: syncCaret,
+                onKeyDown: (event) => {
+                  if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+                    const key = event.key.toLowerCase()
+                    if (key === 'b') {
+                      event.preventDefault()
+                      surround('**', '**')
+                    } else if (key === 'i') {
+                      event.preventDefault()
+                      surround('*', '*')
+                    } else if (key === 's') {
+                      event.preventDefault()
+                      surround('~~', '~~')
+                    } else if (key === '`') {
+                      event.preventDefault()
+                      surround('`', '`')
+                    }
+                  }
+                },
+              })
+            : null,
+          mode !== 'edit'
+            ? h(
+                'div',
+                { className: 'tb-md-preview' },
+                ...blocks.map((block, index) =>
+                  h(
+                    'div',
+                    {
+                      key: `${block.startLine}-${index}`,
+                      className: `tb-md-block${index === activeIndex ? ' active' : ''}`,
+                      onClick: () => focusBlock(block),
+                    },
+                    h('span', { className: 'tb-md-line' }, `L${block.startLine}`),
+                    block.text
+                      ? h('div', { className: 'tb-md' }, ...renderMarkdown(block.text, `mde-${index}`))
+                      : h('div', { className: 'tb-md-empty' }, t('md.edit')),
+                  ),
+                ),
+              )
+            : null,
+        ),
+      )
     }
 
     const BOARD_SHAPES = [
@@ -4434,15 +4698,6 @@ window.__ModuleLoader__.load({
                   { className: 'tb-detail-head' },
                   h('span', { className: 'tb-detail-title' }, draft.id ? t('board.edit') : t('board.newSticky')),
                   h('span', { style: { flex: 1 } }),
-                  h(
-                    'button',
-                    {
-                      type: 'button',
-                      className: `tb-viewtab${draft.preview ? ' on' : ''}`,
-                      onClick: () => setDraft({ ...draft, preview: !draft.preview }),
-                    },
-                    draft.preview ? t('board.editMode') : t('board.preview'),
-                  ),
                   h('button', { type: 'button', className: 'tb-btn', title: t('board.resizeHint'), onClick: resetDialogSize }, t('board.resetSize')),
                 ),
                 h('input', {
@@ -4451,14 +4706,13 @@ window.__ModuleLoader__.load({
                   disabled: draft.busy,
                   onChange: (event) => setDraft({ ...draft, title: event.target.value }),
                 }),
-                draft.preview
-                  ? h('div', { className: 'tb-md' }, ...renderMarkdown(draft.body, 'board-draft'))
-                  : h('textarea', {
-                      value: draft.body,
-                      placeholder: t('board.bodyPlaceholder'),
-                      disabled: draft.busy,
-                      onChange: (event) => setDraft({ ...draft, body: event.target.value }),
-                    }),
+                h(MarkdownEditor, {
+                  value: draft.body,
+                  onChange: (next) => setDraft({ ...draft, body: next }),
+                  t,
+                  disabled: draft.busy,
+                  placeholder: t('board.bodyPlaceholder'),
+                }),
                 h('div', { className: 'tb-ws-hint' }, t('board.resizeHint')),
                 draft.error ? h('div', { className: 'tb-feedback err' }, format(t('board.error'), { error: draft.error })) : null,
                 h(
@@ -4481,6 +4735,7 @@ window.__ModuleLoader__.load({
       window.__TIMEBACK_TEST__.renderMarkdown = renderMarkdown
       window.__TIMEBACK_TEST__.stripMarkdown = stripMarkdown
       window.__TIMEBACK_TEST__.boardEdgePath = boardEdgePath
+      window.__TIMEBACK_TEST__.MarkdownEditor = MarkdownEditor
     }
 
     return {

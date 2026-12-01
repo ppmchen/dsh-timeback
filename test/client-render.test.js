@@ -741,9 +741,9 @@ test('the global board page lists notes and creates a note', async () => {
   const handles = elementsOf(editing).filter((el) => String(el.props?.className || '').includes('tb-resize-handle'))
   assert.equal(handles.length, 3, 'right, bottom and corner resize handles are rendered')
   assert.equal(typeof handles[0].props.onPointerDown, 'function')
-  const textarea = elementsOf(editing).find((el) => el.type === 'textarea')
-  assert.ok(textarea, 'editor textarea rendered')
-  textarea.props.onChange({ target: { value: '# Fresh note' } })
+  const editor = elementsOf(editing).find((el) => el.type === testApi.MarkdownEditor)
+  assert.ok(editor, 'Markdown editor rendered in the new-sticky dialog')
+  editor.props.onChange('# Fresh note')
   const saveButton = elementsOf(renderComponent(runtime, Board, { t }).tree).find(
     (el) => el.type === 'button' && textOf(el).join(' ').includes('board.save'),
   )
@@ -760,7 +760,7 @@ test('the global board page lists notes and creates a note', async () => {
 })
 
 test('cards show a Markdown note and the editor saves it', async () => {
-  const { runtime, Boundary, requests } = loadPanel()
+  const { runtime, Boundary, requests, testApi } = loadPanel()
   const boundary = new Boundary({ sessionId: 'session-note', t })
   boundary.state = { error: null }
   const Panel = boundary.render().type
@@ -792,11 +792,10 @@ test('cards show a Markdown note and the editor saves it', async () => {
   assert.ok(noteButton, 'the card has a note button')
   noteButton.props.onClick({ stopPropagation() {} })
   const editing = renderComponent(runtime, Panel, { sessionId: 'session-note', t }).tree
-  const editor = elementsOf(editing).find((el) => el.type === 'textarea')
-  const textarea = elementsOf(editing).find((el) => el.type === 'textarea')
-  assert.ok(textarea, 'the note editor is open')
-  assert.equal(textarea.props.value, '**root cause** found')
-  textarea.props.onChange({ target: { value: 'updated note' } })
+  const noteEditor = elementsOf(editing).find((el) => el.type === testApi.MarkdownEditor)
+  assert.ok(noteEditor, 'the Markdown note editor is open')
+  assert.equal(noteEditor.props.value, '**root cause** found')
+  noteEditor.props.onChange('updated note')
   const saveButton = elementsOf(renderComponent(runtime, Panel, { sessionId: 'session-note', t }).tree).find(
     (el) => el.type === 'button' && textOf(el).join(' ').includes('note.save'),
   )
@@ -809,6 +808,39 @@ test('cards show a Markdown note and the editor saves it', async () => {
   assert.equal(cardBody.action, 'card-note')
   assert.equal(cardBody.checkpointId, 'cp-note')
   assert.equal(cardBody.note, 'updated note')
+})
+
+
+test('Markdown editor has a formatting toolbar and block preview', () => {
+  const { runtime, testApi } = loadPanel()
+  let captured = '# Title\n\n- **bold** item'
+  const render = () => renderComponent(runtime, testApi.MarkdownEditor, { value: captured, onChange: (next) => { captured = next }, t })
+  const tree = render().tree
+  const text = textOf(tree).join(' ')
+  const titles = elementsOf(tree).filter((el) => el.type === 'button').map((el) => String(el.props?.title || ''))
+  // toolbar buttons carry the format names as titles; modes are visible tabs
+  for (const key of ['md.bold', 'md.italic', 'md.codeBlock', 'md.bullet', 'md.numbered', 'md.quote', 'md.link', 'md.hr']) {
+    assert.ok(titles.includes(key), `${key} toolbar button rendered`)
+  }
+  for (const key of ['md.edit', 'md.split', 'md.preview']) {
+    assert.ok(text.includes(key), `${key} mode tab rendered`)
+  }
+  // block-by-block preview with line anchors
+  assert.ok(text.includes('L1') && text.includes('L3'), 'preview blocks carry source line numbers')
+  assert.ok(text.includes('Title') && text.includes('bold'), 'preview renders the Markdown')
+  const source = elementsOf(tree).find((el) => el.type === 'textarea')
+  assert.ok(source, 'source textarea rendered in split mode')
+  assert.equal(source.props.value, captured)
+
+  // Toolbar actions mutate the Markdown through onChange (no DOM selection here).
+  const bold = elementsOf(tree).find((el) => el.type === 'button' && String(el.props?.title || '') === 'md.bold')
+  assert.ok(bold, 'bold toolbar button rendered')
+  bold.props.onClick({})
+  assert.ok(captured.endsWith('****'), 'bold action inserts the marker pair')
+
+  const heading = elementsOf(tree).find((el) => el.type === 'button' && String(el.props?.title || '') === 'md.heading' && textOf(el).join(' ') === 'H2')
+  assert.ok(heading, 'H2 toolbar button rendered')
+  assert.equal(runtime.hookCount, 3)
 })
 
 test('the error boundary turns a render crash into a visible message', () => {
