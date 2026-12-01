@@ -45,6 +45,28 @@ function isSafeRelative(relative) {
   return !relative.split(/[\\/]/).some((segment) => segment === '..' || segment === '')
 }
 
+/** Keep only work-tree-relative paths that are safe as literal git pathspecs. */
+function sanitizeExcludePaths(list) {
+  if (!Array.isArray(list)) return []
+  const out = []
+  const seen = new Set()
+  for (const raw of list) {
+    if (typeof raw !== 'string') continue
+    const value = raw.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '')
+    if (!isSafeRelative(value) || value.startsWith(':') || seen.has(value)) continue
+    seen.add(value)
+    out.push(value)
+  }
+  return out.filter((candidate) => !out.some((other) => other !== candidate && candidate.startsWith(`${other}/`))).sort()
+}
+
+/** Literal pathspecs restricting a git operation to the selected paths. */
+function selectionPathspecs(excludePaths) {
+  const excludes = sanitizeExcludePaths(excludePaths)
+  if (excludes.length === 0) return null
+  return ['.', ...excludes.map((value) => `:(exclude,literal)${value}`)]
+}
+
 /** Hard cap a list of paths. */
 function capPaths(paths) {
   return paths.length <= PATH_LIST_LIMIT ? paths : paths.slice(0, PATH_LIST_LIMIT)
@@ -189,13 +211,16 @@ export class SnapshotStore {
    * consume time and disk.
    * @returns {Promise<{ok: boolean, files?: number, reason?: string}>}
    */
-  async probeWorkspace(repo, signal) {
-    const cached = this.probes.get(repo.id)
+  async probeWorkspace(repo, signal, excludePaths = []) {
+    const excludes = sanitizeExcludePaths(excludePaths)
+    const cacheKey = `${repo.id}:${excludes.join('|')}`
+    const cached = this.probes.get(cacheKey)
     if (cached) return cached
     const env = { GIT_INDEX_FILE: path.join(repo.gitDir, 'probe.index') }
     let verdict
     try {
-      const dryRun = await this.git(repo, ['--work-tree', repo.cwd, 'add', '-A', '--ignore-errors', '--dry-run'], {
+      const pathspecs = selectionPathspecs(excludes)
+      const dryRun = await this.git(repo, ['--work-tree', repo.cwd, 'add', '-A', '--ignore-errors', '--dry-run', '--', ...(pathspecs ?? ['.'])], {
         env,
         signal,
         timeoutMs: this.probeTimeoutMs,
@@ -214,8 +239,8 @@ export class SnapshotStore {
     } finally {
       await fs.rm(path.join(repo.gitDir, 'probe.index'), { force: true }).catch(() => {})
     }
-    this.probes.set(repo.id, verdict)
-    if (!verdict.ok) {
+    this.probes.set(cacheKey, verdict)
+    if (!verdict.ok && excludes.length === 0) {
       this.blocked.set(repo.cwd, verdict)
       this.logger?.warn?.(
         `timeback: refusing to snapshot ${repo.cwd}: ${verdict.reason}` +
@@ -248,20 +273,31 @@ export class SnapshotStore {
    * @param signal - cancellation.
    * @returns {Promise<string>} tree object id.
    */
-  async treeOfHead(repo, signal) {
+  async treeOfHead(repo, signal, excludePaths = []) {
     await this.clearStaleLock(repo.gitDir)
-    const env = { GIT_INDEX_FILE: path.join(repo.gitDir, 'index') }
-    const add = await this.git(repo, ['--work-tree', repo.cwd, 'add', '-A', '--ignore-errors'], { env, signal })
-    // Exit code 1 means individual unreadable entries were skipped; the tree
-    // built from everything else is still usable.
-    if (add.exitCode !== 0 && add.exitCode !== 1) {
-      throw new SnapshotError(`快照失败（git add）：${add.stderr.trim()}`, 'snapshot/add-failed')
+    const pathspecs = selectionPathspecs(excludePaths)
+    // A selection needs a fresh index, otherwise files outside the selection
+    // would survive from the previous full capture.
+    const indexPath = pathspecs ? path.join(repo.gitDir, 'index.filtered') : path.join(repo.gitDir, 'index')
+    if (pathspecs) await fs.rm(indexPath, { force: true })
+    const env = { GIT_INDEX_FILE: indexPath }
+    try {
+      const args = ['--work-tree', repo.cwd, 'add', '-A', '--ignore-errors']
+      if (pathspecs) args.push('--', ...pathspecs)
+      const add = await this.git(repo, args, { env, signal })
+      // Exit code 1 means individual unreadable entries were skipped; the tree
+      // built from everything else is still usable.
+      if (add.exitCode !== 0 && add.exitCode !== 1) {
+        throw new SnapshotError(`快照失败（git add）：${add.stderr.trim()}`, 'snapshot/add-failed')
+      }
+      const write = await this.git(repo, ['write-tree'], { env, signal })
+      if (write.exitCode !== 0) throw new SnapshotError(`快照失败（write-tree）：${write.stderr.trim()}`, 'snapshot/tree-failed')
+      const tree = write.stdout.trim()
+      if (!/^[0-9a-f]{40,64}$/.test(tree)) throw new SnapshotError('快照失败：git 返回了无效的 tree id', 'snapshot/tree-invalid')
+      return tree
+    } finally {
+      if (pathspecs) await fs.rm(indexPath, { force: true }).catch(() => {})
     }
-    const write = await this.git(repo, ['write-tree'], { env, signal })
-    if (write.exitCode !== 0) throw new SnapshotError(`快照失败（write-tree）：${write.stderr.trim()}`, 'snapshot/tree-failed')
-    const tree = write.stdout.trim()
-    if (!/^[0-9a-f]{40,64}$/.test(tree)) throw new SnapshotError('快照失败：git 返回了无效的 tree id', 'snapshot/tree-invalid')
-    return tree
   }
 
   /**
@@ -273,7 +309,8 @@ export class SnapshotStore {
     return this.exclusive(async () => {
       await this.available()
       const repo = await this.ensureRepo(options.cwd, options.signal)
-      const blocked = this.blocked.get(repo.cwd)
+      const excludePaths = sanitizeExcludePaths(options.excludePaths)
+      const blocked = excludePaths.length === 0 ? this.blocked.get(repo.cwd) : undefined
       if (blocked) {
         throw new SnapshotError(
           `工作区过大，未创建文件快照（${blocked.reason}）。可在插件配置里提高 maxFiles 或添加 exclude 规则。`,
@@ -281,7 +318,7 @@ export class SnapshotStore {
           { files: blocked.files ?? null, maxFiles: this.maxFiles },
         )
       }
-      const probe = await this.probeWorkspace(repo, options.signal)
+      const probe = await this.probeWorkspace(repo, options.signal, excludePaths)
       if (!probe.ok) {
         throw new SnapshotError(
           `工作区过大，未创建文件快照（${probe.reason}）。可在插件配置里提高 maxFiles 或添加 exclude 规则。`,
@@ -289,7 +326,7 @@ export class SnapshotStore {
           { files: probe.files ?? null, maxFiles: this.maxFiles },
         )
       }
-      const tree = await this.treeOfHead(repo, options.signal)
+      const tree = await this.treeOfHead(repo, options.signal, excludePaths)
       const ref = `refs/timeback/${refComponent(options.sessionId)}/${refComponent(options.checkpointId)}`
       const updated = await this.git(repo, ['update-ref', ref, tree], { signal: options.signal })
       if (updated.exitCode !== 0) {
@@ -383,7 +420,8 @@ export class SnapshotStore {
       if (type.exitCode !== 0 || type.stdout.trim() !== 'tree') {
         throw new SnapshotError('目标文件快照不存在或已损坏', 'snapshot/target-missing')
       }
-      const currentTree = options.currentTree ?? (await this.treeOfHead(repo, options.signal))
+      const excludePaths = sanitizeExcludePaths(options.excludePaths)
+      const currentTree = options.currentTree ?? (await this.treeOfHead(repo, options.signal, excludePaths))
       if (currentTree === options.targetTree) {
         return { noop: true, restored: 0, deleted: 0, skipped: 0, gitlinks: 0, failed: [], restoredPaths: [], deletedPaths: [] }
       }

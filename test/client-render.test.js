@@ -890,6 +890,53 @@ test('Markdown <-> editor HTML conversions keep formatting and colours', () => {
   assert.equal(testApi.domToMarkdown(element('DIV', {}, [element('P', {}, [text('你好')])])), '你好', 'a single typed line serializes exactly once')
 })
 
+
+test('workspace path selector lists folders/files and saves the checked subset', async () => {
+  const { runtime, testApi, requests } = loadPanel()
+  const workspace = { cwd: '/home/kali/project', mode: 'workspace', enabled: true, exists: true, excludePaths: [] }
+  const first = renderComponent(runtime, testApi.WorkspacePathSelector, { sessionId: 'session-sel', workspace, t })
+  first.setters.get(0)({
+    loading: false,
+    entries: [
+      { path: 'src', type: 'dir' },
+      { path: 'src/a.js', type: 'file' },
+      { path: 'README.md', type: 'file' },
+    ],
+    excludePaths: [],
+    error: '',
+    saving: false,
+  })
+  const tree = renderComponent(runtime, testApi.WorkspacePathSelector, { sessionId: 'session-sel', workspace, t }).tree
+  const text = textOf(tree).join(' ')
+  assert.ok(text.includes('panel.recordThis'), 'select-all master label rendered')
+  assert.ok(text.includes('src') && text.includes('src/a.js') && text.includes('README.md'), 'folders and files are listed')
+  const checkboxes = elementsOf(tree).filter((el) => el.type === 'input' && el.props?.type === 'checkbox')
+  assert.equal(checkboxes.length, 4, 'master checkbox plus one per entry')
+  assert.equal(checkboxes[0].props.checked, true, 'select all starts checked')
+  assert.deepEqual(checkboxes.slice(1).map((el) => el.props.checked), [true, true, true])
+
+  // Unchecking a file stores it as an excluded path.
+  await checkboxes[3].props.onChange({ target: { checked: false } })
+  await new Promise((resolve) => setImmediate(resolve))
+  const save = requests.find((entry) => JSON.parse(entry.options.body).action === 'set-workspace-paths')
+  assert.ok(save, 'selection saved through the action route')
+  assert.deepEqual(JSON.parse(save.options.body).excludePaths, ['README.md'])
+  assert.equal(runtime.hookCount, 4)
+})
+
+test('workspace path selector enables recording from the select-all master', async () => {
+  const { runtime, testApi, requests } = loadPanel()
+  const workspace = { cwd: '/home/kali/project', mode: 'workspace', enabled: false, exists: true, excludePaths: [] }
+  const tree = renderComponent(runtime, testApi.WorkspacePathSelector, { sessionId: 'session-sel', workspace, t }).tree
+  const master = elementsOf(tree).find((el) => el.type === 'input' && el.props?.type === 'checkbox')
+  assert.ok(master, 'master checkbox rendered while recording is off')
+  await master.props.onChange({ target: { checked: true } })
+  await new Promise((resolve) => setImmediate(resolve))
+  const actions = requests.map((entry) => JSON.parse(entry.options.body).action)
+  assert.ok(actions.includes('set-workspace'), 'master enables workspace recording')
+  assert.ok(actions.includes('set-workspace-paths'), 'master selects all paths')
+})
+
 test('the error boundary turns a render crash into a visible message', () => {
   const { Boundary } = loadPanel()
   const instance = new Boundary({ sessionId: 'session-x', t })

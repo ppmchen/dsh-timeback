@@ -284,6 +284,8 @@ export function apply(ctx, rawConfig) {
     'checkpoint',
     'status',
     'set-workspace',
+    'set-workspace-paths',
+    'workspace-tree',
     'workspaces',
     'prune',
     'notes-list',
@@ -362,6 +364,34 @@ export function apply(ctx, rawConfig) {
               sessionId: typeof body.sessionId === 'string' && body.sessionId !== '' ? body.sessionId : undefined,
               cwd: typeof body.cwd === 'string' && body.cwd !== '' ? body.cwd : undefined,
               enabled: body.enabled !== false,
+            })),
+          },
+          req,
+        )
+        return
+      }
+      if (action === 'workspace-tree') {
+        writeJson(
+          res,
+          200,
+          await service.listWorkspaceTree({
+            sessionId: typeof body.sessionId === 'string' && body.sessionId !== '' ? body.sessionId : undefined,
+            cwd: typeof body.cwd === 'string' && body.cwd !== '' ? body.cwd : undefined,
+          }),
+          req,
+        )
+        return
+      }
+      if (action === 'set-workspace-paths') {
+        writeJson(
+          res,
+          200,
+          {
+            ok: true,
+            ...(await service.setWorkspacePaths({
+              sessionId: typeof body.sessionId === 'string' && body.sessionId !== '' ? body.sessionId : undefined,
+              cwd: typeof body.cwd === 'string' && body.cwd !== '' ? body.cwd : undefined,
+              excludePaths: Array.isArray(body.excludePaths) ? body.excludePaths : [],
             })),
           },
           req,

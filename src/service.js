@@ -148,6 +148,25 @@ export class TimebackService {
   }
 
   /**
+   * Translate the workspace-root selection onto one capture directory.
+   * @param cwd - directory whose tree is snapshotted.
+   * @returns {Promise<{root: string|null, excludePaths: string[], excludedAll: boolean}>}
+   */
+  async selectionFor(cwd) {
+    await this.registry.open()
+    const selection = this.registry.workspaceSelection(cwd)
+    if (!selection.root || selection.excludePaths.length === 0) return { ...selection, excludedAll: false }
+    const relative = path.relative(selection.root, await this.canonicalDir(cwd)).split(path.sep).join('/')
+    if (relative === '' || relative === '.') return { ...selection, excludedAll: false }
+    const translated = []
+    for (const excluded of selection.excludePaths) {
+      if (excluded === relative || relative.startsWith(`${excluded}/`)) return { ...selection, excludePaths: [], excludedAll: true }
+      if (excluded.startsWith(`${relative}/`)) translated.push(excluded.slice(relative.length + 1))
+    }
+    return { ...selection, excludePaths: translated, excludedAll: false }
+  }
+
+  /**
    * Describe the workspace of one directory for the panel.
    * @param cwd - absolute directory, or null when the session has none.
    * @returns {Promise<object>}
@@ -164,15 +183,79 @@ export class TimebackService {
       }
       root = this.registry.workspaceRootFor(await this.canonicalDir(cwd))
     }
+    const selection = cwd ? this.registry.workspaceSelection(await this.canonicalDir(cwd)) : { root: null, excludePaths: [] }
     return {
       cwd: cwd ?? null,
       exists,
       root,
+      selectionRoot: selection.root,
       mode: this.captureMode,
       enabled: await this.recordingEnabled(cwd),
+      excludePaths: [...selection.excludePaths],
       enabledWorkspaces: this.captureMode === 'workspace' ? this.registry.workspaces() : [],
       excludedWorkspaces: this.captureMode === 'workspace' ? this.registry.excludedWorkspaces() : [],
     }
+  }
+
+  /**
+   * List the files/directories the user can choose for one workspace.
+   * @param input - `{ sessionId?, cwd? }`.
+   * @returns {Promise<object>} flat tree plus the current selection.
+   */
+  async listWorkspaceTree(input) {
+    await this.start()
+    const cwd = await this.resolveWorkspace(input ?? {})
+    const selection = this.registry.workspaceSelection(await this.canonicalDir(cwd))
+    const root = selection.root ?? cwd
+    const skip = new Set(['.git', 'node_modules', '.venv', 'venv', '__pycache__', '.pytest_cache', '.cache'])
+    const entries = []
+    const walk = async (dir, prefix, depth) => {
+      if (depth > 10 || entries.length >= 2000) return
+      let items
+      try {
+        items = await fs.readdir(dir, { withFileTypes: true })
+      } catch {
+        return
+      }
+      items.sort((left, right) => Number(right.isDirectory()) - Number(left.isDirectory()) || left.name.localeCompare(right.name))
+      for (const item of items) {
+        if (entries.length >= 2000) return
+        if (skip.has(item.name)) continue
+        const relative = prefix === '' ? item.name : `${prefix}/${item.name}`
+        if (item.isDirectory()) {
+          entries.push({ path: relative, type: 'dir' })
+          await walk(path.join(dir, item.name), relative, depth + 1)
+        } else {
+          entries.push({ path: relative, type: 'file' })
+        }
+      }
+    }
+    await walk(root, '', 0)
+    return { ok: true, cwd, root, excludePaths: [...selection.excludePaths], entries }
+  }
+
+  /**
+   * Persist the files/directories selected for snapshots.
+   * @param input - `{ sessionId?, cwd?, excludePaths }`.
+   * @returns {Promise<object>} the updated workspace state.
+   */
+  async setWorkspacePaths(input) {
+    await this.start()
+    const resolved = await this.resolveWorkspace(input ?? {})
+    if (this.captureMode !== 'workspace') {
+      throw new TimebackError(
+        this.captureMode === 'off'
+          ? '插件配置 capture=off 已关闭自动记录；请修改插件配置后再开启'
+          : '插件配置 capture=all 已对所有工作区开启记录，无需单独勾选',
+        'timeback/capture-mode-fixed',
+      )
+    }
+    await this.registry.open()
+    const root = this.registry.workspaceRootFor(await this.canonicalDir(resolved)) ?? resolved
+    await this.registry.setWorkspaceEnabled(root, true)
+    const saved = await this.registry.setWorkspaceExcludePaths(root, input?.excludePaths)
+    const workspace = await this.workspaceStatus(resolved)
+    return { workspace, workspaces: workspace.enabledWorkspaces, ...saved }
   }
 
   /** Persist the reason a workspace could not be snapshotted for this Session. */
@@ -315,14 +398,21 @@ export class TimebackService {
       if (!cwd) return null
       const checkpointId = `cp-${randomUUID()}`
       await this.registry.ensureSession({ sessionId: record.sessionId, cwd })
+      const selection = await this.selectionFor(cwd)
+      if (selection.excludedAll) return null
       const snapshot = await this.store.capture({
         cwd,
         sessionId: record.sessionId,
         checkpointId,
         previousTree: record.beforeCheckpoint?.snapshot?.tree ?? record.lastTree,
+        excludePaths: selection.excludePaths,
         signal: this.lifetime?.signal,
       })
-      const result = { checkpointId, snapshot: { tree: snapshot.tree, cwd: snapshot.cwd, repoId: snapshot.repoId }, files: snapshot.files }
+      const result = {
+        checkpointId,
+        snapshot: { tree: snapshot.tree, cwd: snapshot.cwd, repoId: snapshot.repoId, excludePaths: selection.excludePaths },
+        files: snapshot.files,
+      }
       record.afterSnapshot = result
       return result
     })().catch((error) => {
@@ -341,11 +431,18 @@ export class TimebackService {
     const sessionId = String(input.session.id)
     await this.registry.ensureSession({ sessionId, cwd: input.cwd })
     const checkpointId = `cp-${randomUUID()}`
+    const selection = Array.isArray(input.excludePaths)
+      ? { ...(await this.selectionFor(input.cwd)), excludePaths: input.excludePaths, excludedAll: false }
+      : await this.selectionFor(input.cwd)
+    if (selection.excludedAll) {
+      throw new TimebackError('当前工作区没有选中任何要记录的路径', 'timeback/selection-empty')
+    }
     const snapshot = await this.store.capture({
       cwd: input.cwd,
       sessionId,
       checkpointId,
       previousTree: input.previousTree,
+      excludePaths: selection.excludePaths,
       signal: this.lifetime?.signal,
     })
     const checkpoint = await this.registry.addCheckpoint(sessionId, {
@@ -355,7 +452,7 @@ export class TimebackService {
       seq: input.seq,
       label: input.label,
       prompt: input.prompt,
-      snapshot: { tree: snapshot.tree, cwd: snapshot.cwd, repoId: snapshot.repoId },
+      snapshot: { tree: snapshot.tree, cwd: snapshot.cwd, repoId: snapshot.repoId, excludePaths: selection.excludePaths },
       files: snapshot.files,
       boardVersion: this.notes?.version ?? null,
     })
@@ -583,6 +680,7 @@ export class TimebackService {
       const workingSession = this.liveSession(sessionId)
       if (!workingSession) throw new TimebackError('源会话未打开，无法获取当前工作区状态；请先打开该会话再回退文件', 'timeback/source-closed')
       const record = this.records.get(sessionId)
+      const checkpointSelection = Array.isArray(checkpoint.snapshot?.excludePaths) ? checkpoint.snapshot.excludePaths : []
       try {
         safety = await this.capture({
           session: workingSession,
@@ -593,6 +691,7 @@ export class TimebackService {
           label: null,
           prompt: null,
           previousTree: record?.lastTree ?? null,
+          excludePaths: checkpointSelection,
         })
       } catch (error) {
         const wrapped = this.toUserError(error)
@@ -603,6 +702,7 @@ export class TimebackService {
         cwd,
         targetTree: checkpoint.snapshot.tree,
         currentTree: safety?.snapshot?.tree,
+        excludePaths: checkpointSelection,
         deleteExtra: this.config.restoreDeletesExtra,
         signal: this.lifetime?.signal,
       })

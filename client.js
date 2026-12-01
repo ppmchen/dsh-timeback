@@ -202,6 +202,11 @@ window.__ModuleLoader__.load({
         'panel.workspaceEnabled': '已开启此工作区的自动记录',
         'panel.workspaceDisabled': '已关闭此工作区的自动记录',
         'panel.workspaceStillOn': '操作已提交，但该目录仍被其它记录设置覆盖；请在上方已开启列表里取消对应路径。',
+        'panel.selectAllHint': '只记录勾选的文件夹和文件',
+        'panel.selectedCount': '已选择 {selected} / {total} 项（文件夹包含其内部文件）',
+        'panel.selectNothing': '没有选择任何路径，不会创建文件快照',
+        'panel.pathsLoading': '正在读取工作区文件…',
+        'panel.pathsFailed': '读取工作区文件失败：{error}',
         'panel.emptyNotRecording': '此工作区尚未开启记录。勾选上方的「记录此工作区并保存文件快照」后，之后的回合才会保存检查点。',
         'view.tree': '树视图',
         'view.list': '列表视图',
@@ -428,8 +433,8 @@ window.__ModuleLoader__.load({
         'guide.boardTitle': 'Notes board',
         'guide.boardDescription': 'Global Markdown notes: write manually or from the session; rewinds roll them back too.',
         'panel.recording': 'Recording',
-        'panel.recordThis': 'Record this workspace and keep file snapshots',
-        'panel.recordThisHint': 'Applies to the workspace directory and its subdirectories: a parent opt-in is inherited; unchecking in a subdirectory opts that subdirectory out without affecting the parent.',
+        'panel.recordThis': 'Select all',
+        'panel.recordThisHint': 'Check Select all to record the whole workspace; uncheck folders/files below to record only the selected parts.',
         'panel.recordOff': 'Not recording',
         'panel.recordOn': 'Recording',
         'panel.recordAll': 'Plugin config capture=all records every workspace automatically',
@@ -442,6 +447,16 @@ window.__ModuleLoader__.load({
         'panel.disableThis': 'Turn off',
         'panel.workspaceEnabled': 'Recording enabled for this workspace',
         'panel.workspaceDisabled': 'Recording disabled for this workspace',
+        'panel.selectAllHint': '只记录勾选的文件夹和文件',
+        'panel.selectedCount': '已选择 {selected} / {total} 项（文件夹包含其内部文件）',
+        'panel.selectNothing': '没有选择任何路径，不会创建文件快照',
+        'panel.pathsLoading': '正在读取工作区文件…',
+        'panel.pathsFailed': '读取工作区文件失败：{error}',
+        'panel.selectAllHint': 'Only selected folders/files are recorded',
+        'panel.selectedCount': '{selected} / {total} selected (a folder includes its contents)',
+        'panel.selectNothing': 'No paths selected; no file snapshots will be created',
+        'panel.pathsLoading': 'Reading workspace files…',
+        'panel.pathsFailed': 'Cannot read workspace files: {error}',
         'panel.emptyNotRecording': 'Recording is off for this workspace. Check “Record this workspace and keep file snapshots” above to save checkpoints from later turns.',
         'view.tree': 'Tree',
         'view.list': 'List',
@@ -534,6 +549,15 @@ window.__ModuleLoader__.load({
 .tb-btn.primary{border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff)}
 .tb-btn.danger{border-color:var(--dsw-alias-state-warning-primary,rgba(240,178,62,.5));color:var(--dsw-alias-state-warning-primary,#f0b23e)}
 .tb-body{flex:1;min-height:120px;overflow:auto;padding:10px 12px 28px;display:flex;flex-direction:column;gap:8px}
+.tb-ws-select{display:flex;flex-direction:column;gap:5px;margin:3px 0 4px}
+.tb-ws-master{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-label-primary,#e6e6e6)}
+.tb-ws-count{font-size:11px;color:var(--dsw-alias-label-secondary,#9aa0a6)}
+.tb-ws-tree{max-height:230px;overflow:auto;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:6px;padding:3px;background:var(--dsw-alias-bg-base,#16181d)}
+.tb-ws-node{display:flex;align-items:center;gap:5px;padding:2px 5px;border-radius:4px;font-size:11.5px;color:var(--dsw-alias-label-primary,#e6e6e6);cursor:pointer;white-space:nowrap;user-select:none}
+.tb-ws-node:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.07))}
+.tb-ws-node.disabled{opacity:.45;cursor:not-allowed}
+.tb-ws-node .tb-ws-folder{opacity:.85}
+.tb-ws{}
 .tb-ws{border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:9px;padding:8px 10px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.03));display:flex;flex-direction:column;gap:6px}
 .tb-ws-row{display:flex;align-items:flex-start;gap:8px;cursor:pointer}
 .tb-ws-row.disabled{cursor:default;opacity:.65}
@@ -2409,7 +2433,7 @@ window.__ModuleLoader__.load({
                 ),
               )
             : null,
-          renderWorkspaceSection({ workspace: data?.workspace, gitOff, busy, t, toggleWorkspace }),
+          renderWorkspaceSection({ workspace: data?.workspace, gitOff, busy, t, toggleWorkspace, sessionId, onWorkspaceChanged: () => setTick((value) => value + 1) }),
           gitOff ? h('p', { className: 'tb-note' }, t('panel.noGit')) : h('p', { className: 'tb-note' }, t('panel.warning')),
           state.error ? h('div', { className: 'tb-feedback err', role: 'alert' }, `${t('panel.error')}: ${state.error}`) : null,
           state.loading && !data ? h('div', { className: 'tb-empty' }, t('panel.loading')) : null,
@@ -2538,8 +2562,167 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** 全选 + folder/file checkbox selector for per-workspace snapshots. */
+    function WorkspacePathSelector(props) {
+      const t = typeof props?.t === 'function' ? props.t : (key) => key
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      const workspace = props?.workspace || null
+      const cwd = workspace?.cwd || ''
+      const [state, setState] = React.useState({ loading: true, entries: [], excludePaths: [], error: '', saving: false })
+      const masterRef = React.useRef(null)
+      const workspaceEnabled = workspace?.enabled === true
+      const selectable = workspace?.mode === 'workspace' && workspace?.exists !== false && Boolean(cwd)
+
+      const load = async () => {
+        if (!sessionId && !cwd) return
+        setState((previous) => ({ ...previous, loading: true, error: '' }))
+        try {
+          const body = await request('action', {
+            method: 'POST',
+            body: { action: 'workspace-tree', ...(sessionId ? { sessionId } : {}), ...(cwd ? { cwd } : {}) },
+          })
+          setState({
+            loading: false,
+            entries: Array.isArray(body.entries) ? body.entries : [],
+            excludePaths: Array.isArray(body.excludePaths) ? body.excludePaths : [],
+            error: '',
+            saving: false,
+          })
+        } catch (error) {
+          setState((previous) => ({ ...previous, loading: false, error: error?.message || String(error) }))
+        }
+      }
+
+      React.useEffect(() => {
+        load()
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [sessionId, cwd, workspaceEnabled])
+
+      React.useEffect(() => {
+        if (!masterRef.current) return
+        const excluded = (entry) => state.excludePaths.some((value) => entry.path === value || entry.path.startsWith(`${value}/`))
+        const selected = state.entries.filter((entry) => !excluded(entry)).length
+        masterRef.current.indeterminate = workspaceEnabled && state.excludePaths.length > 0 && selected > 0
+      }, [state.excludePaths, state.entries, workspaceEnabled])
+
+      const savePaths = async (excludePaths) => {
+        if (state.saving) return
+        setState((previous) => ({ ...previous, saving: true, error: '' }))
+        try {
+          const body = await request('action', {
+            method: 'POST',
+            body: {
+              action: 'set-workspace-paths',
+              ...(sessionId ? { sessionId } : {}),
+              ...(cwd ? { cwd } : {}),
+              excludePaths,
+            },
+          })
+          const nextExcludes = Array.isArray(body.workspace?.excludePaths) ? body.workspace.excludePaths : excludePaths
+          setState((previous) => ({ ...previous, excludePaths: nextExcludes, saving: false }))
+          if (typeof props?.onChanged === 'function') props.onChanged(body.workspace)
+        } catch (error) {
+          setState((previous) => ({ ...previous, saving: false, error: error?.message || String(error) }))
+        }
+      }
+
+      const setEnabled = async (enabled) => {
+        if (state.saving) return
+        setState((previous) => ({ ...previous, saving: true, error: '' }))
+        try {
+          await request('action', {
+            method: 'POST',
+            body: {
+              action: 'set-workspace',
+              ...(sessionId ? { sessionId } : {}),
+              ...(cwd ? { cwd } : {}),
+              enabled,
+            },
+          })
+          if (enabled) {
+            await savePaths([])
+          } else {
+            setState((previous) => ({ ...previous, saving: false }))
+            if (typeof props?.onChanged === 'function') props.onChanged(null)
+          }
+        } catch (error) {
+          setState((previous) => ({ ...previous, saving: false, error: error?.message || String(error) }))
+        }
+      }
+
+      const toggleEntry = async (entry, checked) => {
+        if (state.excludePaths.includes(entry.path)) {
+          await savePaths(state.excludePaths.filter((value) => value !== entry.path))
+        } else {
+          const next = state.excludePaths
+            .filter((value) => value !== entry.path && !value.startsWith(`${entry.path}/`))
+            .concat(checked ? [] : [entry.path])
+          await savePaths(next)
+        }
+      }
+
+      const entries = state.entries
+      const excludes = state.excludePaths
+      const excludedByAncestor = (entry) => excludes.some((value) => entry.path.startsWith(`${value}/`))
+      const selectedCount = entries.filter((entry) => !excludedByAncestor(entry) && !excludes.includes(entry.path)).length
+      const masterDisabled = !selectable || state.loading || state.saving
+      return h(
+        'div',
+        { className: 'tb-ws-select' },
+        h(
+          'label',
+          { className: 'tb-ws-master' },
+          h('input', {
+            ref: masterRef,
+            type: 'checkbox',
+            checked: workspaceEnabled && excludes.length === 0,
+            disabled: masterDisabled,
+            'aria-label': t('panel.recordThis'),
+            onChange: (event) => setEnabled(event.target.checked),
+          }),
+          h('span', null, t('panel.recordThis')),
+          h('span', { className: 'tb-ws-count' }, t('panel.selectAllHint')),
+        ),
+        state.loading
+          ? h('span', { className: 'tb-ws-hint' }, t('panel.pathsLoading'))
+          : state.error
+            ? h('span', { className: 'tb-ws-hint err' }, format(t('panel.pathsFailed'), { error: state.error }))
+            : [
+                h(
+                  'span',
+                  { className: 'tb-ws-count' },
+                  format(t('panel.selectedCount'), { selected: selectedCount, total: entries.length }),
+                  workspaceEnabled && selectedCount === 0 ? ` · ${t('panel.selectNothing')}` : '',
+                ),
+                h(
+                  'div',
+                  { className: 'tb-ws-tree' },
+                  ...entries.map((entry) => {
+                    const inherited = excludedByAncestor(entry)
+                    const excluded = excludes.includes(entry.path)
+                    const checked = !inherited && !excluded
+                    const disabled = inherited || !workspaceEnabled || state.saving
+                    const depth = entry.path.split('/').length - 1
+                    return h(
+                      'label',
+                      { key: entry.path, className: `tb-ws-node${disabled ? ' disabled' : ''}`, title: entry.path, style: { paddingLeft: 5 + depth * 14 } },
+                      h('input', {
+                        type: 'checkbox',
+                        checked,
+                        disabled,
+                        onChange: (event) => toggleEntry(entry, event.target.checked),
+                      }),
+                      h('span', { className: 'tb-ws-folder' }, entry.type === 'dir' ? '📁' : '📄'),
+                      h('span', null, entry.path),
+                    )
+                  }),
+                ),
+              ],
+      )
+    }
+
     /** Draw the per-workspace recording switch and the enabled-workspace list. */
-    function renderWorkspaceSection({ workspace, gitOff, busy, t, toggleWorkspace }) {
+    function renderWorkspaceSection({ workspace, gitOff, busy, t, toggleWorkspace, sessionId, onWorkspaceChanged }) {
       if (!workspace) return null
       const cwd = workspace.cwd
       const mode = workspace.mode
@@ -2558,17 +2741,8 @@ window.__ModuleLoader__.load({
         'div',
         { className: 'tb-ws' },
         h(
-          'label',
-          { className: `tb-ws-row${canToggle ? '' : ' disabled'}`, title: reason },
-          h('input', {
-            type: 'checkbox',
-            checked,
-            disabled: !canToggle,
-            'aria-label': t('panel.recordThis'),
-            onChange: (event) => {
-              if (canToggle) toggleWorkspace(event.target.checked)
-            },
-          }),
+          'div',
+          { className: 'tb-ws-row', title: reason },
           h(
             'span',
             { className: 'tb-ws-text' },
@@ -2577,6 +2751,14 @@ window.__ModuleLoader__.load({
             h('span', { className: 'tb-ws-hint' }, reason),
           ),
         ),
+        mode === 'workspace' && cwd
+          ? h(WorkspacePathSelector, {
+              sessionId,
+              workspace,
+              t,
+              onChanged: typeof onWorkspaceChanged === 'function' ? onWorkspaceChanged : undefined,
+            })
+          : null,
         mode === 'workspace' && workspace.enabledWorkspaces?.length > 0
           ? h(
               'div',
@@ -4999,6 +5181,7 @@ window.__ModuleLoader__.load({
       window.__TIMEBACK_TEST__.stripMarkdown = stripMarkdown
       window.__TIMEBACK_TEST__.boardEdgePath = boardEdgePath
       window.__TIMEBACK_TEST__.MarkdownEditor = MarkdownEditor
+      window.__TIMEBACK_TEST__.WorkspacePathSelector = WorkspacePathSelector
       window.__TIMEBACK_TEST__.markdownToEditorHtml = markdownToEditorHtml
       window.__TIMEBACK_TEST__.domToMarkdown = domToMarkdown
     }

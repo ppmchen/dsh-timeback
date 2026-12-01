@@ -140,3 +140,17 @@ test('disabling a workspace removes it and clears capture errors inside it', asy
   assert.deepEqual(registry.workspaces(), [])
   assert.equal(registry.session('session-inside').captureError, null)
 })
+
+test('workspace path selection normalizes, persists and collapses descendants', async () => {
+  const dir = path.join(dataDir, 'selection')
+  const registry = new CheckpointRegistry({ dataDir: dir })
+  await registry.setWorkspaceEnabled('/tmp/ws', true)
+  await registry.setWorkspaceExcludePaths('/tmp/ws', ['src', 'src/nested', './docs/', '../evil', '/abs', 'a\\b', 'src'])
+  const reloaded = new CheckpointRegistry({ dataDir: dir })
+  await reloaded.open()
+  assert.deepEqual(reloaded.workspaceSelection('/tmp/ws').excludePaths, ['a/b', 'docs', 'src'])
+  assert.deepEqual(reloaded.workspaceSelection('/tmp/ws/sub').excludePaths, ['a/b', 'docs', 'src'])
+  assert.deepEqual(reloaded.workspaceSelection('/tmp/other').excludePaths, [])
+  await reloaded.setWorkspaceExcludePaths('/tmp/ws', [])
+  assert.deepEqual((await reloaded.workspaceSelection('/tmp/ws')).excludePaths, [])
+})

@@ -271,3 +271,53 @@ test('a missing workspace path is refused with a stable code', async () => {
   assert.equal(missing.status, 400)
   assert.equal(missing.body.code, 'timeback/workspace-missing')
 })
+
+test('workspace tree lists all entries and path exclude selection persists', async () => {
+  await fs.mkdir(path.join(workspaceDir, 'sub'), { recursive: true })
+  await fs.writeFile(path.join(workspaceDir, 'sub', 'b.txt'), 'b\n')
+  const tree = await call('POST', '/timeback/api/action', { action: 'workspace-tree', sessionId: 'session-optin' })
+  assert.equal(tree.status, 200)
+  assert.equal(tree.body.ok, true)
+  const paths = tree.body.entries.map((entry) => entry.path)
+  assert.ok(paths.includes('a.txt'))
+  assert.ok(paths.includes('sub') && paths.includes('sub/b.txt'))
+
+  const saved = await call('POST', '/timeback/api/action', {
+    action: 'set-workspace-paths',
+    sessionId: 'session-optin',
+    excludePaths: ['sub', 'sub/b.txt', '../evil'],
+  })
+  assert.equal(saved.status, 200)
+  assert.deepEqual(saved.body.workspace.excludePaths, ['sub'])
+  assert.equal(saved.body.workspace.enabled, true)
+
+  const reloaded = await call('POST', '/timeback/api/action', { action: 'workspace-tree', sessionId: 'session-optin' })
+  assert.deepEqual(reloaded.body.excludePaths, ['sub'])
+
+  // Clearing the selection records everything again for later tests.
+  const cleared = await call('POST', '/timeback/api/action', {
+    action: 'set-workspace-paths',
+    sessionId: 'session-optin',
+    excludePaths: [],
+  })
+  assert.deepEqual(cleared.body.workspace.excludePaths, [])
+})
+
+test('turn checkpoints record only the selected workspace paths', async () => {
+  const saved = await call('POST', '/timeback/api/action', {
+    action: 'set-workspace-paths',
+    sessionId: 'session-optin',
+    excludePaths: ['sub'],
+  })
+  assert.equal(saved.status, 200)
+  assert.deepEqual(saved.body.workspace.excludePaths, ['sub'])
+
+  await runTurn(6, 'sub/b.txt', 'excluded change\n')
+  const after = await waitFor(async () => {
+    const registry = await readRegistry()
+    const checkpoints = registry?.sessions?.['session-optin']?.checkpoints ?? []
+    return checkpoints.find((checkpoint) => checkpoint.turn === 6 && checkpoint.phase === 'after')
+  })
+  assert.deepEqual(after.snapshot.excludePaths, ['sub'])
+  assert.equal(after.files, null, 'changes inside an excluded folder create no diff')
+})

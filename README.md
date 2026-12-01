@@ -78,7 +78,8 @@ files:        s0  s1  s2  s3     │          └─ C′   (new branch, context
   the flat list view for long histories.
 - **Three ways in**: the composer row pill “⏱ 时间回溯”, the clock button in the
   conversation header, and the guide entry in the right sidebar. All three open
-  the panel; the panel's first card is the per-workspace recording switch.
+  the panel; the panel's first card is the per-workspace **全选** switch and the
+folder/file selection tree for that workspace.
 - **Model tools**: `timeback_tree`, `timeback_checkpoint`, `timeback_rewind`, so the
   agent can inspect its own checkpoints and self-correct when asked.
 - The map is a pannable/zoomable canvas of cards: a lane per branch Session, one

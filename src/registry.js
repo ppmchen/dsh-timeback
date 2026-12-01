@@ -36,6 +36,30 @@ export function workspaceContains(root, cwd) {
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
 }
 
+/** Normalize user-picked excluded paths: repo-relative, POSIX, ancestor-collapsed. */
+export function normalizeExcludePaths(list) {
+  if (!Array.isArray(list)) return []
+  const seen = new Set()
+  const paths = []
+  for (const raw of list.slice(0, 1000)) {
+    if (typeof raw !== 'string' || raw === '') continue
+    const normalized = raw.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '')
+    if (!isSafeExclude(normalized)) continue
+    if (seen.has(normalized)) continue
+    seen.add(normalized)
+    paths.push(normalized)
+  }
+  // A parent exclusion already covers descendants.
+  return paths.filter((candidate) => !paths.some((other) => other !== candidate && (candidate === other || candidate.startsWith(`${other}/`)))).sort()
+}
+
+/** Whether a workspace-relative exclusion path is safe to pass to git. */
+function isSafeExclude(value) {
+  if (!value || value.startsWith('/') || value.startsWith(':')) return false
+  if (/^[A-Za-z]:[\\/]/.test(value)) return false
+  return !value.split('/').some((segment) => segment === '..' || segment === '')
+}
+
 /** One registry failure with a stable code for the UI. */
 export class RegistryError extends Error {
   constructor(message, code = 'registry/failed') {
@@ -242,6 +266,38 @@ export class CheckpointRegistry {
   }
 
   /**
+   * Recording selection for the enabled workspace root covering `cwd`.
+   * @param cwd - absolute directory.
+   * @returns {{root: string|null, excludePaths: string[]}}
+   */
+  workspaceSelection(cwd) {
+    const key = workspaceKey(cwd)
+    let root = null
+    for (const workspacePath of Object.keys(this.state?.workspaces ?? {})) {
+      if (!workspaceContains(workspacePath, key)) continue
+      if (root === null || workspacePath.length > root.length) root = workspacePath
+    }
+    if (root === null) return { root: null, excludePaths: [] }
+    return { root, excludePaths: [...(this.state?.workspaces?.[root]?.excludePaths ?? [])] }
+  }
+
+  /**
+   * Persist which paths of an enabled workspace are excluded from snapshots.
+   * @param cwd - absolute directory.
+   * @param excludePaths - workspace-relative paths to exclude (empty = all).
+   * @returns {Promise<{path: string, excludePaths: string[]}>}
+   */
+  async setWorkspaceExcludePaths(cwd, excludePaths) {
+    await this.open()
+    const key = workspaceKey(cwd)
+    this.state.workspaces ||= {}
+    if (!this.state.workspaces[key]) this.state.workspaces[key] = { enabledAt: this.now() }
+    this.state.workspaces[key].excludePaths = normalizeExcludePaths(excludePaths)
+    await this.flush()
+    return { path: key, excludePaths: [...this.state.workspaces[key].excludePaths] }
+  }
+
+  /**
    * The most specific recording policy that covers `cwd`: the longest matching
    * enabled root or explicitly disabled subdirectory.
    * @returns {{path: string, enabled: boolean}|null}
@@ -354,6 +410,9 @@ function normalizeState(parsed) {
         continue
       }
       if (!record || typeof record !== 'object') map[workspacePath] = map === state.workspaces ? { enabledAt: Date.now() } : { disabledAt: Date.now() }
+    }
+    for (const record of Object.values(state.workspaces)) {
+      record.excludePaths = normalizeExcludePaths(record.excludePaths)
     }
   }
   // A path cannot be both enabled and excluded; latest write wins on load.

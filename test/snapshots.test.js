@@ -74,6 +74,40 @@ test('capture then restore rewinds additions, edits, deletions, symlinks and mod
   assert.equal(again.tree, first.tree)
 })
 
+
+test('capture and restore honor selected paths', async () => {
+  const cwd = await workspace('ws-selection')
+  // Exclude src from the snapshot; a full capture would otherwise leave stale
+  // entries in the private index.
+  const first = await store.capture({ cwd, sessionId: 'session-sel', checkpointId: 'cp-1', excludePaths: ['src'] })
+  const all = await store.capture({ cwd, sessionId: 'session-sel', checkpointId: 'cp-full' })
+  assert.notEqual(first.tree, all.tree, 'filtered tree differs from the full tree')
+
+  // Changes inside the excluded folder do not appear in filtered snapshots.
+  await fs.writeFile(path.join(cwd, 'src', 'b.txt'), 'changed\n')
+  const second = await store.capture({
+    cwd,
+    sessionId: 'session-sel',
+    checkpointId: 'cp-2',
+    previousTree: first.tree,
+    excludePaths: ['src'],
+  })
+  assert.equal(second.files, null, 'excluded changes produce no diff')
+  assert.equal(second.tree, first.tree)
+
+  // Restoring the filtered snapshot must not touch the excluded folder or its
+  // files, while selected paths are restored/deleted normally.
+  await fs.writeFile(path.join(cwd, 'a.txt'), 'edited\n')
+  await fs.writeFile(path.join(cwd, 'added.txt'), 'added\n')
+  await fs.rm(path.join(cwd, 'run.sh'))
+  const restored = await store.restore({ cwd, targetTree: first.tree, excludePaths: ['src'] })
+  assert.equal(restored.noop, false)
+  assert.equal(await read(path.join(cwd, 'a.txt')), 'hello\n')
+  assert.equal(await read(path.join(cwd, 'src', 'b.txt')), 'changed\n', 'excluded folder is untouched')
+  assert.equal(await read(path.join(cwd, 'run.sh')), '#!/bin/sh\necho hi\n')
+  await assert.rejects(fs.stat(path.join(cwd, 'added.txt')), { code: 'ENOENT' })
+})
+
 test('restore with deleteExtra false keeps files created after the snapshot', async () => {
   const cwd = await workspace('ws2')
   const first = await store.capture({ cwd, sessionId: 'session-b', checkpointId: 'cp-1' })
