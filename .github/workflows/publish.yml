@@ -1,0 +1,39 @@
+name: publish
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # OIDC token for npm trusted publishing
+
+jobs:
+  npm:
+    runs-on: ubuntu-latest
+    environment: npm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Verify release tag matches package.json
+        if: startsWith(github.ref_name, 'v')
+        run: |
+          node -e "
+            const pkg = require('./package.json');
+            const tag = process.env.GITHUB_REF_NAME;
+            if (tag !== 'v' + pkg.version) {
+              console.error('Release tag ' + tag + ' does not match package.json ' + pkg.version);
+              process.exit(1);
+            }
+          "
+      - name: Unit and contract tests
+        run: node --test --test-concurrency=1 test/*.test.js
+      # No NODE_AUTH_TOKEN: npm exchanges the GitHub OIDC token for a
+      # short-lived publish credential via the trusted publisher configured on
+      # https://www.npmjs.com/package/dsh-timeback/access
+      - name: Publish with provenance
+        run: npm publish --provenance

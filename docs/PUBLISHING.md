@@ -161,6 +161,47 @@ DSH 没有官方中央商店；Discover 读取的是 format-1 JSON 索引，实�
 
    然后用户在 `Plugins → Discover → Index sources` 添加该 URL 即可。
 
+## 5.5 Trusted Publishing（GitHub OIDC，推荐用于后续发版）
+
+首次发布（0.6.0）已经手动完成。之后建议把发布交给 GitHub Actions OIDC，工作流里
+**不再需要任何 npm token**，npm 会用 OIDC 换一个短期的发布凭证。
+
+仓库里已带 [`.github/workflows/publish.yml`](../.github/workflows/publish.yml)：
+`release: published` 或手动 `workflow_dispatch` 触发，`permissions.id-token: write`，
+跑测试后执行 `npm publish --provenance`，没有 `NODE_AUTH_TOKEN`。
+
+在 npm 侧一次性配置：
+
+1. 打开 <https://www.npmjs.com/package/dsh-timeback/access>（或包页面 → Settings →
+   **Trusted Publishers**）
+2. **Add publisher** → 选 **GitHub Actions**
+3. 填：
+   - Organization or user: `ppmchen`
+   - Repository: `dsh-timeback`
+   - Workflow filename: `publish.yml`（只写文件名，不带路径）
+   - Environment: `npm`（与 workflow 里的 `environment: npm` 一致；不设环境名也可以，但两边必须一致）
+4. 保存时按提示完成 2FA（你的安全密钥）
+
+之后每次发版：
+
+```bash
+# 1) 同步版本：package.json version 与 client.js BUILD（如 0.6.1 / '0.6.1+xxx'）
+node --test test/*.test.js
+git add -A && git commit -m "release: 0.6.1"
+git push
+
+# 2) 打 tag 并创建 GitHub Release（publish release，不是 draft）
+git tag v0.6.1 && git push origin v0.6.1
+# 在 GitHub → Releases → Draft a new release → 选择 v0.6.1 → Publish release
+
+# 3) workflow 自动跑测试并 npm publish --provenance
+```
+
+可在 npm 包页面看到 **Provenance** 徽章；安装侧可用 `npm audit signatures` 验证签名。
+
+注意：同一个版本号不能重复发布；发布前务必先 bump 版本。首次配置 Trusted Publisher 后，
+建议把旧的发布 token（如果有）在 npm → Access Tokens 里撤销。
+
 ## 6. 发布前检查清单
 
 - [ ] `node --test test/*.test.js` 全绿（当前 40 个）
