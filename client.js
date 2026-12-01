@@ -619,7 +619,7 @@ window.__ModuleLoader__.load({
 .tb-board-canvas.draw .tb-sticky-resize{cursor:nwse-resize}
 .tb-board-canvas.select:active{cursor:grabbing}
 .tb-board-world{position:relative;flex:none}
-.tb-board-stage{position:absolute;left:0;top:0;transform-origin:0 0;background-color:var(--dsw-alias-bg-base,#16181d);background-image:linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px);background-size:22px 22px,22px 22px,110px 110px,110px 110px}
+.tb-board-stage{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;background-color:var(--dsw-alias-bg-base,#16181d);background-image:linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px);background-size:22px 22px,22px 22px,110px 110px,110px 110px}
 .tb-board-bgdraw{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
 .tb-sticky{position:absolute;width:232px;height:176px;min-width:160px;min-height:120px;box-sizing:border-box;border-radius:5px;padding:8px 9px;display:flex;flex-direction:column;gap:5px;color:#2a2418;box-shadow:0 6px 16px rgba(0,0,0,.28);border:1px solid rgba(0,0,0,.18);overflow:hidden;cursor:grab;user-select:none}
 .tb-sticky:active{cursor:grabbing}
@@ -3131,6 +3131,8 @@ window.__ModuleLoader__.load({
       const [zoom, setZoom] = React.useState(1)
       const zoomRef = React.useRef(zoom)
       zoomRef.current = zoom
+      const zoomAnchorRef = React.useRef(null)
+      const wheelRef = React.useRef({ frame: 0, target: null, pointer: null })
       const [drawOnSticky, setDrawOnSticky] = React.useState(() => {
         try {
           return window.localStorage.getItem('dsh-timeback:board-draw-on-sticky') !== '0'
@@ -3185,15 +3187,24 @@ window.__ModuleLoader__.load({
         const localY = Number.isFinite(clientY) ? clientY - rect.top : viewport.clientHeight / 2
         const contentX = (viewport.scrollLeft + localX) / zoomRef.current
         const contentY = (viewport.scrollTop + localY) / zoomRef.current
+        zoomAnchorRef.current = { contentX, contentY, localX, localY }
         setZoom(clamped)
         zoomRef.current = clamped
-        window.requestAnimationFrame(() => {
-          const currentViewport = viewportRef.current
-          if (!currentViewport) return
-          currentViewport.scrollLeft = Math.max(0, contentX * clamped - localX)
-          currentViewport.scrollTop = Math.max(0, contentY * clamped - localY)
-        })
       }
+
+      // Scroll correction must happen before paint, otherwise the frame in which
+      // the transform changes but the scroll does not yet shows a visible jump
+      // (the "flicker" during wheel zoom).
+      React.useLayoutEffect(() => {
+        const pending = zoomAnchorRef.current
+        if (!pending) return
+        zoomAnchorRef.current = null
+        const viewport = viewportRef.current
+        if (!viewport) return
+        const scale = zoomRef.current || 1
+        viewport.scrollLeft = Math.max(0, pending.contentX * scale - pending.localX)
+        viewport.scrollTop = Math.max(0, pending.contentY * scale - pending.localY)
+      }, [zoom])
 
       const zoomBy = (factor) => {
         const viewport = viewportRef.current
@@ -3206,14 +3217,33 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         const viewport = viewportRef.current
         if (!viewport) return undefined
+        const flushWheel = () => {
+          const state = wheelRef.current
+          state.frame = 0
+          const target = state.target
+          const pointer = state.pointer
+          state.target = null
+          if (target === null) return
+          applyZoom(target, pointer?.x, pointer?.y)
+        }
         const onWheel = (event) => {
           if (!(event.ctrlKey || event.metaKey)) return
           event.preventDefault()
+          const state = wheelRef.current
           const factor = event.deltaY < 0 ? 1.12 : 1 / 1.12
-          applyZoom(zoomRef.current * factor, event.clientX, event.clientY)
+          const base = state.target ?? zoomRef.current
+          state.target = Math.min(3, Math.max(0.2, base * factor))
+          state.pointer = { x: event.clientX, y: event.clientY }
+          if (state.frame === 0) state.frame = window.requestAnimationFrame(flushWheel)
         }
         viewport.addEventListener('wheel', onWheel, { passive: false })
-        return () => viewport.removeEventListener('wheel', onWheel)
+        return () => {
+          viewport.removeEventListener('wheel', onWheel)
+          if (wheelRef.current.frame !== 0) {
+            window.cancelAnimationFrame(wheelRef.current.frame)
+            wheelRef.current.frame = 0
+          }
+        }
       }, [state.board])
 
       /** Fit every note/stroke into view: pick a zoom and scroll offset. */
@@ -3252,6 +3282,7 @@ window.__ModuleLoader__.load({
         const spanX = Math.max(120, maxX - minX)
         const spanY = Math.max(120, maxY - minY)
         const nextZoom = Math.min(1.6, Math.max(0.2, Math.min((viewport.clientWidth - 40) / spanX, (viewport.clientHeight - 40) / spanY)))
+        zoomAnchorRef.current = null
         setZoom(nextZoom)
         zoomRef.current = nextZoom
         const centerX = (minX + maxX) / 2

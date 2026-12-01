@@ -49,6 +49,9 @@ function hookRuntime() {
     useEffect() {
       hookIndex += 1
     },
+    useLayoutEffect() {
+      hookIndex += 1
+    },
     useCallback(fn) {
       hookIndex += 1
       return fn
@@ -753,7 +756,7 @@ test('the global board page lists notes and creates a note', async () => {
   assert.equal(saveBody.action, 'note-save')
   assert.equal(saveBody.body, '# Fresh note')
 
-  assert.equal(runtime.hookCount, 35)
+  assert.equal(runtime.hookCount, 38)
 })
 
 test('cards show a Markdown note and the editor saves it', async () => {
