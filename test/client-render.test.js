@@ -811,36 +811,75 @@ test('cards show a Markdown note and the editor saves it', async () => {
 })
 
 
-test('Markdown editor has a formatting toolbar and block preview', () => {
+test('Markdown editor is WYSIWYG with a formatting toolbar, colour and preview', () => {
   const { runtime, testApi } = loadPanel()
-  let captured = '# Title\n\n- **bold** item'
+  let captured = '# 标题\n\n- **你好**\n\n<span style="color:#ff6600">彩色</span>'
   const render = () => renderComponent(runtime, testApi.MarkdownEditor, { value: captured, onChange: (next) => { captured = next }, t })
-  const tree = render().tree
-  const text = textOf(tree).join(' ')
-  const titles = elementsOf(tree).filter((el) => el.type === 'button').map((el) => String(el.props?.title || ''))
-  // toolbar buttons carry the format names as titles; modes are visible tabs
-  for (const key of ['md.bold', 'md.italic', 'md.codeBlock', 'md.bullet', 'md.numbered', 'md.quote', 'md.link', 'md.hr']) {
-    assert.ok(titles.includes(key), `${key} toolbar button rendered`)
+  let tree = render().tree
+  const buttonTitles = elementsOf(tree).filter((el) => el.type === 'button').map((el) => String(el.props?.title || ''))
+  for (const key of ['md.bold', 'md.italic', 'md.strike', 'md.inlineCode', 'md.codeBlock', 'md.bullet', 'md.numbered', 'md.task', 'md.quote', 'md.link', 'md.hr']) {
+    assert.ok(buttonTitles.includes(key), `${key} toolbar button rendered`)
   }
-  for (const key of ['md.edit', 'md.split', 'md.preview']) {
-    assert.ok(text.includes(key), `${key} mode tab rendered`)
-  }
-  // block-by-block preview with line anchors
-  assert.ok(text.includes('L1') && text.includes('L3'), 'preview blocks carry source line numbers')
-  assert.ok(text.includes('Title') && text.includes('bold'), 'preview renders the Markdown')
-  const source = elementsOf(tree).find((el) => el.type === 'textarea')
-  assert.ok(source, 'source textarea rendered in split mode')
-  assert.equal(source.props.value, captured)
+  assert.ok(buttonTitles.some((title) => title.startsWith('md.color')), 'text-colour controls rendered')
+  const modeText = textOf(tree).join(' ')
+  for (const key of ['md.rich', 'md.source', 'md.preview']) assert.ok(modeText.includes(key), `${key} mode tab rendered`)
 
-  // Toolbar actions mutate the Markdown through onChange (no DOM selection here).
+  // WYSIWYG is the default: one editable document, no separate textarea/block preview.
+  const rich = elementsOf(tree).find((el) => el.props?.contentEditable === true)
+  assert.ok(rich, 'contenteditable rich document rendered')
+  assert.ok(String(rich.props.className || '').includes('tb-md-rich'))
+  assert.ok(!elementsOf(tree).some((el) => el.type === 'textarea'), 'no raw textarea in rich mode')
+  assert.ok(!modeText.includes('L1'), 'no block line labels')
+
+  // Source tab keeps the Markdown editing helpers.
+  const sourceTab = elementsOf(tree).find((el) => el.type === 'button' && textOf(el).join(' ').trim() === 'md.source')
+  assert.ok(sourceTab, 'source tab rendered')
+  sourceTab.props.onClick({})
+  tree = render().tree
+  const area = elementsOf(tree).find((el) => el.type === 'textarea')
+  assert.ok(area, 'source textarea rendered in source mode')
+  assert.equal(area.props.value, captured)
   const bold = elementsOf(tree).find((el) => el.type === 'button' && String(el.props?.title || '') === 'md.bold')
-  assert.ok(bold, 'bold toolbar button rendered')
   bold.props.onClick({})
-  assert.ok(captured.endsWith('****'), 'bold action inserts the marker pair')
+  assert.ok(captured.endsWith('****'), 'source-mode bold inserts the Markdown marker pair')
 
-  const heading = elementsOf(tree).find((el) => el.type === 'button' && String(el.props?.title || '') === 'md.heading' && textOf(el).join(' ') === 'H2')
-  assert.ok(heading, 'H2 toolbar button rendered')
-  assert.equal(runtime.hookCount, 3)
+  // Preview is one continuous document (no per-block borders/line labels) and
+  // renders the colour span.
+  const previewTab = elementsOf(tree).find((el) => el.type === 'button' && textOf(el).join(' ').trim() === 'md.preview')
+  previewTab.props.onClick({})
+  tree = render().tree
+  const previewText = textOf(tree).join(' ')
+  assert.ok(previewText.includes('标题') && previewText.includes('你好') && previewText.includes('彩色'), 'preview renders the document')
+  assert.ok(!previewText.includes('L1'), 'continuous preview has no line labels')
+  assert.ok(elementsOf(tree).some((el) => el.props?.style?.color === '#ff6600'), 'coloured Markdown text is rendered')
+  assert.equal(runtime.hookCount, 5)
+})
+
+test('Markdown <-> editor HTML conversions keep formatting and colours', () => {
+  const { testApi } = loadPanel()
+  const html = testApi.markdownToEditorHtml('# 标题\n\n**你好**\n\n- 一\n- 二\n\n<span style="color:#ff6600">彩色</span>')
+  assert.ok(html.includes('<h1>标题</h1>'), 'heading converted')
+  assert.ok(html.includes('<strong>你好</strong>'), 'bold converted')
+  assert.ok(html.includes('<ul><li>一</li><li>二</li></ul>'), 'list converted')
+  assert.ok(html.includes('<span style="color:#ff6600">彩色</span>'), 'colour span preserved')
+
+  const text = (value) => ({ nodeType: 3, nodeValue: value, childNodes: [] })
+  const element = (tag, attrs = {}, children = []) => ({
+    nodeType: 1,
+    tagName: tag,
+    nodeName: tag,
+    childNodes: children,
+    style: attrs.style || {},
+    getAttribute: (name) => (name in attrs ? attrs[name] : null),
+  })
+  const root = element('DIV', {}, [
+    element('P', {}, [text('你好 '), element('STRONG', {}, [text('世界')]), element('SPAN', { style: { color: '#ff6600' } }, [text('彩色')])]),
+    element('UL', {}, [element('LI', {}, [text('一')]), element('LI', {}, [text('二')])]),
+  ])
+  const markdown = testApi.domToMarkdown(root)
+  assert.ok(markdown.includes('**世界**'), 'bold serialized back to Markdown')
+  assert.ok(markdown.includes('<span style="color:#ff6600">彩色</span>'), 'colour serialized back to Markdown')
+  assert.ok(markdown.includes('- 一') && markdown.includes('- 二'), 'list serialized back to Markdown')
 })
 
 test('the error boundary turns a render crash into a visible message', () => {

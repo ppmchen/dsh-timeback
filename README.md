@@ -213,13 +213,15 @@ The board is a **sticky-note canvas** with a graph-paper background:
   contents fully rendered with **larger typography** (H1 24px, H2 21px, body
   14.5px, code 13px…), with edit/delete/open actions, so the Markdown documents
   stay readable even when the canvas is full.
-- **Block-preview Markdown editor (SiYuan-inspired)** — creating/editing a sticky
-  opens a formatting toolbar (H1–H3, bold/italic/strike, inline code, code block,
-  bullet/numbered/task lists, quote, link, divider; Ctrl/⌘+B/I/S/` shortcuts)
-  plus three modes: **编辑 / 分栏 / 预览**. Split mode previews the document
-  **block by block** with the source line number on each block, highlights the
-  block under the caret and jumps back to its line when a preview block is
-  clicked. Card notes (📝) use the same editor.
+- **WYSIWYG Markdown editor (SiYuan-inspired)** — creating/editing a sticky opens
+  a rich editing area where you **type directly into the formatted document**.
+  Select 你好, press **B**, and it becomes **bold** immediately; the document is
+  serialized back to Markdown as you type. Toolbar: H1–H3, bold/italic/strike,
+  inline code, code block, bullet/numbered/task lists, quote, link, divider and
+  **text colour** (common palette + custom picker, stored as safe
+  `<span style="color:#rrggbb">…</span>` Markdown). Tabs switch between
+  **富文本 / 源码 / 预览**; the preview is one continuous document with no block
+  separators or line labels. Card notes (📝) use the same editor.
 
 Every board change (notes, layout, drawings) is a numbered board revision and is
 captured by checkpoints: rewinding restores the sticky layout and drawings at that

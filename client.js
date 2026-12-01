@@ -110,10 +110,13 @@ window.__ModuleLoader__.load({
         'md.quote': '引用',
         'md.link': '链接',
         'md.hr': '分隔线',
-        'md.edit': '编辑',
-        'md.split': '分栏',
+        'md.rich': '富文本',
+        'md.source': '源码',
         'md.preview': '预览',
-        'md.hint': '工具栏可插入 Markdown；分栏模式按块实时预览，点击预览块可跳回对应行。',
+        'md.color': '文字颜色',
+        'md.linkPrompt': '链接地址',
+        'md.empty': '空文档，直接输入即可',
+        'md.hint': '直接打字即可：选中文字后点工具栏按钮会立即格式化（例如选中“你好”按 B 立即加粗）；也可切换源码/预览。',
         'board.newSticky': '新建便签',
         'board.stickyHint': '便签可拖动；画笔可在方格纸背景或便签上绘制，橡皮擦除笔画。',
         'board.resizeNote': '拖动缩放便签',
@@ -347,10 +350,13 @@ window.__ModuleLoader__.load({
         'md.quote': 'Quote',
         'md.link': 'Link',
         'md.hr': 'Divider',
-        'md.edit': 'Edit',
-        'md.split': 'Split',
+        'md.rich': 'Rich',
+        'md.source': 'Source',
         'md.preview': 'Preview',
-        'md.hint': 'Toolbar inserts Markdown; split mode previews block by block and clicking a block jumps back to its line.',
+        'md.color': 'Text colour',
+        'md.linkPrompt': 'Link URL',
+        'md.empty': 'Empty document — just start typing',
+        'md.hint': 'Type directly: select text and press a toolbar button to format it immediately (e.g. select 你好 and press B). Source and preview tabs are still available.',
         'board.newSticky': 'New sticky',
         'board.stickyHint': 'Sticky notes are draggable; draw on the grid or on a note, erase strokes with the eraser.',
         'board.resizeNote': 'Drag to resize the sticky',
@@ -680,6 +686,22 @@ window.__ModuleLoader__.load({
 .tb-board-md-item-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .tb-board-md-item-title{font-weight:600;font-size:12px}
 .tb-board-md-empty{padding:10px;text-align:center;color:var(--dsw-alias-label-secondary,#9aa0a6);font-size:12px}
+.tb-md-rich{flex:1;min-height:0;overflow:auto;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));border-radius:8px;padding:10px 12px;font-size:15px;line-height:1.65;color:var(--dsw-alias-label-primary,#e6e6e6);background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.04));outline:none;box-sizing:border-box}
+.tb-md-rich:empty:before{content:attr(data-placeholder);color:var(--dsw-alias-label-tertiary,#8a919c)}
+.tb-md-rich h1,.tb-md-rich h2,.tb-md-rich h3,.tb-md-rich h4,.tb-md-rich h5,.tb-md-rich h6{margin:10px 0 5px;line-height:1.35}
+.tb-md-rich h1{font-size:23px}.tb-md-rich h2{font-size:20px}.tb-md-rich h3{font-size:18px}.tb-md-rich h4{font-size:16px}.tb-md-rich h5{font-size:15px}.tb-md-rich h6{font-size:14px}
+.tb-md-rich p{margin:5px 0}
+.tb-md-rich ul,.tb-md-rich ol{margin:5px 0;padding-left:22px}
+.tb-md-rich blockquote{margin:6px 0;padding:2px 10px;border-left:3px solid var(--dsw-alias-border-l2,rgba(255,255,255,.3));color:var(--dsw-alias-label-secondary,#9aa0a6)}
+.tb-md-rich pre{margin:7px 0;padding:9px 11px;border-radius:7px;background:rgba(0,0,0,.35);font-size:13px;line-height:1.55;overflow:auto}
+.tb-md-rich code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:rgba(255,255,255,.08);border-radius:4px;padding:0 3px;font-size:13.5px}
+.tb-md-rich pre code{background:transparent;padding:0}
+.tb-md-rich hr{border:0;border-top:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.2));margin:10px 0}
+.tb-md-rich a{color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff)}
+.tb-md-readonly{flex:1;min-height:0;overflow:auto;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));border-radius:8px;padding:12px 14px;background:var(--dsw-alias-bg-base,#16181d)}
+.tb-md-colors{display:flex;align-items:center;gap:3px;margin-left:4px}
+.tb-md-color{width:16px;height:16px;padding:0;border-radius:3px;border:1px solid rgba(255,255,255,.28);cursor:pointer}
+.tb-md-color-input{width:22px;height:20px;padding:0;border:0;background:transparent;cursor:pointer}
 .tb-md-editor{display:flex;flex-direction:column;gap:6px;flex:1;min-height:0}
 .tb-md-toolbar{display:flex;align-items:center;gap:3px;flex-wrap:wrap;padding:4px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:8px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.03))}
 .tb-md-tool{appearance:none;border:1px solid transparent;background:transparent;color:var(--dsw-alias-label-secondary,#9aa0a6);border-radius:5px;min-width:24px;height:24px;padding:0 6px;font-size:11.5px;line-height:1;cursor:pointer;white-space:nowrap}
@@ -846,7 +868,7 @@ window.__ModuleLoader__.load({
     /** Parse inline Markdown (bold/italic/code/link) into React children. */
     function inlineMarkdown(text, keyPrefix) {
       const nodes = []
-      const pattern = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*[^*\n]+\*|_[^_\n]+_)/g
+      const pattern = /(<span style="color:\s*#[0-9a-f]{3,8}\s*">[\s\S]*?<\/span>|\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*[^*\n]+\*|_[^\n_]+_)/g
       let last = 0
       let match
       let index = 0
@@ -854,7 +876,11 @@ window.__ModuleLoader__.load({
         if (match.index > last) nodes.push(text.slice(last, match.index))
         const token = match[0]
         const key = `${keyPrefix}-i${index++}`
-        if (token.startsWith('`')) nodes.push(h('code', { key }, token.slice(1, -1)))
+        if (token.startsWith('<span')) {
+          const match = /^<span style="color:\s*(#[0-9a-f]{3,8})\s*">([\s\S]*?)<\/span>$/i.exec(token)
+          if (match) nodes.push(h('span', { key, style: { color: match[1] } }, ...inlineMarkdown(match[2], `${keyPrefix}-c${index}`)))
+          else nodes.push(token)
+        } else if (token.startsWith('`')) nodes.push(h('code', { key }, token.slice(1, -1)))
         else if (token.startsWith('**') || token.startsWith('__')) nodes.push(h('strong', { key }, token.slice(2, -2)))
         else if (token.startsWith('[')) {
           const link = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(token)
@@ -3106,132 +3132,331 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** Split Markdown into blocks separated by blank lines, tracking start lines. */
-    function markdownBlocks(source) {
-      const lines = String(source ?? '').replace(/\r\n?/g, '\n').split('\n')
-      const blocks = []
-      let current = []
-      let start = 1
-      const flush = () => {
-        if (current.length > 0) {
-          blocks.push({ startLine: start, endLine: start + current.length - 1, text: current.join('\n') })
-          current = []
+    function escapeHtmlText(text) {
+      return String(text ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+    }
+
+    /** Inline Markdown -> HTML for the rich editor. */
+    function inlineMarkdownToHtml(text) {
+      const pattern = /(<span style="color:\s*#[0-9a-f]{3,8}\s*">[\s\S]*?<\/span>|\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|~~[^~]+~~|\*[^*\n]+\*|_[^_\n]+_)/g
+      let html = ''
+      let last = 0
+      let match
+      while ((match = pattern.exec(text)) !== null) {
+        html += escapeHtmlText(text.slice(last, match.index))
+        const token = match[0]
+        if (token.startsWith('<span')) {
+          const span = /^<span style="color:\s*(#[0-9a-f]{3,8})\s*">([\s\S]*?)<\/span>$/i.exec(token)
+          html += span
+            ? `<span style="color:${span[1].toLowerCase()}">${inlineMarkdownToHtml(span[2])}</span>`
+            : escapeHtmlText(token)
+        } else if (token.startsWith('**') || token.startsWith('__')) {
+          html += `<strong>${inlineMarkdownToHtml(token.slice(2, -2))}</strong>`
+        } else if (token.startsWith('~~')) {
+          html += `<del>${inlineMarkdownToHtml(token.slice(2, -2))}</del>`
+        } else if (token.startsWith('`')) {
+          html += `<code>${escapeHtmlText(token.slice(1, -1))}</code>`
+        } else if (token.startsWith('[')) {
+          const link = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(token)
+          html += link ? `<a href="${escapeHtmlText(link[2])}">${inlineMarkdownToHtml(link[1])}</a>` : escapeHtmlText(token)
+        } else {
+          html += `<em>${inlineMarkdownToHtml(token.slice(1, -1))}</em>`
         }
+        last = match.index + token.length
       }
-      lines.forEach((line, index) => {
+      return html + escapeHtmlText(text.slice(last))
+    }
+
+    /** Markdown document -> editable HTML for the WYSIWYG editor. */
+    function markdownToEditorHtml(markdown) {
+      const lines = String(markdown ?? '').replace(/\r\n?/g, '\n').split('\n')
+      const out = []
+      let index = 0
+      while (index < lines.length) {
+        const line = lines[index]
         if (/^\s*$/.test(line)) {
-          flush()
-          start = index + 2
-          return
+          index += 1
+          continue
         }
-        if (current.length === 0) start = index + 1
-        current.push(line)
-      })
-      flush()
-      return blocks.length > 0 ? blocks : [{ startLine: 1, endLine: 1, text: '' }]
+        const fence = /^```(\w*)\s*$/.exec(line)
+        if (fence) {
+          const code = []
+          index += 1
+          while (index < lines.length && !/^```\s*$/.test(lines[index])) {
+            code.push(lines[index])
+            index += 1
+          }
+          index += 1
+          out.push(`<pre><code>${escapeHtmlText(code.join('\n'))}</code></pre>`)
+          continue
+        }
+        const heading = /^(#{1,6})\s+(.*)$/.exec(line)
+        if (heading) {
+          out.push(`<h${heading[1].length}>${inlineMarkdownToHtml(heading[2])}</h${heading[1].length}>`)
+          index += 1
+          continue
+        }
+        if (/^\s*([-*_])\s*\1\s*\1[\s\S]*$/.test(line)) {
+          out.push('<hr>')
+          index += 1
+          continue
+        }
+        if (/^>\s?/.test(line)) {
+          const quote = []
+          while (index < lines.length && /^>\s?/.test(lines[index])) {
+            quote.push(lines[index].replace(/^>\s?/, ''))
+            index += 1
+          }
+          out.push(`<blockquote>${markdownToEditorHtml(quote.join('\n'))}</blockquote>`)
+          continue
+        }
+        const bullet = /^\s*[-*+]\s+(.*)$/.exec(line)
+        const numbered = /^\s*\d+[.)]\s+(.*)$/.exec(line)
+        if (bullet || numbered) {
+          const ordered = Boolean(numbered)
+          const items = []
+          while (index < lines.length) {
+            const current = ordered ? /^\s*\d+[.)]\s+(.*)$/.exec(lines[index]) : /^\s*[-*+]\s+(.*)$/.exec(lines[index])
+            if (!current) break
+            items.push(`<li>${inlineMarkdownToHtml(current[1])}</li>`)
+            index += 1
+          }
+          out.push(ordered ? `<ol>${items.join('')}</ol>` : `<ul>${items.join('')}</ul>`)
+          continue
+        }
+        const paragraph = []
+        while (index < lines.length) {
+          const candidate = lines[index]
+          if (/^\s*$/.test(candidate)) break
+          if (/^```/.test(candidate) || /^(#{1,6})\s+/.test(candidate) || /^>\s?/.test(candidate) || /^\s*[-*+]\s+/.test(candidate) || /^\s*\d+[.)]\s+/.test(candidate) || /^\s*([-*_])\s*\1\s*\1[\s\S]*$/.test(candidate)) break
+          paragraph.push(candidate)
+          index += 1
+        }
+        out.push(`<p>${paragraph.map((item) => inlineMarkdownToHtml(item)).join('<br>')}</p>`)
+      }
+      return out.join('')
+    }
+
+    /** DOM -> Markdown serializer used by the WYSIWYG editor. */
+    function domToMarkdown(root) {
+      const childrenOf = (node) => (node && node.childNodes ? Array.from(node.childNodes) : [])
+      const tagOf = (node) => String(node?.tagName || node?.nodeName || '').toUpperCase()
+      const colorOf = (node) => {
+        if (!node) return ''
+        const style = node.style
+        if (style) {
+          if (typeof style === 'string') {
+            const match = /color:\s*(#[0-9a-f]{3,8})/i.exec(style)
+            if (match) return match[1].toLowerCase()
+          } else if (typeof style.color === 'string') {
+            return /^#[0-9a-f]{3,8}$/i.test(style.color) ? style.color.toLowerCase() : ''
+          }
+        }
+        const attr = node.getAttribute ? node.getAttribute('color') : ''
+        return /^#[0-9a-f]{3,8}$/i.test(String(attr || '')) ? String(attr).toLowerCase() : ''
+      }
+      const inline = (node) => {
+        if (!node) return ''
+        if (node.nodeType === 3) return String(node.nodeValue ?? '')
+        const tag = tagOf(node)
+        const inner = () => childrenOf(node).map(inline).join('')
+        if (tag === 'BR') return '\n'
+        if (tag === 'STRONG' || tag === 'B') return `**${inner()}**`
+        if (tag === 'EM' || tag === 'I') return `*${inner()}*`
+        if (tag === 'DEL' || tag === 'S' || tag === 'STRIKE') return `~~${inner()}~~`
+        if (tag === 'CODE') return `\`${inner()}\``
+        if (tag === 'A') return `[${inner()}](${node.getAttribute ? node.getAttribute('href') || '' : ''})`
+        if (tag === 'IMG') return `![${node.getAttribute ? node.getAttribute('alt') || '' : ''}](${node.getAttribute ? node.getAttribute('src') || '' : ''})`
+        const color = colorOf(node)
+        if (color && (tag === 'SPAN' || tag === 'FONT')) return `<span style="color:${color}">${inner()}</span>`
+        return inner()
+      }
+      const inlineOf = (node) => childrenOf(node).map(inline).join('')
+      const block = (node) => {
+        if (!node) return ''
+        if (node.nodeType === 3) return String(node.nodeValue ?? '')
+        const tag = tagOf(node)
+        if (/^H[1-6]$/.test(tag)) return `${'#'.repeat(Number(tag[1]))} ${inlineOf(node)}\n\n`
+        if (tag === 'HR') return '---\n\n'
+        if (tag === 'PRE') {
+          const text = childrenOf(node).map((child) => (child.nodeType === 3 ? String(child.nodeValue ?? '') : block(child))).join('')
+          return `\`\`\`\n${text.replace(/\n+$/, '')}\n\`\`\`\n\n`
+        }
+        if (tag === 'BLOCKQUOTE') {
+          const body = childrenOf(node).map(block).join('').trim()
+          return `${body.split('\n').map((line) => `> ${line}`).join('\n')}\n\n`
+        }
+        if (tag === 'UL' || tag === 'OL') {
+          const ordered = tag === 'OL'
+          const items = childrenOf(node)
+            .filter((child) => tagOf(child) === 'LI')
+            .map((child, itemIndex) => `${ordered ? `${itemIndex + 1}. ` : '- '}${inlineOf(child).trim()}`)
+            .join('\n')
+          return `${items}\n\n`
+        }
+        if (tag === 'P' || tag === 'DIV' || tag === 'LI' || tag === 'SECTION' || tag === 'ARTICLE') {
+          const body = inlineOf(node)
+          return body === '' ? '\n' : `${body}\n\n`
+        }
+        const nested = childrenOf(node)
+          .map((child) => (['UL', 'OL', 'PRE', 'BLOCKQUOTE', 'P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HR'].includes(tagOf(child)) ? block(child) : inline(child)))
+          .join('')
+        return `${inline(node) && !nested ? inline(node) : nested}\n\n`
+      }
+      return childrenOf(root)
+        .map((child) => (['UL', 'OL', 'PRE', 'BLOCKQUOTE', 'P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HR'].includes(tagOf(child)) ? block(child) : inline(child)))
+        .join('')
+        .replace(/\r\n?/g, '\n')
+        .replace(/[ \t]+\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim()
     }
 
     /**
-     * SiYuan-inspired Markdown editor: formatting toolbar + source column and a
-     * block-by-block live preview (the block under the caret is highlighted).
+     * WYSIWYG Markdown editor: type directly in the formatted document, select
+     * text and use the toolbar (e.g. B makes 你好 bold immediately). The document
+     * is serialized back to Markdown on every edit. A raw source mode and a
+     * continuous preview are still available as tabs.
      */
     function MarkdownEditor(props) {
       const t = typeof props?.t === 'function' ? props.t : (key) => key
       const value = typeof props?.value === 'string' ? props.value : ''
       const onChange = typeof props?.onChange === 'function' ? props.onChange : () => {}
       const disabled = props?.disabled === true
-      const [mode, setMode] = React.useState('split')
-      const [caretLine, setCaretLine] = React.useState(1)
-      const areaRef = React.useRef(null)
+      const [mode, setMode] = React.useState('rich')
+      const sourceRef = React.useRef(null)
+      const richRef = React.useRef(null)
+      const lastMarkdownRef = React.useRef(null)
 
-      const commit = (next, selection) => {
+      React.useEffect(() => {
+        if (mode !== 'rich') return
+        const element = richRef.current
+        if (!element) return
+        if (lastMarkdownRef.current === value) return
+        element.innerHTML = markdownToEditorHtml(value)
+        lastMarkdownRef.current = value
+      }, [mode, value])
+
+      const syncRich = () => {
+        const element = richRef.current
+        if (!element) return
+        const markdown = domToMarkdown(element)
+        lastMarkdownRef.current = markdown
+        if (markdown !== value) onChange(markdown)
+      }
+
+      const exec = (command, argument = null) => {
+        const element = richRef.current
+        if (!element) return
+        try {
+          element.focus()
+          document.execCommand(command, false, argument)
+        } catch {
+          // execCommand can be unavailable; the source tab still works.
+        }
+        syncRich()
+      }
+
+      const insertHtml = (html) => {
+        const element = richRef.current
+        if (!element) return
+        let selected = ''
+        try {
+          selected = String(window.getSelection()?.toString() || '')
+        } catch {
+          selected = ''
+        }
+        exec('insertHTML', html.replace('{selection}', escapeHtmlText(selected)))
+      }
+
+      const sourceSelection = () => {
+        const area = sourceRef.current
+        const start = area && Number.isFinite(area.selectionStart) ? area.selectionStart : value.length
+        const end = area && Number.isFinite(area.selectionEnd) ? area.selectionEnd : start
+        return { text: value, start, end, selected: value.slice(start, end) }
+      }
+      const sourceCommit = (next, selection) => {
         onChange(next)
         window.requestAnimationFrame(() => {
-          const area = areaRef.current
+          const area = sourceRef.current
           if (!area) return
           area.focus()
           if (Array.isArray(selection)) area.setSelectionRange(selection[0], selection[1])
         })
       }
-
-      const currentSelection = () => {
-        const area = areaRef.current
-        const text = value
-        const start = area && Number.isFinite(area.selectionStart) ? area.selectionStart : text.length
-        const end = area && Number.isFinite(area.selectionEnd) ? area.selectionEnd : start
-        return { text, start, end, selected: text.slice(start, end) }
+      const sourceSurround = (before, after = '') => {
+        const { text, start, end, selected } = sourceSelection()
+        sourceCommit(`${text.slice(0, start)}${before}${selected}${after}${text.slice(end)}`, [start + before.length, start + before.length + selected.length])
       }
-
-      const surround = (before, after = '') => {
-        const { text, start, end, selected } = currentSelection()
-        const next = `${text.slice(0, start)}${before}${selected}${after}${text.slice(end)}`
-        const innerStart = start + before.length
-        commit(next, [innerStart, innerStart + selected.length])
-      }
-
-      const transformLines = (mapper) => {
-        const { text, start, end } = currentSelection()
+      const sourceTransformLines = (mapper) => {
+        const { text, start, end } = sourceSelection()
         const lineStart = text.lastIndexOf('\n', Math.max(0, start - 1)) + 1
         let lineEnd = text.indexOf('\n', end)
         if (lineEnd === -1) lineEnd = text.length
-        const block = text.slice(lineStart, lineEnd)
-        const transformed = block
+        const transformed = text
+          .slice(lineStart, lineEnd)
           .split('\n')
-          .map((line, index) => mapper(line, index))
+          .map((line, lineIndex) => mapper(line, lineIndex))
           .join('\n')
-        const next = `${text.slice(0, lineStart)}${transformed}${text.slice(lineEnd)}`
-        commit(next, [lineStart + transformed.length, lineStart + transformed.length])
+        sourceCommit(`${text.slice(0, lineStart)}${transformed}${text.slice(lineEnd)}`, [lineStart + transformed.length, lineStart + transformed.length])
       }
-
-      const insertBlock = (snippet) => {
-        const { text, start, end } = currentSelection()
+      const sourceInsert = (snippet) => {
+        const { text, start, end } = sourceSelection()
         const before = start > 0 && !text.slice(0, start).endsWith('\n') ? '\n' : ''
         const after = end < text.length && !text.slice(end).startsWith('\n') ? '\n' : ''
         const payload = `${before}${snippet}${after}`
-        commit(`${text.slice(0, start)}${payload}${text.slice(end)}`, [start + payload.length, start + payload.length])
+        sourceCommit(`${text.slice(0, start)}${payload}${text.slice(end)}`, [start + payload.length, start + payload.length])
+      }
+      const applyColor = (color) => {
+        if (mode === 'rich') exec('foreColor', color)
+        else if (mode === 'source') sourceSurround(`<span style="color:${color}">`, '</span>')
       }
 
-      const setHeading = (level) => {
-        transformLines((line, index) => {
-          const plain = line.replace(/^#{1,6}\s+/, '')
-          return index === 0 ? `${'#'.repeat(level)} ${plain}` : line
-        })
-      }
-
-      const tools = [
-        { key: 'h1', label: 'H1', title: t('md.heading'), run: () => setHeading(1) },
-        { key: 'h2', label: 'H2', title: t('md.heading'), run: () => setHeading(2) },
-        { key: 'h3', label: 'H3', title: t('md.heading'), run: () => setHeading(3) },
-        { key: 'bold', label: 'B', title: t('md.bold'), run: () => surround('**', '**') },
-        { key: 'italic', label: 'I', title: t('md.italic'), run: () => surround('*', '*') },
-        { key: 'strike', label: 'S', title: t('md.strike'), run: () => surround('~~', '~~') },
-        { key: 'code', label: '`', title: t('md.inlineCode'), run: () => surround('`', '`') },
-        { key: 'codeblock', label: '```', title: t('md.codeBlock'), run: () => insertBlock('```\n\n```') },
-        { key: 'bullet', label: '•', title: t('md.bullet'), run: () => transformLines((line) => `- ${line.replace(/^[-*+]\s+/, '')}`) },
-        { key: 'numbered', label: '1.', title: t('md.numbered'), run: () => transformLines((line, index) => `${index + 1}. ${line.replace(/^\d+[.)]\s+/, '')}`) },
-        { key: 'task', label: '☐', title: t('md.task'), run: () => transformLines((line) => `- [ ] ${line.replace(/^[-*+]\s+(\[[ xX]\]\s+)?/, '')}`) },
-        { key: 'quote', label: '❝', title: t('md.quote'), run: () => transformLines((line) => `> ${line.replace(/^>\s?/, '')}`) },
-        { key: 'link', label: '🔗', title: t('md.link'), run: () => surround('[', '](https://)') },
-        { key: 'hr', label: '—', title: t('md.hr'), run: () => insertBlock('---') },
+      const richTools = [
+        { key: 'h1', label: 'H1', title: t('md.heading'), run: () => exec('formatBlock', '<h1>') },
+        { key: 'h2', label: 'H2', title: t('md.heading'), run: () => exec('formatBlock', '<h2>') },
+        { key: 'h3', label: 'H3', title: t('md.heading'), run: () => exec('formatBlock', '<h3>') },
+        { key: 'bold', label: 'B', title: t('md.bold'), run: () => exec('bold') },
+        { key: 'italic', label: 'I', title: t('md.italic'), run: () => exec('italic') },
+        { key: 'strike', label: 'S', title: t('md.strike'), run: () => exec('strikeThrough') },
+        { key: 'code', label: '`', title: t('md.inlineCode'), run: () => insertHtml('<code>{selection}</code>') },
+        { key: 'codeblock', label: '```', title: t('md.codeBlock'), run: () => exec('formatBlock', '<pre>') },
+        { key: 'bullet', label: '•', title: t('md.bullet'), run: () => exec('insertUnorderedList') },
+        { key: 'numbered', label: '1.', title: t('md.numbered'), run: () => exec('insertOrderedList') },
+        { key: 'task', label: '☐', title: t('md.task'), run: () => insertHtml('<div>- [ ] {selection}</div>') },
+        { key: 'quote', label: '❝', title: t('md.quote'), run: () => exec('formatBlock', '<blockquote>') },
+        { key: 'link', label: '🔗', title: t('md.link'), run: () => {
+          let href = 'https://'
+          try {
+            href = window.prompt(t('md.linkPrompt'), 'https://') || ''
+          } catch {
+            href = ''
+          }
+          if (href) exec('createLink', href)
+        } },
+        { key: 'hr', label: '—', title: t('md.hr'), run: () => exec('insertHorizontalRule') },
       ]
-
-      const blocks = markdownBlocks(value)
-      const activeIndex = blocks.findIndex((block) => caretLine >= block.startLine && caretLine <= block.endLine)
-      const syncCaret = () => {
-        const area = areaRef.current
-        if (!area) return
-        const line = value.slice(0, area.selectionStart).split('\n').length
-        setCaretLine(line)
-      }
-      const focusBlock = (block) => {
-        const area = areaRef.current
-        if (!area) return
-        const lines = value.split('\n')
-        const offset = lines.slice(0, block.startLine - 1).join('\n').length + (block.startLine > 1 ? 1 : 0)
-        area.focus()
-        area.setSelectionRange(offset, offset)
-        setCaretLine(block.startLine)
-      }
+      const sourceTools = [
+        { key: 'h1', label: 'H1', title: t('md.heading'), run: () => sourceTransformLines((line, lineIndex) => (lineIndex === 0 ? `# ${line.replace(/^#{1,6}\s+/, '')}` : line)) },
+        { key: 'h2', label: 'H2', title: t('md.heading'), run: () => sourceTransformLines((line, lineIndex) => (lineIndex === 0 ? `## ${line.replace(/^#{1,6}\s+/, '')}` : line)) },
+        { key: 'h3', label: 'H3', title: t('md.heading'), run: () => sourceTransformLines((line, lineIndex) => (lineIndex === 0 ? `### ${line.replace(/^#{1,6}\s+/, '')}` : line)) },
+        { key: 'bold', label: 'B', title: t('md.bold'), run: () => sourceSurround('**', '**') },
+        { key: 'italic', label: 'I', title: t('md.italic'), run: () => sourceSurround('*', '*') },
+        { key: 'strike', label: 'S', title: t('md.strike'), run: () => sourceSurround('~~', '~~') },
+        { key: 'code', label: '`', title: t('md.inlineCode'), run: () => sourceSurround('`', '`') },
+        { key: 'codeblock', label: '```', title: t('md.codeBlock'), run: () => sourceInsert('```\n\n```') },
+        { key: 'bullet', label: '•', title: t('md.bullet'), run: () => sourceTransformLines((line) => `- ${line.replace(/^[-*+]\s+/, '')}`) },
+        { key: 'numbered', label: '1.', title: t('md.numbered'), run: () => sourceTransformLines((line, lineIndex) => `${lineIndex + 1}. ${line.replace(/^\d+[.)]\s+/, '')}`) },
+        { key: 'task', label: '☐', title: t('md.task'), run: () => sourceTransformLines((line) => `- [ ] ${line.replace(/^[-*+]\s+(\[[ xX]\]\s+)?/, '')}`) },
+        { key: 'quote', label: '❝', title: t('md.quote'), run: () => sourceTransformLines((line) => `> ${line.replace(/^>\s?/, '')}`) },
+        { key: 'link', label: '🔗', title: t('md.link'), run: () => sourceSurround('[', '](https://)') },
+        { key: 'hr', label: '—', title: t('md.hr'), run: () => sourceInsert('---') },
+      ]
+      const tools = mode === 'rich' ? richTools : sourceTools
 
       return h(
         'div',
@@ -3240,24 +3465,37 @@ window.__ModuleLoader__.load({
           'div',
           { className: 'tb-md-toolbar', role: 'toolbar' },
           ...tools.map((tool) =>
-            h(
-              'button',
-              { key: tool.key, type: 'button', className: 'tb-md-tool', title: tool.title, disabled, onClick: tool.run },
-              tool.label,
+            h('button', { key: tool.key, type: 'button', className: 'tb-md-tool', title: tool.title, disabled, onClick: tool.run }, tool.label),
+          ),
+          h(
+            'div',
+            { className: 'tb-md-colors' },
+            ...BOARD_INKS.slice(0, 8).map((color) =>
+              h('button', {
+                key: `color-${color}`,
+                type: 'button',
+                className: 'tb-md-color',
+                title: `${t('md.color')} ${color}`,
+                style: { background: color },
+                disabled,
+                onClick: () => applyColor(color),
+              }),
             ),
+            h('input', {
+              type: 'color',
+              className: 'tb-md-color-input',
+              title: t('md.color'),
+              disabled,
+              onChange: (event) => applyColor(event.target.value),
+            }),
           ),
           h(
             'div',
             { className: 'tb-md-mode' },
-            ...['edit', 'split', 'preview'].map((value_) =>
+            ...['rich', 'source', 'preview'].map((value_) =>
               h(
                 'button',
-                {
-                  key: value_,
-                  type: 'button',
-                  className: `tb-md-tool${mode === value_ ? ' on' : ''}`,
-                  onClick: () => setMode(value_),
-                },
+                { key: value_, type: 'button', className: `tb-md-tool${mode === value_ ? ' on' : ''}`, onClick: () => setMode(value_) },
                 t(`md.${value_}`),
               ),
             ),
@@ -3267,57 +3505,48 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'tb-md-body' },
-          mode !== 'preview'
-            ? h('textarea', {
-                ref: areaRef,
-                className: 'tb-md-source',
-                value,
-                disabled,
-                placeholder: props?.placeholder || '',
-                onChange: (event) => onChange(event.target.value),
-                onClick: syncCaret,
-                onKeyUp: syncCaret,
-                onSelect: syncCaret,
-                onKeyDown: (event) => {
-                  if ((event.ctrlKey || event.metaKey) && !event.altKey) {
-                    const key = event.key.toLowerCase()
-                    if (key === 'b') {
-                      event.preventDefault()
-                      surround('**', '**')
-                    } else if (key === 'i') {
-                      event.preventDefault()
-                      surround('*', '*')
-                    } else if (key === 's') {
-                      event.preventDefault()
-                      surround('~~', '~~')
-                    } else if (key === '`') {
-                      event.preventDefault()
-                      surround('`', '`')
-                    }
-                  }
-                },
+          mode === 'rich'
+            ? h('div', {
+                ref: richRef,
+                className: 'tb-md-rich',
+                contentEditable: true,
+                suppressContentEditableWarning: true,
+                role: 'textbox',
+                'aria-multiline': 'true',
+                'data-placeholder': props?.placeholder || '',
+                onInput: syncRich,
+                onBlur: syncRich,
+                onKeyUp: syncRich,
+                onPaste: () => window.setTimeout(syncRich, 0),
               })
-            : null,
-          mode !== 'edit'
-            ? h(
-                'div',
-                { className: 'tb-md-preview' },
-                ...blocks.map((block, index) =>
-                  h(
-                    'div',
-                    {
-                      key: `${block.startLine}-${index}`,
-                      className: `tb-md-block${index === activeIndex ? ' active' : ''}`,
-                      onClick: () => focusBlock(block),
-                    },
-                    h('span', { className: 'tb-md-line' }, `L${block.startLine}`),
-                    block.text
-                      ? h('div', { className: 'tb-md' }, ...renderMarkdown(block.text, `mde-${index}`))
-                      : h('div', { className: 'tb-md-empty' }, t('md.edit')),
-                  ),
-                ),
-              )
-            : null,
+            : mode === 'source'
+              ? h('textarea', {
+                  ref: sourceRef,
+                  className: 'tb-md-source',
+                  value,
+                  disabled,
+                  placeholder: props?.placeholder || '',
+                  onChange: (event) => onChange(event.target.value),
+                  onKeyDown: (event) => {
+                    if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+                      const key = event.key.toLowerCase()
+                      if (key === 'b') {
+                        event.preventDefault()
+                        sourceSurround('**', '**')
+                      } else if (key === 'i') {
+                        event.preventDefault()
+                        sourceSurround('*', '*')
+                      } else if (key === 's') {
+                        event.preventDefault()
+                        sourceSurround('~~', '~~')
+                      } else if (key === '`') {
+                        event.preventDefault()
+                        sourceSurround('`', '`')
+                      }
+                    }
+                  },
+                })
+              : h('div', { className: 'tb-md tb-md-readonly' }, ...(value.trim() ? renderMarkdown(value, 'mde') : [h('div', { key: 'empty', className: 'tb-md-empty' }, t('md.empty'))])),
         ),
       )
     }
@@ -4736,6 +4965,8 @@ window.__ModuleLoader__.load({
       window.__TIMEBACK_TEST__.stripMarkdown = stripMarkdown
       window.__TIMEBACK_TEST__.boardEdgePath = boardEdgePath
       window.__TIMEBACK_TEST__.MarkdownEditor = MarkdownEditor
+      window.__TIMEBACK_TEST__.markdownToEditorHtml = markdownToEditorHtml
+      window.__TIMEBACK_TEST__.domToMarkdown = domToMarkdown
     }
 
     return {
