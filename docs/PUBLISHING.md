@@ -163,8 +163,9 @@ DSH 没有官方中央商店；Discover 读取的是 format-1 JSON 索引，实�
 
 ## 5.5 Trusted Publishing（GitHub OIDC，推荐用于后续发版）
 
-首次发布（0.6.0）已经手动完成。之后建议把发布交给 GitHub Actions OIDC，工作流里
-**不再需要任何 npm token**，npm 会用 OIDC 换一个短期的发布凭证。
+首次发布（0.6.0）为手动完成；**Trusted Publishing 已配置并验证通过**（0.6.1 由
+GitHub Actions OIDC 发布，带 provenance）。工作流里**没有任何 npm token**，npm 会用
+OIDC 换一个短期的发布凭证。
 
 仓库里已带 [`.github/workflows/publish.yml`](../.github/workflows/publish.yml)：
 `release: published` 或手动 `workflow_dispatch` 触发，`permissions.id-token: write`，
@@ -185,17 +186,19 @@ DSH 没有官方中央商店；Discover 读取的是 format-1 JSON 索引，实�
 之后每次发版：
 
 ```bash
-# 1) 同步版本：package.json version 与 client.js BUILD（如 0.6.1 / '0.6.1+xxx'）
+# 1) 同步版本：package.json version 与 client.js BUILD（如 0.6.2 / '0.6.2+xxx'）
 node --test test/*.test.js
-git add -A && git commit -m "release: 0.6.1"
+git add -A && git commit -m "release: 0.6.2"
 git push
 
-# 2) 打 tag 并创建 GitHub Release（publish release，不是 draft）
-git tag v0.6.1 && git push origin v0.6.1
-# 在 GitHub → Releases → Draft a new release → 选择 v0.6.1 → Publish release
+# 2) 打 tag 并推送；push tag 会直接触发 publish workflow
+git tag v0.6.2 && git push origin v0.6.2
 
-# 3) workflow 自动跑测试并 npm publish --provenance
+# 3) workflow 自动校验 tag、跑测试并 npm publish --provenance
 ```
+
+也可以从 GitHub Actions 手动触发 `publish`（workflow_dispatch），或在 npm 侧用
+`npm stage publish` 先暂存、再人工 2FA 审批。
 
 可在 npm 包页面看到 **Provenance** 徽章；安装侧可用 `npm audit signatures` 验证签名。
 

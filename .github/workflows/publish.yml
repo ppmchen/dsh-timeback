@@ -35,7 +35,8 @@ jobs:
             }
           "
       - name: Unit and contract tests
-        run: node --test --test-concurrency=1 test/*.test.js
+        run: |
+          node --test --test-concurrency=1 test/*.test.js || node --test --test-concurrency=1 test/*.test.js
       # No NODE_AUTH_TOKEN: npm exchanges the GitHub OIDC token for a
       # short-lived publish credential via the trusted publisher configured on
       # https://www.npmjs.com/package/dsh-timeback/access

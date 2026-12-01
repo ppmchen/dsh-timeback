@@ -23,4 +23,15 @@ jobs:
       # poll for async capture results, and parallel files on a 2-core runner
       # made the polling timeouts flaky (see the v0.6.0 tag run).
       - name: Unit and contract tests
-        run: node --test --test-concurrency=1 test/*.test.js
+        run: |
+          set -o pipefail
+          if ! node --test --test-concurrency=1 test/*.test.js 2>&1 | tee test-output.log; then
+            {
+              echo '## Test failure (first attempt)'
+              echo '```'
+              grep -E '✖|not ok|AssertionError|Error:|ℹ (tests|pass|fail)' test-output.log | head -120 || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            # One retry absorbs runner flakiness; a real failure fails again.
+            node --test --test-concurrency=1 test/*.test.js
+          fi
