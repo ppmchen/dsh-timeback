@@ -622,15 +622,20 @@ test('the global board page lists notes and creates a note', async () => {
   assert.ok(firstText.includes('panel.loading'))
 
   const entry = { id: 'nt-1', title: 'Plan', body: '## Hello\n\n- **bold** item', source: 'agent', updatedAt: 123 }
+  const linkedEntry = { id: 'nt-2', title: 'Linked', body: 'linked body', source: 'user', updatedAt: 124 }
   first.setters.get(0)({
     loading: false,
     board: {
       version: 3,
-      entries: [entry],
+      entries: [entry, linkedEntry],
       canvas: {
-        notes: { 'nt-1': { x: 12, y: 34, z: 1, color: '#f0c36b' } },
+        notes: {
+          'nt-1': { x: 12, y: 34, z: 1, color: '#f0c36b' },
+          'nt-2': { x: 320, y: 80, z: 2, color: '#7ad3ff' },
+        },
         background: [{ kind: 'rect', color: '#ffffff', width: 2, points: [[1, 1], [40, 30]] }],
         drawings: {},
+        edges: [{ id: 'eg-1', from: { noteId: 'nt-1', anchor: 'right' }, to: { noteId: 'nt-2', anchor: 'left' }, color: '#7aa2ff' }],
       },
     },
     error: null,
@@ -638,9 +643,13 @@ test('the global board page lists notes and creates a note', async () => {
   // The effect that copies board.canvas into local state is not pumped by the
   // hook runtime, so set the canvas state (hook index 4) directly.
   first.setters.get(5)({
-    notes: { 'nt-1': { x: 12, y: 34, z: 1, color: '#f0c36b' } },
+    notes: {
+      'nt-1': { x: 12, y: 34, z: 1, color: '#f0c36b' },
+      'nt-2': { x: 320, y: 80, z: 2, color: '#7ad3ff' },
+    },
     background: [{ kind: 'rect', color: '#ffffff', width: 2, points: [[1, 1], [40, 30]] }],
     drawings: {},
+    edges: [{ id: 'eg-1', from: { noteId: 'nt-1', anchor: 'right' }, to: { noteId: 'nt-2', anchor: 'left' }, color: '#7aa2ff' }],
   })
   const loaded = renderComponent(runtime, Board, { t }).tree
   const loadedText = textOf(loaded).join(' ')
@@ -656,6 +665,10 @@ test('the global board page lists notes and creates a note', async () => {
   assert.ok(elementsOf(loaded).some((el) => String(el.props?.className || '').includes('tb-board-md-pane')), 'Markdown pane rendered below the canvas')
   assert.ok(elementsOf(loaded).some((el) => el.type === 'rect'), 'shape strokes render as SVG shapes')
   assert.ok(loadedText.includes('board.drawOnStickyOn'), 'sticky drawing toggle is in the toolbar')
+  assert.ok(loadedText.includes('board.toolLink'), 'path/link tool is in the toolbar')
+  assert.ok(elementsOf(loaded).some((el) => String(el.props?.className || '').includes('tb-board-edge-path')), 'connector edges render as SVG paths')
+  const anchors = elementsOf(loaded).filter((el) => String(el.props?.className || '').includes('tb-anchor'))
+  assert.equal(anchors.length, 8, 'four anchor points per sticky')
   assert.ok(loadedText.includes('board.center'), 'center-view button is in the toolbar')
   assert.equal(sticky.props.style?.left, 12, 'saved sticky position is used')
   assert.equal(sticky.props.style?.width, 232, 'sticky default width is applied')
@@ -704,7 +717,7 @@ test('the global board page lists notes and creates a note', async () => {
   assert.equal(saveBody.action, 'note-save')
   assert.equal(saveBody.body, '# Fresh note')
 
-  assert.equal(runtime.hookCount, 25)
+  assert.equal(runtime.hookCount, 26)
 })
 
 test('cards show a Markdown note and the editor saves it', async () => {

@@ -194,6 +194,10 @@ The board is a **sticky-note canvas** with a graph-paper background:
 - **Session notes are hyperlink stickies** — when the model writes a note through
   `timeback_note`, it is created as a Markdown file and appears on the board as a
   compact 🔗 **link sticky**; clicking it reveals the note.
+- **Graph links (路径)** — every sticky has four anchor points (top/right/bottom/
+  left). Pick the 🔗 **路径** tool, drag from one anchor to another sticky and the
+  two notes become connected by a curved path; links are stored as board edges,
+  roll back with rewinds, and can be deleted by clicking them (or with **清路径**).
 - **Markdown below the canvas** — the bottom pane always shows the current board
   contents fully rendered (`#`/lists/code/bold/links…), with edit/delete/open
   actions, so the Markdown documents stay readable even when the canvas is full.

@@ -98,6 +98,21 @@ test('sticky-note canvas layout and drawings version with the board', async () =
   assert.equal(saved.board.canvas.background[0].kind, 'pen')
   assert.equal(saved.board.canvas.background[1].kind, 'rect')
   assert.equal(saved.board.canvas.drawings[id].length, 1)
+  // Connector edges between sticky notes are versioned with the board.
+  const linkedNote = await store.create({ title: 'Linked', body: 'linked note' })
+  const linkedId = linkedNote.entry.id
+  const edgeSaved = await store.updateCanvas({
+    notes: {
+      [id]: { x: 120, y: 80, width: 232, height: 176, z: 2 },
+      [linkedId]: { x: 0, y: 0, width: 232, height: 176, z: 1 },
+    },
+    background: [],
+    drawings: {},
+    edges: [{ id: 'eg-1', from: { noteId: id, anchor: 'right' }, to: { noteId: linkedId, anchor: 'left' }, color: '#7aa2ff' }],
+  })
+  assert.equal(edgeSaved.board.canvas.edges.length, 1)
+  assert.equal(edgeSaved.board.canvas.edges[0].from.anchor, 'right')
+  assert.equal(edgeSaved.board.canvas.edges[0].to.noteId, linkedId)
 
   // Normalisation keeps values bounded and rejects gibberish.
   const sanitized = await store.updateCanvas({ notes: { [id]: { x: 'x' } }, background: [{ color: 'nope', points: [[1, 2]] }], drawings: {} })
@@ -108,7 +123,7 @@ test('sticky-note canvas layout and drawings version with the board', async () =
   const restored = await store.restore(versionBeforeCanvas)
   assert.equal(restored.restoredFrom, versionBeforeCanvas)
   const board = await store.board()
-  assert.deepEqual(board.canvas, { notes: {}, background: [], drawings: {} })
+  assert.deepEqual(board.canvas, { notes: {}, background: [], drawings: {}, edges: [] })
 
   // Deleting a note drops its layout and drawings.
   const second = await store.create({ title: 'Delete me', body: 'x' })

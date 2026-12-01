@@ -47,8 +47,32 @@ function normalizeEntry(input, now) {
 }
 
 /** One empty sticky-note board canvas. */
+const BOARD_ANCHORS = new Set(['top', 'right', 'bottom', 'left'])
+const MAX_EDGES = 200
+
 function emptyCanvas() {
-  return { notes: {}, background: [], drawings: {} }
+  return { notes: {}, background: [], drawings: {}, edges: [] }
+}
+
+/** Clamp note-to-note connector edges. */
+function normalizeEdges(list) {
+  if (!Array.isArray(list)) return []
+  const edges = []
+  for (const raw of list.slice(0, MAX_EDGES)) {
+    if (raw === null || typeof raw !== 'object') continue
+    const from = raw.from
+    const to = raw.to
+    if (!from || !to || typeof from.noteId !== 'string' || typeof to.noteId !== 'string') continue
+    if (!BOARD_ANCHORS.has(from.anchor) || !BOARD_ANCHORS.has(to.anchor)) continue
+    if (from.noteId === to.noteId) continue
+    edges.push({
+      id: typeof raw.id === 'string' && raw.id !== '' ? raw.id : `eg-${Math.random().toString(36).slice(2, 10)}`,
+      from: { noteId: from.noteId, anchor: from.anchor },
+      to: { noteId: to.noteId, anchor: to.anchor },
+      color: STROKE_COLORS.test(String(raw.color || '')) ? String(raw.color) : '#7aa2ff',
+    })
+  }
+  return edges
 }
 
 const STROKE_COLORS = /^#[0-9a-f]{3,8}$/i
@@ -103,7 +127,7 @@ function normalizeCanvas(value) {
       if (normalized.length > 0) drawings[id] = normalized
     }
   }
-  return { notes, background: normalizeStrokes(canvas.background), drawings }
+  return { notes, background: normalizeStrokes(canvas.background), drawings, edges: normalizeEdges(canvas.edges) }
 }
 
 /** Clone one board state without sharing references. */
@@ -118,6 +142,7 @@ function cloneBoard(board) {
       drawings: Object.fromEntries(
         Object.entries(board.canvas?.drawings ?? {}).map(([id, strokes]) => [id, strokes.map((stroke) => ({ ...stroke, points: stroke.points.map((point) => [...point]) }))]),
       ),
+      edges: (board.canvas?.edges ?? []).map((edge) => ({ ...edge, from: { ...edge.from }, to: { ...edge.to } })),
     },
   }
 }
@@ -237,6 +262,7 @@ export class NotesStore {
       const [entry] = draft.entries.splice(index, 1)
       delete draft.canvas.notes[entry.id]
       delete draft.canvas.drawings[entry.id]
+      draft.canvas.edges = draft.canvas.edges.filter((edge) => edge.from.noteId !== entry.id && edge.to.noteId !== entry.id)
       return { entry }
     }, '删除记录')
     return { entry: outcome.result.entry, board: outcome.board }
@@ -258,6 +284,7 @@ export class NotesStore {
       for (const id of Object.keys(draft.canvas.notes)) {
         if (!ids.has(id)) delete draft.canvas.notes[id]
       }
+      draft.canvas.edges = draft.canvas.edges.filter((edge) => ids.has(edge.from.noteId) && ids.has(edge.to.noteId))
       return { canvas: draft.canvas }
     }, '更新便签板')
     return { board: outcome.board }

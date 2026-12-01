@@ -114,6 +114,10 @@ window.__ModuleLoader__.load({
         'board.shapeLine': '直线',
         'board.shapeArrow': '箭头',
         'board.shapeTriangle': '三角形',
+        'board.toolLink': '路径',
+        'board.anchorsHint': '路径工具：从便签四角的吸附点拖到另一张便签，形成图结构；点路径可删除。',
+        'board.clearEdges': '清路径',
+        'board.edgeDeleteConfirm': '删除这条路径？',
         'board.panHint': '拖动工具下按住空白方格纸可平移画布',
         'board.toolPen': '画笔',
         'board.toolEraser': '橡皮',
@@ -316,6 +320,10 @@ window.__ModuleLoader__.load({
         'board.shapeLine': 'Line',
         'board.shapeArrow': 'Arrow',
         'board.shapeTriangle': 'Triangle',
+        'board.toolLink': 'Link',
+        'board.anchorsHint': 'Link tool: drag from a sticky anchor to another sticky to build a graph; click a link to delete it.',
+        'board.clearEdges': 'Clear links',
+        'board.edgeDeleteConfirm': 'Delete this link?',
         'board.panHint': 'With the Move tool, drag on empty grid to pan the canvas',
         'board.toolPen': 'Pen',
         'board.toolEraser': 'Eraser',
@@ -553,6 +561,15 @@ window.__ModuleLoader__.load({
 .tb-board-canvas{position:relative;touch-action:none;flex:1;min-height:240px;overflow:auto;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));background:var(--dsw-alias-bg-base,#16181d);cursor:crosshair}
 .tb-board-canvas.select{cursor:grab}
 .tb-board-canvas.draw,.tb-board-canvas.draw .tb-sticky{cursor:crosshair}
+.tb-board-canvas.link,.tb-board-canvas.link .tb-sticky{cursor:crosshair}
+.tb-anchor{position:absolute;width:9px;height:9px;border-radius:50%;background:var(--dsw-alias-bg-base,#16181d);border:2px solid var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);z-index:7;display:none;box-sizing:border-box;transform:translate(-50%,-50%)}
+.tb-board-stage.show-anchors .tb-anchor{display:block}
+.tb-anchor:hover{background:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6)}
+.tb-board-edges{position:absolute;left:0;top:0;pointer-events:none;overflow:visible;z-index:1}
+.tb-board-edge-path{fill:none;stroke-width:2;opacity:.7;pointer-events:stroke}
+.tb-board-edge-path:hover{opacity:1;stroke-width:3}
+.tb-board-edge-dot{fill:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);stroke:none}
+.tb-board-edge-preview{fill:none;stroke-dasharray:6 5;stroke-width:2;opacity:.7}
 .tb-board-canvas.draw .tb-sticky-resize{cursor:nwse-resize}
 .tb-board-canvas.select:active{cursor:grabbing}
 .tb-board-stage{position:relative;background-color:var(--dsw-alias-bg-base,#16181d);background-image:linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px);background-size:22px 22px,22px 22px,110px 110px,110px 110px}
@@ -2798,8 +2815,10 @@ window.__ModuleLoader__.load({
     const BOARD_COLORS = ['#e6b84c', '#ff8f7a', '#7ad3ff', '#8be28b', '#d9a8ff', '#ffffff']
     const BOARD_INKS = ['#e6b84c', '#ff7a7a', '#7ad3ff', '#8be28b', '#ffffff']
 
+    const BOARD_ANCHORS = ['top', 'right', 'bottom', 'left']
+
     function emptyBoardCanvas() {
-      return { notes: {}, background: [], drawings: {} }
+      return { notes: {}, background: [], drawings: {}, edges: [] }
     }
 
     /** Deep-copy the sticky canvas so React sees new references. */
@@ -2818,7 +2837,48 @@ window.__ModuleLoader__.load({
         drawings: Object.fromEntries(
           Object.entries(canvas.drawings && typeof canvas.drawings === 'object' ? canvas.drawings : {}).map(([id, strokes]) => [id, copyStrokes(strokes)]),
         ),
+        edges: (Array.isArray(canvas.edges) ? canvas.edges : []).map((edge) => ({
+          ...edge,
+          from: { ...(edge.from ?? {}) },
+          to: { ...(edge.to ?? {}) },
+        })),
       }
+    }
+
+    /** World coordinates of one sticky anchor point. */
+    function boardAnchorPoint(layout, anchor) {
+      const x = Number(layout?.x) || 0
+      const y = Number(layout?.y) || 0
+      const width = Math.min(640, Math.max(160, Number(layout?.width) || BOARD_NOTE_W))
+      const height = Math.min(560, Math.max(120, Number(layout?.height) || BOARD_NOTE_H))
+      if (anchor === 'top') return [x + width / 2, y]
+      if (anchor === 'right') return [x + width, y + height / 2]
+      if (anchor === 'bottom') return [x + width / 2, y + height]
+      return [x, y + height / 2]
+    }
+
+    /** Nearest anchor id to a world point. */
+    function nearestBoardAnchor(layout, point) {
+      let best = BOARD_ANCHORS[0]
+      let bestDistance = Infinity
+      for (const anchor of BOARD_ANCHORS) {
+        const [x, y] = boardAnchorPoint(layout, anchor)
+        const distance = Math.hypot(x - point[0], y - point[1])
+        if (distance < bestDistance) {
+          bestDistance = distance
+          best = anchor
+        }
+      }
+      return best
+    }
+
+    /** Cubic path between two anchor points. */
+    function boardEdgePath(from, to) {
+      const [x1, y1] = from
+      const [x2, y2] = to
+      const dx = Math.max(24, Math.abs(x2 - x1) * 0.4)
+      const dy = Math.max(20, Math.abs(y2 - y1) * 0.25)
+      return `M ${x1} ${y1} C ${x1 + dx} ${y1 + (y2 >= y1 ? dy : -dy)}, ${x2 - dx} ${y2 + (y1 >= y2 ? dy : -dy)}, ${x2} ${y2}`
     }
 
     /** Arrowhead polygon points for one arrow stroke. */
@@ -2963,6 +3023,7 @@ window.__ModuleLoader__.load({
       const selectedRef = React.useRef(selected)
       selectedRef.current = selected
       const [readerId, setReaderId] = React.useState('')
+      const [linkPreview, setLinkPreview] = React.useState(null)
       const [drawOnSticky, setDrawOnSticky] = React.useState(() => {
         try {
           return window.localStorage.getItem('dsh-timeback:board-draw-on-sticky') !== '0'
@@ -3220,7 +3281,16 @@ window.__ModuleLoader__.load({
         const next = cloneBoardCanvas(gesture.baseCanvas)
         const start = gesture.startWorld
         const end = snapShapeEnd(gesture, gesture.endWorld)
-        next.background.push({ kind: gesture.kind, color: gesture.color, width: gesture.width, points: [start, end] })
+        const stageRect = gesture.stageRect ?? { left: 0, top: 0 }
+        next.background.push({
+          kind: gesture.kind,
+          color: gesture.color,
+          width: gesture.width,
+          points: [
+            [start[0] - stageRect.left, start[1] - stageRect.top],
+            [end[0] - stageRect.left, end[1] - stageRect.top],
+          ],
+        })
         for (const [noteId, rect] of gesture.targets) {
           const local = [
             [start[0] - rect.left, start[1] - rect.top],
@@ -3238,6 +3308,25 @@ window.__ModuleLoader__.load({
         const move = (event) => {
           const current = gestureRef.current
           if (!current) return
+          if (current.type === 'link') {
+            const stage = stageRef.current
+            const viewportRect = stage ? stage.getBoundingClientRect() : { left: 0, top: 0 }
+            const localPoint = [event.clientX - viewportRect.left, event.clientY - viewportRect.top]
+            const under = layerAt(event)
+            let targetNoteId = ''
+            let targetAnchor = ''
+            if (under?.layer === 'note' && under.noteId && under.noteId !== current.fromNoteId) {
+              const layout = canvasRef.current.notes[under.noteId] ?? autoBoardLayout(0)
+              targetNoteId = under.noteId
+              targetAnchor = nearestBoardAnchor(layout, localPoint)
+            }
+            setLinkPreview((previous) =>
+              previous
+                ? { ...previous, pointer: localPoint, targetNoteId, targetAnchor }
+                : previous,
+            )
+            return
+          }
           if (current.type === 'shape') {
             const under = layerAt(event)
             if (under?.layer === 'note' && drawOnStickyRef.current && under.noteId && !current.targets.has(under.noteId)) {
@@ -3419,14 +3508,32 @@ window.__ModuleLoader__.load({
             eraseAt(current, point)
           }
         }
-        const finish = () => {
+        const finish = (event) => {
           window.removeEventListener('pointermove', move)
           window.removeEventListener('pointerup', finish)
           window.removeEventListener('pointercancel', finish)
           const current = gestureRef.current
           gestureRef.current = null
-          if (current && current.type !== 'erase') saveCanvasSoon(cloneBoardCanvas(canvasRef.current))
-          else if (current) saveCanvasSoon(cloneBoardCanvas(canvasRef.current))
+          if (current && current.type === 'link') {
+            setLinkPreview(null)
+            const under = event ? layerAt(event) : null
+            if (!under || under.layer !== 'note' || !under.noteId || under.noteId === current.fromNoteId) return
+            const stage = stageRef.current
+            const viewportRect = stage ? stage.getBoundingClientRect() : { left: 0, top: 0 }
+            const localPoint = [event.clientX - viewportRect.left, event.clientY - viewportRect.top]
+            const layout = canvasRef.current.notes[under.noteId] ?? autoBoardLayout(0)
+            const anchor = nearestBoardAnchor(layout, localPoint)
+            const next = cloneBoardCanvas(canvasRef.current)
+            next.edges.push({
+              id: `eg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+              from: { noteId: current.fromNoteId, anchor: current.fromAnchor },
+              to: { noteId: under.noteId, anchor },
+              color: inkRef.current,
+            })
+            saveCanvasSoon(next)
+            return
+          }
+          if (current && current.type !== 'pan') saveCanvasSoon(cloneBoardCanvas(canvasRef.current))
         }
         window.addEventListener('pointermove', move)
         window.addEventListener('pointerup', finish)
@@ -3452,6 +3559,18 @@ window.__ModuleLoader__.load({
         if (!stage) return
         const noteElement = event.target?.closest?.('.tb-sticky')
         const noteId = noteElement?.getAttribute?.('data-note-id') || ''
+        if (toolRef.current === 'link') {
+          event.preventDefault()
+          if (!noteId) return
+          const viewportRect = stage.getBoundingClientRect()
+          const localPoint = [event.clientX - viewportRect.left, event.clientY - viewportRect.top]
+          const layout = canvasRef.current.notes[noteId] ?? autoBoardLayout(0)
+          const anchorElement = event.target?.closest?.('.tb-anchor')
+          const anchor = anchorElement?.getAttribute?.('data-anchor') || nearestBoardAnchor(layout, localPoint)
+          setLinkPreview({ fromNoteId: noteId, fromAnchor: anchor, pointer: localPoint, targetNoteId: '', targetAnchor: '' })
+          setGesture({ type: 'link', fromNoteId: noteId, fromAnchor: anchor })
+          return
+        }
         if (noteId && event.target?.closest?.('.tb-sticky-resize')) {
           event.preventDefault()
           event.stopPropagation()
@@ -3517,12 +3636,14 @@ window.__ModuleLoader__.load({
           const baseCanvas = cloneBoardCanvas(canvasRef.current)
           const targets = new Map()
           if (noteId && noteElement) targets.set(noteId, noteElement.getBoundingClientRect())
+          const viewportRect = stage.getBoundingClientRect()
           const gesture = {
             type: 'shape',
             kind: toolRef.current,
             color: inkRef.current,
             width: 2,
             baseCanvas,
+            stageRect: { left: viewportRect.left, top: viewportRect.top },
             startWorld: [event.clientX, event.clientY],
             endWorld: [event.clientX, event.clientY],
             targets,
@@ -3592,6 +3713,63 @@ window.__ModuleLoader__.load({
       const drawingLayer = (strokes, prefix) =>
         h('svg', { className: prefix === 'bg' ? 'tb-board-bgdraw' : 'tb-sticky-draw', width: prefix === 'bg' ? BOARD_STAGE_W : '100%', height: prefix === 'bg' ? BOARD_STAGE_H : '100%' }, ...boardStrokeElements(strokes, prefix))
 
+      const layoutById = new Map()
+      entries.forEach((entry, index) => layoutById.set(entry.id, layoutFor(entry, index)))
+
+      const edgeLayer = () => {
+        const nodes = []
+        for (const edge of canvas.edges ?? []) {
+          const fromLayout = layoutById.get(edge.from?.noteId)
+          const toLayout = layoutById.get(edge.to?.noteId)
+          if (!fromLayout || !toLayout) continue
+          const from = boardAnchorPoint(fromLayout, edge.from.anchor)
+          const to = boardAnchorPoint(toLayout, edge.to.anchor)
+          nodes.push(
+            h(
+              'g',
+              {
+                key: edge.id,
+                className: 'tb-board-edge',
+                onPointerDown: (event) => {
+                  if (toolRef.current !== 'link') return
+                  event.stopPropagation()
+                  event.preventDefault()
+                  let confirmed = true
+                  try {
+                    confirmed = typeof window.confirm === 'function' ? window.confirm(t('board.edgeDeleteConfirm')) : true
+                  } catch {
+                    confirmed = true
+                  }
+                  if (!confirmed) return
+                  const next = cloneBoardCanvas(canvasRef.current)
+                  next.edges = next.edges.filter((candidate) => candidate.id !== edge.id)
+                  saveCanvasSoon(next)
+                },
+              },
+              h('path', { className: 'tb-board-edge-path', d: boardEdgePath(from, to), stroke: edge.color || '#7aa2ff' }),
+              h('circle', { className: 'tb-board-edge-dot', cx: from[0], cy: from[1], r: 3 }),
+              h('circle', { className: 'tb-board-edge-dot', cx: to[0], cy: to[1], r: 3 }),
+            ),
+          )
+        }
+        if (linkPreview) {
+          const fromLayout = layoutById.get(linkPreview.fromNoteId)
+          if (fromLayout) {
+            const from = boardAnchorPoint(fromLayout, linkPreview.fromAnchor)
+            let to = linkPreview.pointer
+            if (linkPreview.targetNoteId) {
+              const targetLayout = layoutById.get(linkPreview.targetNoteId)
+              if (targetLayout) to = boardAnchorPoint(targetLayout, linkPreview.targetAnchor)
+            }
+            nodes.push(
+              h('g', { key: 'link-preview', className: 'tb-board-edge-preview-group' },
+                h('path', { className: 'tb-board-edge-preview', d: boardEdgePath(from, to), stroke: ink })),
+            )
+          }
+        }
+        return h('svg', { className: 'tb-board-edges', width: BOARD_STAGE_W, height: BOARD_STAGE_H }, ...nodes)
+      }
+
       const stickyFor = (entry, index) => {
         const layout = layoutFor(entry, index)
         const size = noteSize(layout)
@@ -3648,6 +3826,22 @@ window.__ModuleLoader__.load({
               )
             : h('div', { className: 'tb-sticky-body md' }, stripMarkdown(entry.body) || t('board.empty')),
           drawingLayer(canvas.drawings[entry.id] ?? [], `d-${entry.id}`),
+          ...BOARD_ANCHORS.map((anchor) =>
+            h('div', {
+              key: anchor,
+              className: `tb-anchor tb-anchor-${anchor}`,
+              'data-note-id': entry.id,
+              'data-anchor': anchor,
+              style:
+                anchor === 'top'
+                  ? { left: '50%', top: 0 }
+                  : anchor === 'right'
+                    ? { left: '100%', top: '50%' }
+                    : anchor === 'bottom'
+                      ? { left: '50%', top: '100%' }
+                      : { left: 0, top: '50%' },
+            }),
+          ),
           h('div', { className: 'tb-sticky-resize', title: t('board.resizeNote'), role: 'separator' }),
         )
       }
@@ -3658,6 +3852,7 @@ window.__ModuleLoader__.load({
         h('button', { type: 'button', className: `tb-tool${tool === 'select' ? ' on' : ''}`, onClick: () => setTool('select') }, t('board.toolSelect')),
         h('button', { type: 'button', className: `tb-tool${tool === 'pen' ? ' on' : ''}`, onClick: () => setTool('pen') }, `✏️ ${t('board.toolPen')}`),
         h('button', { type: 'button', className: `tb-tool${tool === 'eraser' ? ' on' : ''}`, onClick: () => setTool('eraser') }, `🧽 ${t('board.toolEraser')}`),
+        h('button', { type: 'button', className: `tb-tool${tool === 'link' ? ' on' : ''}`, title: t('board.anchorsHint'), onClick: () => setTool('link') }, `🔗 ${t('board.toolLink')}`),
         ...[
           ['rect', '▭', t('board.shapeRect')],
           ['ellipse', '◯', t('board.shapeEllipse')],
@@ -3691,6 +3886,7 @@ window.__ModuleLoader__.load({
         h('span', { style: { flex: 1 } }),
         h('button', { type: 'button', className: 'tb-btn', onClick: centerView }, t('board.center')),
         h('button', { type: 'button', className: 'tb-btn', disabled: canvas.background.length === 0, onClick: clearBackground }, t('board.clearBg')),
+        h('button', { type: 'button', className: 'tb-btn', disabled: (canvas.edges ?? []).length === 0, onClick: () => { const next = cloneBoardCanvas(canvasRef.current); next.edges = []; saveCanvasSoon(next) } }, t('board.clearEdges')),
         h('button', { type: 'button', className: 'tb-btn', disabled: !selected || !(canvas.drawings[selected]?.length > 0), onClick: clearSelectedDrawing }, t('board.clearNote')),
       )
 
@@ -3713,11 +3909,16 @@ window.__ModuleLoader__.load({
         state.error ? h('div', { className: 'tb-feedback err' }, format(t('board.error'), { error: state.error })) : null,
         h(
           'div',
-          { className: `tb-board-canvas${tool === 'select' ? ' select' : ' draw'}`, ref: viewportRef, onPointerDown: beginPointer },
+          { className: `tb-board-canvas${tool === 'select' ? ' select' : tool === 'link' ? ' link' : ' draw'}`, ref: viewportRef, onPointerDown: beginPointer },
           h(
             'div',
-            { className: 'tb-board-stage', ref: stageRef, style: { width: BOARD_STAGE_W, height: BOARD_STAGE_H } },
+            {
+              className: `tb-board-stage${tool === 'link' || linkPreview ? ' show-anchors' : ''}`,
+              ref: stageRef,
+              style: { width: BOARD_STAGE_W, height: BOARD_STAGE_H },
+            },
             drawingLayer(canvas.background, 'bg'),
+            edgeLayer(),
             ...entries.map((entry, index) => stickyFor(entry, index)),
           ),
           state.loading && !state.board ? h('p', { className: 'tb-board-md-empty' }, t('panel.loading')) : null,
