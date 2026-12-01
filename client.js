@@ -130,6 +130,13 @@ window.__ModuleLoader__.load({
         'board.mdBelow': '记录板内容（Markdown）',
         'board.canvasVersion': '便签板 v{version}',
         'board.color': '颜色',
+        'board.colorTitle': '选择颜色',
+        'board.commonColors': '常用颜色',
+        'board.recentColors': '近期使用',
+        'board.customColor': '自定义颜色',
+        'board.rgb': 'RGB',
+        'board.eyedropper': '屏幕取色',
+        'board.eyedropperHint': '从屏幕任意位置吸取颜色（浏览器支持时可用）',
         'board.new': '新建记录',
         'board.edit': '编辑',
         'board.delete': '删除',
@@ -338,6 +345,13 @@ window.__ModuleLoader__.load({
         'board.mdBelow': 'Board contents (Markdown)',
         'board.canvasVersion': 'Board v{version}',
         'board.color': 'Colour',
+        'board.colorTitle': 'Pick a colour',
+        'board.commonColors': 'Common colours',
+        'board.recentColors': 'Recent',
+        'board.customColor': 'Custom colour',
+        'board.rgb': 'RGB',
+        'board.eyedropper': 'Pick from screen',
+        'board.eyedropperHint': 'Sample any colour from the screen (when the browser supports it)',
         'board.new': 'New note',
         'board.edit': 'Edit',
         'board.delete': 'Delete',
@@ -565,6 +579,17 @@ window.__ModuleLoader__.load({
 .tb-shape-menu button:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.1))}
 .tb-size-range{width:82px;accent-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6)}
 .tb-tool.on{color:var(--dsw-alias-label-primary,#e6e6e6);border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.08))}
+.tb-color-wrap{position:relative;display:inline-flex}
+.tb-color-btn{width:26px;height:22px;border-radius:6px;border:2px solid var(--dsw-alias-border-l2,rgba(255,255,255,.3));cursor:pointer;padding:0;box-shadow:inset 0 0 0 1px rgba(0,0,0,.25)}
+.tb-color-panel{position:absolute;top:calc(100% + 4px);left:0;z-index:45;width:248px;padding:8px;border-radius:9px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));background:var(--dsw-alias-bg-layer-2,rgba(24,28,36,.99));box-shadow:0 12px 30px rgba(0,0,0,.4);display:flex;flex-direction:column;gap:7px}
+.tb-color-row{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.tb-color-label{font-size:10.5px;color:var(--dsw-alias-label-secondary,#9aa0a6);min-width:56px}
+.tb-color-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}
+.tb-color-grid button{width:100%;aspect-ratio:1;border-radius:4px;border:1px solid rgba(255,255,255,.22);cursor:pointer;padding:0}
+.tb-rgb-row{display:flex;align-items:center;gap:4px;font-size:10.5px;color:var(--dsw-alias-label-secondary,#9aa0a6)}
+.tb-rgb-row input[type=range]{flex:1;min-width:40px;accent-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6)}
+.tb-hex-row{display:flex;align-items:center;gap:5px}
+.tb-hex-row input[type=text]{flex:1;min-width:0;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.05));color:var(--dsw-alias-label-primary,#e6e6e6);border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));border-radius:5px;padding:3px 6px;font-size:11px;font-family:ui-monospace,monospace}
 .tb-swatch{width:18px;height:18px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}
 .tb-swatch.on{border-color:var(--dsw-alias-label-primary,#e6e6e6);box-shadow:0 0 0 2px rgba(0,0,0,.3)}
 .tb-board-canvas{position:relative;touch-action:none;flex:1;min-height:240px;overflow:auto;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));background:var(--dsw-alias-bg-base,#16181d);cursor:crosshair}
@@ -2823,7 +2848,24 @@ window.__ModuleLoader__.load({
     const BOARD_STAGE_W = 4000
     const BOARD_STAGE_H = 3000
     const BOARD_COLORS = ['#e6b84c', '#ff8f7a', '#7ad3ff', '#8be28b', '#d9a8ff', '#ffffff']
-    const BOARD_INKS = ['#e6b84c', '#ff7a7a', '#7ad3ff', '#8be28b', '#ffffff']
+    const BOARD_INKS = [
+      '#e6b84c', '#ff7a7a', '#7ad3ff', '#8be28b', '#d9a8ff', '#ffffff',
+      '#ff9f43', '#ff6b81', '#54a0ff', '#00d2d3', '#10ac84', '#f368e0',
+      '#576574', '#222f3e', '#feca57', '#48dbfb',
+    ]
+
+    /** #rrggbb -> [r,g,b]. */
+    function hexToRgb(value) {
+      const match = /^#?([0-9a-f]{6})$/i.exec(String(value || '').trim())
+      if (!match) return [255, 255, 255]
+      const number = parseInt(match[1], 16)
+      return [(number >> 16) & 255, (number >> 8) & 255, number & 255]
+    }
+
+    /** [r,g,b] -> #rrggbb. */
+    function rgbToHex(rgb) {
+      return `#${rgb.map((value) => Math.min(255, Math.max(0, Math.round(Number(value) || 0))).toString(16).padStart(2, '0')).join('')}`
+    }
 
     const BOARD_ANCHORS = ['top', 'right', 'bottom', 'left']
 
@@ -3052,6 +3094,15 @@ window.__ModuleLoader__.load({
       const inkWidthRef = React.useRef(inkWidth)
       inkWidthRef.current = inkWidth
       const [shapeMenu, setShapeMenu] = React.useState(false)
+      const [colorOpen, setColorOpen] = React.useState(false)
+      const [recentColors, setRecentColors] = React.useState(() => {
+        try {
+          const raw = JSON.parse(window.localStorage.getItem('dsh-timeback:board-recent-colors') || '[]')
+          return Array.isArray(raw) ? raw.filter((value) => /^#[0-9a-f]{6}$/i.test(String(value))).slice(0, 8) : []
+        } catch {
+          return []
+        }
+      })
       const [selected, setSelected] = React.useState('')
       const selectedRef = React.useRef(selected)
       selectedRef.current = selected
@@ -3779,6 +3830,33 @@ window.__ModuleLoader__.load({
         })
       }
 
+      /** Change the drawing colour and remember it in the recent list. */
+      const applyInk = (value, options = {}) => {
+        const normalized = /^#[0-9a-f]{6}$/i.test(String(value || '')) ? String(value).toLowerCase() : '#e6b84c'
+        setInk(normalized)
+        inkRef.current = normalized
+        setRecentColors((previous) => {
+          const next = [normalized, ...previous.filter((item) => item !== normalized)].slice(0, 8)
+          try {
+            window.localStorage.setItem('dsh-timeback:board-recent-colors', JSON.stringify(next))
+          } catch {
+            // Storage can be disabled.
+          }
+          return next
+        })
+        if (options.close === true) setColorOpen(false)
+      }
+
+      const pickScreenColor = async () => {
+        try {
+          if (typeof window.EyeDropper !== 'function') return
+          const result = await new window.EyeDropper().open()
+          if (result?.sRGBHex) applyInk(result.sRGBHex, { close: true })
+        } catch {
+          // The user cancelled or the browser refused.
+        }
+      }
+
       const clearBackground = () => {
         if (canvasRef.current.background.length === 0) return
         saveCanvasSoon({ ...cloneBoardCanvas(canvasRef.current), background: [] })
@@ -3993,16 +4071,119 @@ window.__ModuleLoader__.load({
           },
         }),
         h('span', { className: 'tb-board-meta' }, String(inkWidth)),
-        h('span', { className: 'tb-board-meta' }, t('board.color')),
-        ...BOARD_INKS.map((value) =>
+        h(
+          'div',
+          { className: 'tb-color-wrap' },
           h('button', {
-            key: value,
             type: 'button',
-            className: `tb-swatch${ink === value ? ' on' : ''}`,
-            style: { background: value },
-            title: value,
-            onClick: () => setInk(value),
+            className: 'tb-color-btn',
+            style: { background: ink },
+            title: `${t('board.color')} ${ink}`,
+            'aria-label': t('board.colorTitle'),
+            onClick: () => setColorOpen((value) => !value),
           }),
+          colorOpen
+            ? (() => {
+                const rgb = hexToRgb(ink)
+                return h(
+                  'div',
+                  { className: 'tb-color-panel', role: 'dialog' },
+                  h('div', { className: 'tb-board-meta' }, t('board.colorTitle')),
+                  h(
+                    'div',
+                    { className: 'tb-color-row' },
+                    h('span', { className: 'tb-color-label' }, t('board.customColor')),
+                    h('input', {
+                      type: 'color',
+                      value: ink,
+                      'aria-label': t('board.customColor'),
+                      onChange: (event) => applyInk(event.target.value),
+                    }),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'tb-tool',
+                        disabled: typeof window === 'undefined' || typeof window.EyeDropper !== 'function',
+                        title: t('board.eyedropperHint'),
+                        onClick: pickScreenColor,
+                      },
+                      `🎯 ${t('board.eyedropper')}`,
+                    ),
+                  ),
+                  h(
+                    'div',
+                    { className: 'tb-hex-row' },
+                    h('span', { className: 'tb-color-label' }, 'HEX'),
+                    h('input', {
+                      type: 'text',
+                      value: ink,
+                      spellCheck: false,
+                      onChange: (event) => {
+                        const value = event.target.value.trim()
+                        if (/^#[0-9a-f]{6}$/i.test(value)) applyInk(value)
+                      },
+                    }),
+                  ),
+                  h('div', { className: 'tb-color-label' }, t('board.rgb')),
+                  ...['R', 'G', 'B'].map((channel, index) =>
+                    h(
+                      'div',
+                      { key: channel, className: 'tb-rgb-row' },
+                      h('span', { className: 'tb-color-label' }, channel),
+                      h('input', {
+                        type: 'range',
+                        min: 0,
+                        max: 255,
+                        step: 1,
+                        value: rgb[index],
+                        'aria-label': `${t('board.rgb')} ${channel}`,
+                        onChange: (event) => {
+                          const next = [...rgb]
+                          next[index] = Number(event.target.value)
+                          applyInk(rgbToHex(next))
+                        },
+                      }),
+                      h('span', null, String(rgb[index])),
+                    ),
+                  ),
+                  h('div', { className: 'tb-color-label' }, t('board.commonColors')),
+                  h(
+                    'div',
+                    { className: 'tb-color-grid' },
+                    ...BOARD_INKS.map((value) =>
+                      h('button', {
+                        key: value,
+                        type: 'button',
+                        title: value,
+                        style: { background: value },
+                        onClick: () => applyInk(value, { close: true }),
+                      }),
+                    ),
+                  ),
+                  recentColors.length > 0
+                    ? h(
+                        'div',
+                        null,
+                        h('div', { className: 'tb-color-label' }, t('board.recentColors')),
+                        h(
+                          'div',
+                          { className: 'tb-color-grid' },
+                          ...recentColors.map((value) =>
+                            h('button', {
+                              key: `recent-${value}`,
+                              type: 'button',
+                              title: value,
+                              style: { background: value },
+                              onClick: () => applyInk(value, { close: true }),
+                            }),
+                          ),
+                        ),
+                      )
+                    : null,
+                )
+              })()
+            : null,
         ),
         h(
           'button',

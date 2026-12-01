@@ -687,6 +687,17 @@ test('the global board page lists notes and creates a note', async () => {
   assert.ok(shapeMenuText.includes('board.shapeRect') && shapeMenuText.includes('board.shapeTriangle'), 'shape menu lists common shapes')
   assert.equal(testApi.boardEdgePath([0, 0], [100, 50]), testApi.boardEdgePath([100, 50], [0, 0]), 'edge path is direction independent')
 
+  // Dedicated colour panel: native picker, RGB sliders, common and recent colours.
+  const colorButton = elementsOf(shapeMenuTree).find((el) => String(el.props?.className || '') === 'tb-color-btn')
+  assert.ok(colorButton, 'colour button rendered')
+  colorButton.props.onClick({})
+  const colorTree = renderComponent(runtime, Board, { t }).tree
+  const colorText = textOf(colorTree).join(' ')
+  assert.ok(colorText.includes('board.commonColors') && colorText.includes('board.rgb') && colorText.includes('board.eyedropper'), 'colour panel controls render')
+  assert.ok(elementsOf(colorTree).some((el) => el.props?.type === 'color'), 'native RGB colour input rendered')
+  assert.ok(elementsOf(colorTree).filter((el) => el.props?.type === 'range').length >= 3, 'R/G/B sliders rendered')
+  assert.ok(elementsOf(colorTree).filter((el) => String(el.props?.className || '') === '' && el.type === 'button' && /^#[0-9a-f]{6}$/i.test(String(el.props?.title || ''))).length >= 10, 'common colour swatches rendered')
+
   // New sticky -> save posts to note-save with the Markdown body.
   // The agent hyperlink sticky opens the Markdown reader overlay.
   const linkSticky = elementsOf(loaded).find((el) => String(el.props?.className || '').includes('tb-sticky-linkline'))
@@ -728,7 +739,7 @@ test('the global board page lists notes and creates a note', async () => {
   assert.equal(saveBody.action, 'note-save')
   assert.equal(saveBody.body, '# Fresh note')
 
-  assert.equal(runtime.hookCount, 31)
+  assert.equal(runtime.hookCount, 33)
 })
 
 test('cards show a Markdown note and the editor saves it', async () => {
