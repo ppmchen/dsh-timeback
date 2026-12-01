@@ -825,7 +825,11 @@ test('Markdown editor is WYSIWYG with a formatting toolbar, colour and preview',
   assert.ok(modeText.includes('md.color'), 'text-colour label rendered')
   const colorSwatches = elementsOf(tree).filter((el) => String(el.props?.className || '') === 'tb-md-color')
   assert.equal(colorSwatches.length, 8, 'all eight text-colour swatches visible')
-  assert.ok(elementsOf(tree).some((el) => el.props?.type === 'color'), 'custom colour picker rendered')
+  const customColor = elementsOf(tree).find((el) => String(el.props?.className || '') === 'tb-md-color-custom')
+  assert.ok(customColor, 'custom colour group pinned to the right side of the colour row')
+  const colorInput = elementsOf(tree).find((el) => el.props?.type === 'color')
+  assert.ok(colorInput, 'custom colour picker rendered')
+  assert.equal(colorInput.props.style?.width, 30, 'custom colour picker has an explicit visible width')
 
   // WYSIWYG is the default: one editable document, no separate textarea/block preview.
   const rich = elementsOf(tree).find((el) => el.props?.contentEditable === true)

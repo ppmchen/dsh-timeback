@@ -114,6 +114,7 @@ window.__ModuleLoader__.load({
         'md.source': '源码',
         'md.preview': '预览',
         'md.color': '文字颜色',
+        'md.customColor': '自定义',
         'md.linkPrompt': '链接地址',
         'md.empty': '空文档，直接输入即可',
         'md.hint': '直接打字即可：选中文字后点工具栏按钮会立即格式化（例如选中“你好”按 B 立即加粗）；也可切换源码/预览。',
@@ -354,6 +355,7 @@ window.__ModuleLoader__.load({
         'md.source': 'Source',
         'md.preview': 'Preview',
         'md.color': 'Text colour',
+        'md.customColor': 'Custom',
         'md.linkPrompt': 'Link URL',
         'md.empty': 'Empty document — just start typing',
         'md.hint': 'Type directly: select text and press a toolbar button to format it immediately (e.g. select 你好 and press B). Source and preview tabs are still available.',
@@ -701,7 +703,8 @@ window.__ModuleLoader__.load({
 .tb-md-readonly{flex:1;min-height:0;overflow:auto;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));border-radius:8px;padding:12px 14px;background:var(--dsw-alias-bg-base,#16181d)}
 .tb-md-color{width:21px;height:21px;padding:0;border-radius:4px;border:1px solid rgba(255,255,255,.32);cursor:pointer;flex:0 0 auto}
 .tb-md-color:hover{transform:scale(1.12)}
-.tb-md-color-input{width:27px;height:23px;padding:0;border:0;background:transparent;cursor:pointer;flex:0 0 auto}
+.tb-md-color-custom{margin-left:auto;display:flex;align-items:center;gap:4px;flex:0 0 auto}
+.tb-md-color-input{width:30px;height:24px;min-width:30px;box-sizing:border-box;padding:2px;border:1px solid rgba(255,255,255,.28);border-radius:5px;background:rgba(255,255,255,.04);cursor:pointer;flex:0 0 auto}
 .tb-md-editor{display:flex;flex-direction:column;gap:6px;flex:1;min-height:0}
 .tb-md-toolbar{display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap;padding:5px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:8px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.03))}
 .tb-md-tools{display:flex;align-items:center;gap:3px;flex-wrap:wrap;flex:1;min-width:0}
@@ -709,7 +712,7 @@ window.__ModuleLoader__.load({
 .tb-md-tool:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.1));color:var(--dsw-alias-label-primary,#e6e6e6)}
 .tb-md-tool.on{color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff);border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6)}
 .tb-md-mode{margin-left:auto;display:flex;gap:2px;flex:0 0 auto}
-.tb-md-colorbar{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:3px 5px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.10));border-radius:7px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.02))}
+.tb-md-colorbar{display:flex;align-items:center;gap:5px;flex-wrap:nowrap;overflow:hidden;padding:3px 5px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.10));border-radius:7px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.02))}
 .tb-md-color-label{font-size:12px;color:var(--dsw-alias-label-secondary,#9aa0a6);margin-right:1px}
 .tb-md-body{display:flex;gap:8px;flex:1;min-height:0;overflow:hidden}
 .tb-md-source{flex:1;min-width:0;resize:none;box-sizing:border-box;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.04));color:var(--dsw-alias-label-primary,#e6e6e6);border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));border-radius:8px;padding:10px 12px;font-size:14px;line-height:1.7;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
@@ -3511,13 +3514,19 @@ window.__ModuleLoader__.load({
               onClick: () => applyColor(color),
             }),
           ),
-          h('input', {
-            type: 'color',
-            className: 'tb-md-color-input',
-            title: t('md.color'),
-            disabled,
-            onChange: (event) => applyColor(event.target.value),
-          }),
+          h(
+            'span',
+            { className: 'tb-md-color-custom' },
+            h('span', { className: 'tb-md-color-label' }, t('md.customColor')),
+            h('input', {
+              type: 'color',
+              className: 'tb-md-color-input',
+              title: t('md.color'),
+              disabled,
+              style: { width: 30, height: 24, minWidth: 30, flex: '0 0 auto' },
+              onChange: (event) => applyColor(event.target.value),
+            }),
+          ),
         ),
         h('div', { className: 'tb-ws-hint', style: { fontSize: '10.5px' } }, t('md.hint')),
         h(
