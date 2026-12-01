@@ -176,13 +176,14 @@ The board is a **sticky-note canvas** with a graph-paper background:
   grid; positions and colours are remembered per board.
 - **Drawing tools** — pen, eraser, colour swatches and common shapes (rectangle,
   ellipse, line, arrow, triangle; hold Ctrl/Shift while dragging to constrain:
-  rectangles/ellipses become square/circular, lines/arrows snap to cardinal
-  directions). A **“便签可画” switch** decides whether the
+  rectangles/ellipses become square/circular, lines/arrows snap to 45°
+  directions, including diagonals). A **“便签可画” switch** decides whether the
   pen/shape tools may draw on sticky notes or only on the grid. Drawings are stored
   with the board and **roll back with a rewind** just like the Markdown entries.
   Pen strokes and shapes can **cross the sticky boundary** (start on the grid and
-  continue onto a note, or the reverse): a pen stroke is split into the two layers
-  at the crossing point, and a shape follows the layer under the pointer.
+  continue onto a note, or the reverse). A pen stroke is split at the crossing
+  point with no gap, and a shape is drawn on **both** the grid and every sticky it
+  crossed (each layer clips its own copy).
   With the Move tool, dragging empty grid pans the canvas (the view starts centred
   on the notes; **居中** recentres); stickies drag under the cursor and have a
   bottom-right **resize handle** (sizes are saved with the board). The canvas is a

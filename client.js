@@ -552,6 +552,8 @@ window.__ModuleLoader__.load({
 .tb-swatch.on{border-color:var(--dsw-alias-label-primary,#e6e6e6);box-shadow:0 0 0 2px rgba(0,0,0,.3)}
 .tb-board-canvas{position:relative;touch-action:none;flex:1;min-height:240px;overflow:auto;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));background:var(--dsw-alias-bg-base,#16181d);cursor:crosshair}
 .tb-board-canvas.select{cursor:grab}
+.tb-board-canvas.draw,.tb-board-canvas.draw .tb-sticky{cursor:crosshair}
+.tb-board-canvas.draw .tb-sticky-resize{cursor:nwse-resize}
 .tb-board-canvas.select:active{cursor:grabbing}
 .tb-board-stage{position:relative;background-color:var(--dsw-alias-bg-base,#16181d);background-image:linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px);background-size:22px 22px,22px 22px,110px 110px,110px 110px}
 .tb-board-bgdraw{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
@@ -3191,11 +3193,63 @@ window.__ModuleLoader__.load({
       /* sticky canvas: drag notes and draw strokes                     */
       /* -------------------------------------------------------------- */
 
+      /** Ctrl/Shift snapping: shapes stay square/circular, lines/arrows snap to 45°. */
+      const snapShapeEnd = (gesture, world) => {
+        const [sx, sy] = gesture.startWorld
+        const dx = world[0] - sx
+        const dy = world[1] - sy
+        const ctrl = gesture.ctrl
+        if (!ctrl) return world
+        if (gesture.kind === 'line' || gesture.kind === 'arrow') {
+          const length = Math.hypot(dx, dy)
+          if (length < 1) return world
+          const step = Math.PI / 4
+          const angle = Math.round(Math.atan2(dy, dx) / step) * step
+          return [Math.round(sx + Math.cos(angle) * length), Math.round(sy + Math.sin(angle) * length)]
+        }
+        const size = Math.max(Math.abs(dx), Math.abs(dy))
+        return [sx + (dx < 0 ? -size : size), sy + (dy < 0 ? -size : size)]
+      }
+
+      /**
+       * Build the shape preview on BOTH layers: the background copy always, plus
+       * one copy on every sticky the shape touched (so the sticky shows the
+       * clipped part even when the pointer ends outside it).
+       */
+      const buildShapeCanvas = (gesture) => {
+        const next = cloneBoardCanvas(gesture.baseCanvas)
+        const start = gesture.startWorld
+        const end = snapShapeEnd(gesture, gesture.endWorld)
+        next.background.push({ kind: gesture.kind, color: gesture.color, width: gesture.width, points: [start, end] })
+        for (const [noteId, rect] of gesture.targets) {
+          const local = [
+            [start[0] - rect.left, start[1] - rect.top],
+            [end[0] - rect.left, end[1] - rect.top],
+          ]
+          const list = [...(next.drawings[noteId] ?? [])]
+          list.push({ kind: gesture.kind, color: gesture.color, width: gesture.width, points: local })
+          next.drawings[noteId] = list
+        }
+        return next
+      }
+
       const setGesture = (gesture) => {
         gestureRef.current = gesture
         const move = (event) => {
           const current = gestureRef.current
           if (!current) return
+          if (current.type === 'shape') {
+            const under = layerAt(event)
+            if (under?.layer === 'note' && drawOnStickyRef.current && under.noteId && !current.targets.has(under.noteId)) {
+              current.targets.set(under.noteId, under.rect)
+            }
+            current.endWorld = [event.clientX, event.clientY]
+            current.ctrl = event.ctrlKey || event.metaKey || event.shiftKey
+            const next = buildShapeCanvas(current)
+            canvasRef.current = next
+            setCanvas(next)
+            return
+          }
           if (current.type === 'pan') {
             const viewport = viewportRef.current
             if (viewport) {
@@ -3247,6 +3301,22 @@ window.__ModuleLoader__.load({
                   Math.round(event.clientY - under.rect.top),
                 ]
                 const next = cloneBoardCanvas(canvasRef.current)
+                // Extend the old stroke to the crossing point so the sticky edge
+                // is not left with a gap (the sticky's own SVG clips it).
+                const oldLocal = [
+                  Math.round(event.clientX - current.rect.left),
+                  Math.round(event.clientY - current.rect.top),
+                ]
+                const oldLast = stroke.points[stroke.points.length - 1]
+                if (!oldLast || oldLast[0] !== oldLocal[0] || oldLast[1] !== oldLocal[1]) stroke.points.push(oldLocal)
+                if (current.layer === 'background') {
+                  next.background = [...next.background]
+                  next.background[current.strokeIndex] = { ...stroke, points: stroke.points.map((item) => [...item]) }
+                } else {
+                  const list = [...(next.drawings[current.noteId] ?? [])]
+                  list[current.strokeIndex] = { ...stroke, points: stroke.points.map((item) => [...item]) }
+                  next.drawings[current.noteId] = list
+                }
                 const nextStroke = {
                   kind: 'pen',
                   color: stroke.color,
@@ -3443,7 +3513,28 @@ window.__ModuleLoader__.load({
           return
         }
         const shape = ['rect', 'ellipse', 'line', 'arrow', 'triangle'].includes(toolRef.current)
-        const stroke = { kind: shape ? toolRef.current : 'pen', color: inkRef.current, width: 2, points: shape ? [point, [...point]] : [point] }
+        if (shape) {
+          const baseCanvas = cloneBoardCanvas(canvasRef.current)
+          const targets = new Map()
+          if (noteId && noteElement) targets.set(noteId, noteElement.getBoundingClientRect())
+          const gesture = {
+            type: 'shape',
+            kind: toolRef.current,
+            color: inkRef.current,
+            width: 2,
+            baseCanvas,
+            startWorld: [event.clientX, event.clientY],
+            endWorld: [event.clientX, event.clientY],
+            targets,
+            ctrl: event.ctrlKey || event.metaKey || event.shiftKey,
+          }
+          const preview = buildShapeCanvas(gesture)
+          canvasRef.current = preview
+          setCanvas(preview)
+          setGesture(gesture)
+          return
+        }
+        const stroke = { kind: 'pen', color: inkRef.current, width: 2, points: [point] }
         const next = cloneBoardCanvas(canvasRef.current)
         let strokeIndex
         if (layer === 'background') {
@@ -3622,7 +3713,7 @@ window.__ModuleLoader__.load({
         state.error ? h('div', { className: 'tb-feedback err' }, format(t('board.error'), { error: state.error })) : null,
         h(
           'div',
-          { className: `tb-board-canvas${tool === 'select' ? ' select' : ''}`, ref: viewportRef, onPointerDown: beginPointer },
+          { className: `tb-board-canvas${tool === 'select' ? ' select' : ' draw'}`, ref: viewportRef, onPointerDown: beginPointer },
           h(
             'div',
             { className: 'tb-board-stage', ref: stageRef, style: { width: BOARD_STAGE_W, height: BOARD_STAGE_H } },
