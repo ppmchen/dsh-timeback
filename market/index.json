@@ -29,11 +29,10 @@
       "versions": [
         {
           "version": "0.6.0",
-          "publishTimestamp": 1796135623,
+          "publishTimestamp": 1796139617,
           "source": {
-            "type": "git",
-            "url": "https://github.com/ppmchen/dsh-timeback.git",
-            "commit": "c176ef615cbc5d4741faae03f00fbcefa6b5fb96"
+            "type": "npm",
+            "registry": "https://registry.npmjs.org/"
           },
           "engines": {
             "dsh": ">=0.2.2-rc.1 <0.3.0-0"

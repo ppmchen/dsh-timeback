@@ -1,5 +1,7 @@
 # dsh-timeback (时间回溯)
 
+[![npm](https://img.shields.io/npm/v/dsh-timeback)](https://www.npmjs.com/package/dsh-timeback)
+
 A DeepSeek Harness plugin that combines two things the built-in UI keeps apart:
 
 1. **A conversation tree** — branch a conversation at any completed turn; the old
@@ -99,8 +101,9 @@ Pick the profile you actually use (`web` for `dsh web`/browser, `desktop` for th
 desktop app):
 
 ```bash
-# From npm (after the package is published)
+# From npm (published: https://www.npmjs.com/package/dsh-timeback)
 dsh plugin --profile web add dsh-timeback
+dsh plugin --profile web add dsh-timeback@0.6.0   # pin a release
 
 # Straight from GitHub (no npm release needed)
 dsh plugin --profile web add github:<owner>/dsh-timeback

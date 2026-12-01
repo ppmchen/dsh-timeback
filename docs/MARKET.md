@@ -76,9 +76,17 @@ dshmarket；要让所有人的 dshmarket 搜到，必须走下一节的公共目
 - **dshbase**：<https://github.com/ylwl1997/dshbase/issues> 用插件提交表单；
 - **dshhub**：<https://dshhub.dev/submit>（明确要求声明许可证，本项目 MIT）。
 
-## 4. npm（可选但推荐）
+## 4. npm（已发布 0.6.0）
 
-进入目录的用户通常直接 `dsh plugin --profile web add dsh-timeback`，所以发 npm 体验最好：
+`dsh-timeback@0.6.0` 已发布到官方 npm（<https://www.npmjs.com/package/dsh-timeback>），
+用户可以直接安装/固定版本：
+
+```bash
+dsh plugin --profile web add dsh-timeback
+dsh plugin --profile web add dsh-timeback@0.6.0
+```
+
+awesome 目录 CI 会从 npm 自动补充映射，之后市场安装和更新会走 registry。发布流程参考：
 
 ```bash
 cd /home/kali/timeback
