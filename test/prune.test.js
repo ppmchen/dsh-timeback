@@ -73,7 +73,7 @@ async function runTurn(turn, fileName, content) {
   for (const handler of handlers.get('session/event') ?? []) handler(session, { type: 'turn/end', seq: seq + 2, data: { turn } })
 }
 
-async function waitFor(predicate, timeoutMs = 5_000) {
+async function waitFor(predicate, timeoutMs = 20_000) {
   const started = Date.now()
   while (Date.now() - started < timeoutMs) {
     const value = await predicate()

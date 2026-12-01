@@ -33,7 +33,7 @@ function makeSession(id, cwd) {
 }
 
 /** Poll until a predicate holds or the deadline passes. */
-async function waitFor(predicate, timeoutMs = 5_000) {
+async function waitFor(predicate, timeoutMs = 20_000) {
   const started = Date.now()
   while (Date.now() - started < timeoutMs) {
     const value = await predicate()

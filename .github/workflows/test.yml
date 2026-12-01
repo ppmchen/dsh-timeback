@@ -2,15 +2,25 @@ name: test
 
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   unit:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      # Files run serially: the integration tests drive real git subprocesses and
+      # poll for async capture results, and parallel files on a 2-core runner
+      # made the polling timeouts flaky (see the v0.6.0 tag run).
       - name: Unit and contract tests
-        run: node --test test/*.test.js
+        run: node --test --test-concurrency=1 test/*.test.js
