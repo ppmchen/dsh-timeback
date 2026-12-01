@@ -23,7 +23,7 @@ window.__ModuleLoader__.load({
     const REFRESH_MS = 3000
     const MAX_ROWS = 240
     /** Bump together with package.json so a stale browser bundle is obvious. */
-    const BUILD = '0.7.0+sticky'
+    const BUILD = '0.7.1+sticky'
     /** Set by apply(): opens another Session in the main column. */
     let openSessionBridge = null
     /** Set by apply(): opens the Timeback tab in the right sidebar. */
