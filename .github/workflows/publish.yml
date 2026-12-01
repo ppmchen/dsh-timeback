@@ -1,6 +1,10 @@
 name: publish
 
 on:
+  push:
+    # Pushing a release tag (vX.Y.Z) is the normal release trigger; the tag
+    # must match package.json (checked below).
+    tags: ['v*']
   release:
     types: [published]
   workflow_dispatch:
