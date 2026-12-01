@@ -2,5 +2,5 @@ url: https://github.com/ppmchen/dsh-timeback
 name: ppmchen/dsh-timeback
 category: session
 description:
-  en: 'Conversation map with per-workspace file checkpoints: branch, rewind, restore files and delete-after on one canvas.'
-  zh: '带工作区文件快照的对话地图：分支、回溯、文件恢复与删除节点之后内容一体。'
+  en: 'Conversation map with per-workspace file checkpoints, a Markdown notes board and card notes: branch, rewind, restore files and roll the board back together.'
+  zh: '带工作区文件快照、Markdown 记录板与卡片记录的对话地图：分支、回溯、文件恢复与记录板一起回退。'
