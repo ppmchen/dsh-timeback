@@ -149,13 +149,17 @@ test('a turn records before/after checkpoints with file changes', async () => {
   for (const handler of handlers.get('session/event') ?? []) {
     handler(session, { type: 'turn/start', seq: 0, data: { turn: 1 } })
   }
-  await new Promise((resolve) => setTimeout(resolve, 30))
   for (const handler of handlers.get('session/event') ?? []) {
     handler(session, {
       type: 'user/message',
       seq: 1,
       data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'fix the login flow' }] },
     })
+  }
+  // Real turns mutate files only after tools/pre-execute gates on the baseline
+  // snapshot; emulate that gate so the before checkpoint cannot race the writes.
+  for (const handler of handlers.get('tools/pre-execute') ?? []) {
+    await handler({ agent: { session } }, async () => undefined)
   }
   await fs.writeFile(path.join(workspaceDir, 'src', 'app.js'), 'v2\n')
   await fs.writeFile(path.join(workspaceDir, 'src', 'new.js'), 'new\n')
