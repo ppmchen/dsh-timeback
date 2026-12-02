@@ -4298,21 +4298,23 @@ window.__ModuleLoader__.load({
           // the visible sticky and the stored layout can never disagree.
           if (!draft.id && body.entry?.id && board && !canvasRef.current.notes[body.entry.id]) {
             const index = Math.max(0, (board.entries?.length ?? 1) - 1)
-            await saveCanvasNow({
+            const layoutBody = await saveCanvasNow({
               ...canvasRef.current,
               notes: {
                 ...canvasRef.current.notes,
                 [body.entry.id]: { ...autoBoardLayout(index), color: draft.color || '#ffffff' },
               },
             })
+            board = layoutBody?.board ?? board
           } else if (draft.id && canvasRef.current.notes[draft.id]) {
-            await saveCanvasNow({
+            const layoutBody = await saveCanvasNow({
               ...canvasRef.current,
               notes: {
                 ...canvasRef.current.notes,
                 [draft.id]: { ...canvasRef.current.notes[draft.id], color: draft.color || '#ffffff' },
               },
             })
+            board = layoutBody?.board ?? board
           }
           setDraft(null)
           setState({ loading: false, board, error: null })
