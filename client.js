@@ -726,10 +726,11 @@ window.__ModuleLoader__.load({
 .tb-sticky-draw{position:absolute;inset:0;pointer-events:none;z-index:3}
 .tb-sticky-head{position:relative;z-index:4}
 .tb-sticky-resize{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;z-index:6;opacity:.55}
-.tb-sticky-color-row{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:3px 4px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));border-radius:7px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.03))}
-.tb-sticky-color-btn{width:24px;height:24px;padding:0;border-radius:5px;border:2px solid transparent;box-shadow:inset 0 0 0 1px rgba(0,0,0,.18);cursor:pointer;flex:0 0 auto}
+.tb-sticky-color-row{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;padding:4px 5px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));border-radius:7px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.03))}
+.tb-sticky-color-btn{width:26px;height:26px;min-width:26px;min-height:26px;padding:0;border-radius:5px;border:2px solid transparent;box-shadow:inset 0 0 0 1px rgba(0,0,0,.18);cursor:pointer;flex:0 0 auto;box-sizing:border-box}
 .tb-sticky-color-btn.on{border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff);box-shadow:0 0 0 1px var(--dsw-alias-bg-base,#16181d),inset 0 0 0 1px rgba(0,0,0,.18)}
-.tb-sticky-color-input{width:28px;height:24px;padding:1px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.24));border-radius:5px;background:transparent;cursor:pointer;flex:0 0 auto}
+.tb-sticky-color-input{width:30px;height:26px;min-width:30px;min-height:26px;padding:2px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.24));border-radius:5px;background:transparent;cursor:pointer;flex:0 0 auto}
+.tb-sticky-color-preview{width:26px;height:26px;min-width:26px;border-radius:5px;border:1px solid rgba(0,0,0,.25);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
 .tb-sticky-resize:after{content:"";position:absolute;right:3px;bottom:3px;width:8px;height:8px;border-right:2px solid rgba(0,0,0,.45);border-bottom:2px solid rgba(0,0,0,.45)}
 .tb-sticky:hover .tb-sticky-resize{opacity:.9}
 .tb-sticky-linkline,.tb-sticky-actions{position:relative;z-index:4}
@@ -4147,6 +4148,19 @@ window.__ModuleLoader__.load({
         }, 420)
       }
 
+      /** Persist a critical canvas layout change immediately (not debounced). */
+      const saveCanvasNow = async (next) => {
+        canvasRef.current = next
+        setCanvas(next)
+        if (saveTimerRef.current) {
+          clearTimeout(saveTimerRef.current)
+          saveTimerRef.current = null
+        }
+        const body = await request('action', { method: 'POST', body: { action: 'board-canvas', canvas: next } })
+        setState((previous) => ({ ...previous, board: body.board ?? previous.board, error: null }))
+        return body
+      }
+
       const persistDialogSize = (value) => {
         try {
           window.localStorage.setItem('dsh-timeback:board-dialog-size', JSON.stringify(value))
@@ -4277,13 +4291,14 @@ window.__ModuleLoader__.load({
             method: 'POST',
             body: { action: 'note-save', ...(draft.id ? { id: draft.id } : {}), title: draft.title, body: draft.body },
           })
-          const board = body.board ?? state.board
-          setDraft(null)
+          let board = body.board ?? state.board
           setState({ loading: false, board, error: null })
-          // Put a brand-new note where the sticky board expects one.
+          // Put a brand-new note where the sticky board expects one, with the
+          // colour chosen in the dialog; persist it before closing the dialog so
+          // the visible sticky and the stored layout can never disagree.
           if (!draft.id && body.entry?.id && board && !canvasRef.current.notes[body.entry.id]) {
             const index = Math.max(0, (board.entries?.length ?? 1) - 1)
-            saveCanvasSoon({
+            await saveCanvasNow({
               ...canvasRef.current,
               notes: {
                 ...canvasRef.current.notes,
@@ -4291,7 +4306,7 @@ window.__ModuleLoader__.load({
               },
             })
           } else if (draft.id && canvasRef.current.notes[draft.id]) {
-            saveCanvasSoon({
+            await saveCanvasNow({
               ...canvasRef.current,
               notes: {
                 ...canvasRef.current.notes,
@@ -4299,6 +4314,8 @@ window.__ModuleLoader__.load({
               },
             })
           }
+          setDraft(null)
+          setState({ loading: false, board, error: null })
         } catch (error) {
           setDraft({ ...draft, busy: false, error: error?.message || String(error) })
         }
@@ -5287,26 +5304,33 @@ window.__ModuleLoader__.load({
                 }),
                 h(
                   'div',
-                  { className: 'tb-sticky-color-row' },
-                  h('span', { className: 'tb-color-label' }, t('board.stickyColor')),
+                  { className: 'tb-sticky-color-row', style: { flexWrap: 'nowrap', overflow: 'hidden' } },
+                  h('span', { className: 'tb-color-label', style: { flex: '0 0 auto' } }, t('board.stickyColor')),
+                  h('span', {
+                    className: 'tb-sticky-color-preview',
+                    style: { background: draft.color || '#ffffff', flex: '0 0 auto' },
+                    title: draft.color || '#ffffff',
+                  }),
                   ...BOARD_COLORS.map((value) =>
                     h('button', {
                       key: `sticky-${value}`,
                       type: 'button',
                       className: `tb-sticky-color-btn${(draft.color || '#ffffff').toLowerCase() === value ? ' on' : ''}`,
-                      style: { background: value },
+                      style: { background: value, width: 26, height: 26, minWidth: 26, minHeight: 26, flex: '0 0 auto', padding: 0 },
                       title: value,
                       'aria-label': `${t('board.stickyColor')} ${value}`,
                       disabled: draft.busy,
                       onClick: () => setDraft({ ...draft, color: value }),
                     }),
                   ),
+                  h('span', { className: 'tb-color-label', style: { marginLeft: 'auto', flex: '0 0 auto' } }, t('md.customColor')),
                   h('input', {
                     type: 'color',
                     className: 'tb-sticky-color-input',
                     value: draft.color || '#ffffff',
                     title: t('board.stickyColor'),
                     disabled: draft.busy,
+                    style: { width: 30, height: 26, minWidth: 30, flex: '0 0 auto' },
                     onChange: (event) => setDraft({ ...draft, color: event.target.value }),
                   }),
                 ),

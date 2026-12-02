@@ -831,6 +831,10 @@ test('the global board page lists notes and creates a note', async () => {
   assert.ok(blueColor, 'colour swatch rendered')
   blueColor.props.onClick()
   const afterColor = renderComponent(runtime, Board, { t }).tree
+  const previewChip = elementsOf(afterColor).find((el) => String(el.props?.className || '') === 'tb-sticky-color-preview')
+  assert.equal(previewChip?.props?.style?.background, '#7ad3ff', 'dialog preview shows the selected sticky colour')
+  const customColorInput = elementsOf(afterColor).find((el) => String(el.props?.className || '') === 'tb-sticky-color-input')
+  assert.equal(customColorInput?.props?.style?.width, 30, 'custom sticky colour picker has a fixed visible width')
   const editorAfterColor = elementsOf(afterColor).find((el) => el.type === testApi.MarkdownEditor)
   editorAfterColor.props.onChange('# Fresh note')
   const saveButton = elementsOf(renderComponent(runtime, Board, { t }).tree).find(
