@@ -328,7 +328,7 @@ test('panel renders the loading state, empty checkpoints, and a populated tree',
   assert.ok(!loadedText.includes('Panel render failed'))
 
   // 4. Hook order stays stable across renders (React would throw otherwise).
-  assert.equal(runtime.hookCount, 38)
+  assert.equal(runtime.hookCount, 40)
 })
 
 test('branch structure renders as a node-link tree with lanes and fork edges', () => {
@@ -1128,6 +1128,44 @@ test('dragging cards together files them into a folder and layout collapses them
   assert.ok(unpackButton, 'folder card exposes an unpack action')
   unpackButton.props.onClick({ stopPropagation() {} })
   assert.equal(unpacked, 'fold-1')
+
+  // Expanded folders list full member names (no truncation) and each row can be
+  // dragged out; a folder with fewer than two members dissolves.
+  const longPrompt = '这是一个很长很长的对话名称，用来确认卡片夹展开后不会省略关键信息'
+  const expandedFolder = {
+    ...folder,
+    members: [
+      { ...folder.members[0], label: 'T1', prompt: longPrompt },
+      { ...folder.members[1], label: 'T2', prompt: 'second prompt' },
+      { key: 'session-x:turn:9', kind: 'turn', label: 'T9', prompt: 'ninth', sessionId: 'session-x', x: 0, y: 0, checkpoints: [] },
+    ],
+  }
+  let dragged = null
+  const expandedTree = renderComponent(runtime, testApi.CanvasFolderCard, {
+    card: expandedFolder,
+    t,
+    expanded: true,
+    onToggleFolder: () => {},
+    onMemberDragStart: (event, folderCard, member) => {
+      dragged = { folderId: folderCard.folderId, memberKey: member.key }
+    },
+  }).tree
+  const expandedText = textOf(expandedTree).join(' ')
+  assert.ok(expandedText.includes(longPrompt), 'full member name is shown in the expanded folder')
+  const rows = elementsOf(expandedTree).filter((el) => String(el.props?.className || '') === 'tb-folder-row')
+  assert.equal(rows.length, 3, 'all members listed when expanded')
+  rows[0].props.onPointerDown({ button: 0, preventDefault() {}, stopPropagation() {} })
+  assert.equal(dragged?.memberKey, folder.members[0].key, 'dragging a row starts a member detach gesture')
+
+  const many = [
+    { id: 'f1', members: ['a', 'b', 'c'] },
+    { id: 'f2', members: ['x', 'y'] },
+  ]
+  const removedOne = testApi.removeFolderMember(many, 'f1', 'b')
+  assert.equal(removedOne.find((entry) => entry.id === 'f1').members.length, 2)
+  const dissolved = testApi.removeFolderMember(many, 'f2', 'y')
+  assert.equal(dissolved.some((entry) => entry.id === 'f2'), false)
+  assert.equal(testApi.removeFolderMember(many, 'missing', 'a'), many)
 })
 
 test('dragging over a card shows the folder slot and dims the target', () => {

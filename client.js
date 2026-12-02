@@ -649,6 +649,17 @@ window.__ModuleLoader__.load({
 .tb-card-action{margin-left:auto;appearance:none;border:1px solid color-mix(in srgb, var(--tb-color,#4d7cfe) 45%, transparent);background:color-mix(in srgb, var(--tb-color,#4d7cfe) 12%, transparent);color:var(--tb-color,#4d7cfe);border-radius:4px;padding:0 5px;line-height:15px;font-size:9.5px;cursor:pointer;white-space:nowrap}
 .tb-card-action:hover{background:color-mix(in srgb, var(--tb-color,#4d7cfe) 24%, transparent)}
 .tb-card.folder{border-style:dashed;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.05))}
+.tb-card.folder.expanded{width:370px;height:auto;min-height:116px;max-height:460px;z-index:6;overflow:auto;cursor:grab;background:var(--dsw-alias-bg-layer-2,rgba(28,32,40,.98))}
+.tb-folder-expanded{display:flex;flex-direction:column;gap:3px;overflow:auto;min-height:0}
+.tb-folder-hint{font-size:10px;line-height:1.4;color:var(--dsw-alias-label-tertiary,#8a919c);margin-bottom:1px}
+.tb-folder-row{display:flex;gap:7px;align-items:flex-start;padding:3px 6px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));border-radius:5px;background:var(--dsw-alias-bg-base,rgba(0,0,0,.18));cursor:grab;touch-action:none}
+.tb-folder-row:hover{border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6)}
+.tb-folder-row:active{cursor:grabbing}
+.tb-folder-row-label{flex:0 0 auto;font-size:10.5px;font-weight:600;color:var(--dsw-alias-label-primary,#e6e6e6);line-height:1.45}
+.tb-folder-row-prompt{flex:1;min-width:0;font-size:10.5px;line-height:1.45;color:var(--dsw-alias-label-secondary,#9aa0a6);white-space:normal;word-break:break-word}
+.tb-folder-ghost{position:fixed;z-index:10000;pointer-events:none;max-width:320px;padding:5px 8px;border-radius:8px;border:1px solid var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);background:var(--dsw-alias-bg-layer-2,rgba(28,32,40,.98));box-shadow:0 10px 26px rgba(0,0,0,.4);display:flex;gap:6px;font-size:11px}
+.tb-folder-ghost-label{font-weight:700;color:var(--dsw-alias-label-primary,#e6e6e6);white-space:nowrap}
+.tb-folder-ghost-prompt{color:var(--dsw-alias-label-secondary,#9aa0a6);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tb-folder-members{display:flex;flex-direction:column;gap:2px;overflow:hidden;flex:1;min-height:0}
 .tb-folder-member{font-size:10.5px;line-height:1.35;color:var(--dsw-alias-label-secondary,#9aa0a6);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));border-radius:4px;padding:1px 4px;background:var(--dsw-alias-bg-base,rgba(0,0,0,.18))}
 .tb-card-action.danger{border-color:color-mix(in srgb, var(--dsw-alias-state-error-primary,#ff7a59) 55%, transparent);background:color-mix(in srgb, var(--dsw-alias-state-error-primary,#ff7a59) 10%, transparent);color:var(--dsw-alias-state-error-primary,#ff7a59)}
@@ -1195,6 +1206,23 @@ window.__ModuleLoader__.load({
       return { x: leftDepth - rightDepth, y: topDepth - bottomDepth }
     }
 
+    /** Remove one card from a folder; a folder with <2 members dissolves. */
+    function removeFolderMember(folders, folderId, memberKey) {
+      if (!Array.isArray(folders)) return folders
+      let changed = false
+      const next = []
+      for (const folder of folders) {
+        if (folder.id !== folderId) {
+          next.push(folder)
+          continue
+        }
+        const members = uniqueKeys(folder.members ?? []).filter((key) => key !== memberKey)
+        changed = changed || members.length !== (folder.members?.length ?? 0)
+        if (members.length >= 2) next.push({ ...folder, members })
+      }
+      return changed ? next : folders
+    }
+
     /** Unique keys in order. */
     function uniqueKeys(values) {
       const seen = new Set()
@@ -1694,12 +1722,13 @@ window.__ModuleLoader__.load({
     }
 
     /** One collapsed card folder: compact, with member labels and an unpack action. */
-    function CanvasFolderCard({ card, t, onDragStart, onUnpackFolder, dropTargetKey, folding }) {
+    function CanvasFolderCard({ card, t, onDragStart, onUnpackFolder, dropTargetKey, folding, expanded, onToggleFolder, onMemberDragStart, suppressClickRef }) {
+      const members = card.members ?? []
       return h(
         'article',
         {
           key: card.key,
-          className: `tb-card folder${dropTargetKey === card.key ? ' tb-drop-target' : ''}${folding && (folding.sourceKey === card.key || folding.targetKey === card.key) ? ' tb-folding' : ''}`,
+          className: `tb-card folder${expanded ? ' expanded' : ''}${dropTargetKey === card.key ? ' tb-drop-target' : ''}${folding && (folding.sourceKey === card.key || folding.targetKey === card.key) ? ' tb-folding' : ''}`,
           style: { left: card.x, top: card.y, '--tb-color': card.color },
           title: card.title,
           'data-card-key': card.key,
@@ -1707,7 +1736,14 @@ window.__ModuleLoader__.load({
           onPointerDown: (event) => {
             if (typeof onDragStart === 'function') onDragStart(event, card)
           },
-          onClick: (event) => event.stopPropagation(),
+          onClick: (event) => {
+            event.stopPropagation()
+            if (suppressClickRef?.current) {
+              suppressClickRef.current = false
+              return
+            }
+            if (typeof onToggleFolder === 'function') onToggleFolder(card.folderId)
+          },
         },
         h(
           'div',
@@ -1717,21 +1753,56 @@ window.__ModuleLoader__.load({
           h('span', { className: 'tb-card-spacer' }),
           card.createdAt ? h('span', { className: 'tb-card-time' }, clock(card.createdAt)) : null,
         ),
-        h('div', { className: 'tb-card-prompt' }, format(t('tree.folderCount'), { count: card.members?.length ?? 0 })),
-        h(
-          'div',
-          { className: 'tb-folder-members' },
-          ...(card.members ?? []).slice(0, 4).map((member) =>
-            h(
+        expanded
+          ? h(
               'div',
-              { key: member.key, className: 'tb-folder-member', title: member.prompt || member.title },
-              `${member.label}${member.prompt ? ` · ${stripMarkdown(member.prompt).slice(0, 36)}` : ''}`,
+              { className: 'tb-folder-expanded' },
+              h('div', { className: 'tb-folder-hint' }, t('tree.folderMemberDrag')),
+              ...members.map((member) =>
+                h(
+                  'div',
+                  {
+                    key: member.key,
+                    className: 'tb-folder-row',
+                    title: member.prompt || member.title,
+                    'data-member-key': member.key,
+                    onPointerDown: (event) => {
+                      if (typeof onMemberDragStart === 'function') onMemberDragStart(event, card, member)
+                    },
+                  },
+                  h('span', { className: 'tb-folder-row-label' }, member.label),
+                  h('span', { className: 'tb-folder-row-prompt' }, stripMarkdown(member.prompt || member.title || '')),
+                ),
+              ),
+            )
+          : h(
+              'div',
+              { className: 'tb-folder-members' },
+              ...members.slice(0, 4).map((member) =>
+                h(
+                  'div',
+                  { key: member.key, className: 'tb-folder-member', title: `${member.label}${member.prompt ? ` · ${stripMarkdown(member.prompt)}` : ''}` },
+                  `${member.label}${member.prompt ? ` · ${stripMarkdown(member.prompt).slice(0, 36)}` : ''}`,
+                ),
+              ),
+              members.length > 4 ? h('div', { className: 'tb-folder-member more' }, `+${members.length - 4}`) : null,
             ),
-          ),
-        ),
         h(
           'div',
           { className: 'tb-card-foot' },
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'tb-card-action',
+              title: expanded ? t('tree.folderCollapse') : t('tree.folderExpand'),
+              onClick: (event) => {
+                event.stopPropagation()
+                if (typeof onToggleFolder === 'function') onToggleFolder(card.folderId)
+              },
+            },
+            expanded ? `▴ ${t('tree.folderCollapse')}` : `▾ ${t('tree.folderExpand')}`,
+          ),
           h(
             'button',
             {
@@ -1762,6 +1833,9 @@ window.__ModuleLoader__.load({
       onUnpackFolder,
       dropTargetKey,
       folding,
+      expandedFolderId,
+      onToggleFolder,
+      onMemberDragStart,
       onResetLayout,
       autoPan,
       panSpeed,
@@ -1856,7 +1930,18 @@ window.__ModuleLoader__.load({
           })(),
           ...layout.cards.map((card) =>
             card.kind === 'folder'
-              ? CanvasFolderCard({ card, t, onDragStart, onUnpackFolder, dropTargetKey, folding })
+              ? CanvasFolderCard({
+                  card,
+                  t,
+                  onDragStart,
+                  onUnpackFolder,
+                  dropTargetKey,
+                  folding,
+                  expanded: expandedFolderId === card.folderId,
+                  onToggleFolder,
+                  onMemberDragStart,
+                  suppressClickRef,
+                })
               : CanvasCard({ card, t, selectedKey, onSelect, onOpen, onBranch, onPrune, onNote, onDragStart, suppressClickRef, dropTargetKey, folding }),
           ),
         ),
@@ -2062,6 +2147,8 @@ window.__ModuleLoader__.load({
       const dropTargetRef = React.useRef(null)
       const [folding, setFolding] = React.useState(null)
       const foldTimerRef = React.useRef(null)
+      const [expandedFolderId, setExpandedFolderId] = React.useState(null)
+      const [folderGhost, setFolderGhost] = React.useState(null)
       const suppressClickRef = React.useRef(false)
       const draggingRef = React.useRef(false)
       const busyRef = React.useRef('')
@@ -2462,6 +2549,69 @@ window.__ModuleLoader__.load({
         storeFolders(next, true)
       }
 
+      /** Expand/collapse one folder's full member list. */
+      const toggleFolder = (folderId) => {
+        setExpandedFolderId((current) => (current === folderId ? null : folderId))
+      }
+
+      /** Remove one card from a folder; a folder with <2 members dissolves. */
+      const detachFolderMember = (folderId, memberKey, position) => {
+        const next = removeFolderMember(foldersRef.current, folderId, memberKey)
+        if (next === foldersRef.current) return
+        storeFolders(next, true)
+        if (next.every((folder) => folder.id !== folderId)) setExpandedFolderId(null)
+        if (position && Number.isFinite(position.x) && Number.isFinite(position.y)) {
+          storePositions({ ...positionsRef.current, [memberKey]: position }, true)
+        }
+      }
+
+      /**
+       * Drag one row out of an expanded folder. Dropping it over the canvas
+       * detaches the card and places it at the pointer; dropping back over the
+       * folder cancels.
+       */
+      const startFolderMemberDrag = (event, folderCard, member) => {
+        if (event.button !== 0) return
+        event.preventDefault()
+        event.stopPropagation()
+        const startX = event.clientX
+        const startY = event.clientY
+        let moved = false
+        const move = (next) => {
+          if (!moved && Math.hypot(next.clientX - startX, next.clientY - startY) < 5) return
+          moved = true
+          setFolderGhost({ x: next.clientX, y: next.clientY, member, moved: true })
+        }
+        const finish = (next) => {
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', finish)
+          window.removeEventListener('pointercancel', finish)
+          setFolderGhost(null)
+          if (!moved) return
+          const viewport = viewportRef.current
+          if (!viewport) return
+          const bounds = viewport.getBoundingClientRect()
+          const insideCanvas =
+            next.clientX >= bounds.left && next.clientX <= bounds.right && next.clientY >= bounds.top && next.clientY <= bounds.bottom
+          if (!insideCanvas) return
+          const camera = cameraRef.current
+          const worldX = (next.clientX - bounds.left - camera.x) / camera.scale
+          const worldY = (next.clientY - bounds.top - camera.y) / camera.scale
+          // Dropping back on the expanded folder itself keeps the card filed.
+          if (
+            worldX >= folderCard.x && worldX <= folderCard.x + CARD_WIDTH &&
+            worldY >= folderCard.y && worldY <= folderCard.y + CARD_HEIGHT
+          ) return
+          detachFolderMember(folderCard.folderId, member.key, {
+            x: Math.round(worldX - CARD_WIDTH / 2),
+            y: Math.round(worldY - CARD_HEIGHT / 2),
+          })
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', finish)
+        window.addEventListener('pointercancel', finish)
+      }
+
       /** Drag one card inside the world layer (screen delta ÷ zoom). */
       const onCardDragStart = (event, card) => {
         if (event.button !== 0) return
@@ -2850,6 +3000,9 @@ window.__ModuleLoader__.load({
                 onUnpackFolder: unpackFolder,
                 dropTargetKey,
                 folding,
+                expandedFolderId,
+                onToggleFolder: toggleFolder,
+                onMemberDragStart: startFolderMemberDrag,
                     onResetLayout: resetCardPositions,
                     autoPan,
                     panSpeed,
@@ -5669,6 +5822,7 @@ window.__ModuleLoader__.load({
       window.__TIMEBACK_TEST__.domToMarkdown = domToMarkdown
       window.__TIMEBACK_TEST__.turnRows = turnRows
       window.__TIMEBACK_TEST__.mergeCardFolder = mergeCardFolder
+      window.__TIMEBACK_TEST__.removeFolderMember = removeFolderMember
       window.__TIMEBACK_TEST__.layoutTree = layoutTree
       window.__TIMEBACK_TEST__.CanvasFolderCard = CanvasFolderCard
       window.__TIMEBACK_TEST__.TreeCanvas = TreeCanvas
