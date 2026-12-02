@@ -315,7 +315,9 @@ export function apply(ctx, rawConfig) {
           return
         }
         if (pathname === `${config.routePath}/api/notes`) {
-          writeJson(res, 200, { ok: true, board: await service.board() }, req)
+          const sessionId = url.searchParams.get('session') ?? undefined
+          const cwd = url.searchParams.get('cwd') ?? undefined
+          writeJson(res, 200, { ok: true, board: await service.board({ sessionId, cwd }) }, req)
           return
         }
         if (pathname === `${config.routePath}/api/tree`) {
@@ -399,11 +401,30 @@ export function apply(ctx, rawConfig) {
         return
       }
       if (action === 'board-canvas') {
-        writeJson(res, 200, await service.saveBoardCanvas(body.canvas ?? {}), req)
+        writeJson(
+          res,
+          200,
+          await service.saveBoardCanvas(body.canvas ?? {}, {
+            sessionId: typeof body.sessionId === 'string' && body.sessionId !== '' ? body.sessionId : undefined,
+            cwd: typeof body.cwd === 'string' && body.cwd !== '' ? body.cwd : undefined,
+          }),
+          req,
+        )
         return
       }
       if (action === 'notes-list') {
-        writeJson(res, 200, { ok: true, board: await service.board() }, req)
+        writeJson(
+          res,
+          200,
+          {
+            ok: true,
+            board: await service.board({
+              sessionId: typeof body.sessionId === 'string' && body.sessionId !== '' ? body.sessionId : undefined,
+              cwd: typeof body.cwd === 'string' && body.cwd !== '' ? body.cwd : undefined,
+            }),
+          },
+          req,
+        )
         return
       }
       if (action === 'note-save') {
@@ -425,7 +446,15 @@ export function apply(ctx, rawConfig) {
         return
       }
       if (action === 'note-delete') {
-        writeJson(res, 200, await service.deleteBoardNote(typeof body.id === 'string' ? body.id : ''), req)
+        writeJson(
+          res,
+          200,
+          await service.deleteBoardNote(typeof body.id === 'string' ? body.id : '', {
+            sessionId: typeof body.sessionId === 'string' && body.sessionId !== '' ? body.sessionId : undefined,
+            cwd: typeof body.cwd === 'string' && body.cwd !== '' ? body.cwd : undefined,
+          }),
+          req,
+        )
         return
       }
       if (action === 'card-note') {
@@ -523,7 +552,7 @@ export function apply(ctx, rawConfig) {
     ctx.tools.register(
       tool(
         'timeback_note',
-        '在时间回溯的全局 Markdown 记录板上读写记录。记录板与工作区无关、所有会话共享；回溯到某个检查点时，记录板也会一起恢复到该检查点时的状态。action=list 查看；create 新建（title/body，body 为 Markdown）；update 修改（id/title/body）；delete 删除（id）。用户让你记录笔记、决策、进展或结论时使用它。',
+        '在时间回溯的 Markdown 记录板上读写记录。记录板按工作区隔离：不同工作区/目录各有自己的记录板，同一工作区的所有会话共享；回溯到某个检查点时，记录板也会一起恢复到该检查点时的状态。action=list 查看；create 新建（title/body，body 为 Markdown）；update 修改（id/title/body）；delete 删除（id）。用户让你记录笔记、决策、进展或结论时使用它。',
         {
           action: { type: 'string', enum: ['list', 'create', 'update', 'delete'], description: 'list/create/update/delete' },
           id: { type: 'string', description: 'update/delete 的记录 id（nt-…）' },
@@ -533,16 +562,15 @@ export function apply(ctx, rawConfig) {
         },
         ['action'],
         async (args, exec) => {
+          const toolSessionId = typeof args.sessionId === 'string' && args.sessionId !== '' ? args.sessionId : exec?.agent?.session?.id
           if (args.action === 'list') {
-            const sessionId = typeof args.sessionId === 'string' && args.sessionId !== '' ? args.sessionId : exec?.agent?.session?.id
-            return { ok: true, ...(await service.board()), sessionId: sessionId ?? null }
+            return { ok: true, ...(await service.board({ sessionId: toolSessionId })), sessionId: toolSessionId ?? null }
           }
           if (args.action === 'create') {
-            const sessionId = typeof args.sessionId === 'string' && args.sessionId !== '' ? args.sessionId : exec?.agent?.session?.id
-            return service.saveBoardNote({ title: args.title, body: args.body, sessionId }, 'agent')
+            return service.saveBoardNote({ title: args.title, body: args.body, sessionId: toolSessionId }, 'agent')
           }
-          if (args.action === 'update') return service.saveBoardNote({ id: args.id, title: args.title, body: args.body }, 'agent')
-          if (args.action === 'delete') return service.deleteBoardNote(String(args.id ?? ''))
+          if (args.action === 'update') return service.saveBoardNote({ id: args.id, title: args.title, body: args.body, sessionId: toolSessionId }, 'agent')
+          if (args.action === 'delete') return service.deleteBoardNote(String(args.id ?? ''), { sessionId: toolSessionId })
           throw new TimebackError(`未知操作：${String(args.action)}`, 'timeback/action-unknown')
         },
       ),

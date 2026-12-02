@@ -207,7 +207,7 @@ git tag v0.6.2 && git push origin v0.6.2
 
 ## 6. 发布前检查清单
 
-- [ ] `node --test test/*.test.js` 全绿（当前 40 个）
+- [ ] `node --test test/*.test.js` 全绿（当前 65 个）
 - [ ] `package.json` 的 `version` 与 `client.js` 里的 `BUILD` 一致
 - [ ] `npm pack --dry-run` 里包含 `index.js`、`client.js`、`src/`、`locale/`、`icon.svg`、`cordis.patch.yml`
 - [ ] `LICENSE`、`ACKNOWLEDGEMENTS.md`、`README.md` 是当前行为（记录按工作区开关、删除=截断分支+归档）
@@ -221,4 +221,10 @@ git tag v0.6.2 && git push origin v0.6.2
 - **安装后插件没有 Host 行**：检查仓库根是否还有 `package.json` 的 `dsh.bundle.patch` 和 `cordis.patch.yml`；
 - **`engines.dsh` 不匹配**：DSH 安装时会拒绝；用 `>=0.2.2-rc.1 <0.3.0-0` 覆盖当前 rc 系列，升级 DSH 大版本时同步调整；
 - **工作区默认不记录**：这是设计（隐私）；用户需在面板/工作区菜单/新会话行勾选；
+- **发布后市场要等 24 小时才显示可更新**：这是 pnpm 11/12 的供应链保护 `minimumReleaseAge`，默认 1440 分钟（24h）；dshmarket 会把过新的版本先标记为“等待”。管理员可在 profile 的 `pnpm-workspace.yaml` 放宽，例如 `minimumReleaseAge: 0`，或只豁免本插件：
+  ```yaml
+  minimumReleaseAgeExclude:
+    - dsh-timeback
+  ```
+  Desktop 版可能通过环境变量 `pnpm_config_minimum_release_age` 强制该窗口，需在 Desktop 设置/环境里调整。
 - **“删除后续”不是物理删除**：DSH 会话日志 append-only，本插件用“创建截断分支 + 归档旧会话”实现，旧会话可在 DSH 侧栏归档列表恢复。

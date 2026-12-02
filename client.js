@@ -182,6 +182,7 @@ window.__ModuleLoader__.load({
         'board.deleted': '记录已删除',
         'board.count': '{count} 条记录 · 版本 v{version}',
         'board.resetSize': '默认大小',
+        'board.autosaveHint': '点击弹窗外会自动保存',
         'board.resizeHint': '可拖拽弹框右边缘、下边缘或右下角调整大小',
         'board.error': '记录板操作失败：{error}',
         'board.agentHint': '提示：让会话调用 timeback_note 工具即可把结论写进记录板；回溯时记录板会一起回退。',
@@ -346,7 +347,7 @@ window.__ModuleLoader__.load({
         'note.saved': 'Card note saved',
         'note.removed': 'Card note deleted',
         'board.title': 'Notes board',
-        'board.subtitle': 'Global Markdown notes · rewinds restore them too',
+        'board.subtitle': 'This workspace’s Markdown notes · rewinds restore them too',
         'md.bold': 'Bold',
         'md.italic': 'Italic',
         'md.strike': 'Strikethrough',
@@ -369,7 +370,7 @@ window.__ModuleLoader__.load({
         'md.hint': 'Type directly: select text and press a toolbar button to format it immediately (e.g. select 你好 and press B). Source and preview tabs are still available.',
         'board.newSticky': 'New sticky',
         'board.stickyColor': 'Sticky colour',
-        'board.stickyHint': 'Sticky notes are draggable; draw on the grid or on a note, erase strokes with the eraser.',
+        'board.stickyHint': 'Sticky notes are draggable; draw on the grid or on a note, erase strokes with the eraser. Clicking outside the editor auto-saves.',
         'board.resizeNote': 'Drag to resize the sticky',
         'board.drawOnSticky': 'Draw on stickies',
         'board.drawOnStickyOn': 'Sticky drawing: on',
@@ -431,6 +432,7 @@ window.__ModuleLoader__.load({
         'board.deleted': 'Note deleted',
         'board.count': '{count} notes · version v{version}',
         'board.resetSize': 'Default size',
+        'board.autosaveHint': 'Clicking outside the dialog saves automatically',
         'board.resizeHint': 'Drag the right edge, bottom edge or bottom-right corner to resize',
         'board.error': 'Notes board failed: {error}',
         'board.agentHint': 'Tip: ask the session to use the timeback_note tool; rewinds roll the board back with the conversation.',
@@ -2818,6 +2820,17 @@ window.__ModuleLoader__.load({
         })
       }
 
+      /** Saving close for the card-note sheet: outside clicks never discard text. */
+      const dismissCardNoteSaving = async () => {
+        const editor = noteEditor
+        if (!editor || editor.busy) return
+        if (editor.text.trim() === '' && !editor.card.note) {
+          setNoteEditor(null)
+          return
+        }
+        await saveCardNote(false)
+      }
+
       /** Save (or clear) the note on the card being edited. */
       const saveCardNote = async (clear) => {
         const editor = noteEditor
@@ -3060,7 +3073,7 @@ window.__ModuleLoader__.load({
         noteEditor
           ? h(
               'div',
-              { className: 'tb-overlay', onClick: () => { if (!noteEditor.busy) setNoteEditor(null) } },
+              { className: 'tb-overlay', onClick: dismissCardNoteSaving },
               h(
                 'div',
                 { className: 'tb-note-dialog', role: 'dialog', 'aria-modal': true, onClick: (event) => event.stopPropagation() },
@@ -4344,6 +4357,8 @@ window.__ModuleLoader__.load({
 
     function BoardPanel(props) {
       const t = typeof props?.t === 'function' ? props.t : (key) => key
+      const boardSessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      const boardScope = (body) => (boardSessionId ? { ...body, sessionId: boardSessionId } : body)
       const [state, setState] = React.useState({ loading: true, board: null, error: null })
       const [draft, setDraft] = React.useState(null)
       const [busy, setBusy] = React.useState('')
@@ -4434,7 +4449,7 @@ window.__ModuleLoader__.load({
 
       const refresh = React.useCallback(async () => {
         try {
-          const body = await request('notes')
+          const body = await request(`notes${boardSessionId ? `?session=${encodeURIComponent(boardSessionId)}` : ''}`)
           const board = body.board ?? null
           setState({ loading: false, board, error: null })
           if (board) {
@@ -4601,7 +4616,7 @@ window.__ModuleLoader__.load({
         saveTimerRef.current = setTimeout(async () => {
           saveTimerRef.current = null
           try {
-            const body = await request('action', { method: 'POST', body: { action: 'board-canvas', canvas: next } })
+            const body = await request('action', { method: 'POST', body: boardScope({ action: 'board-canvas', canvas: next }) })
             setState((previous) => ({ ...previous, board: body.board ?? previous.board, error: null }))
           } catch (error) {
             setState((previous) => ({ ...previous, error: error?.message || String(error) }))
@@ -4617,7 +4632,7 @@ window.__ModuleLoader__.load({
           clearTimeout(saveTimerRef.current)
           saveTimerRef.current = null
         }
-        const body = await request('action', { method: 'POST', body: { action: 'board-canvas', canvas: next } })
+        const body = await request('action', { method: 'POST', body: boardScope({ action: 'board-canvas', canvas: next }) })
         setState((previous) => ({ ...previous, board: body.board ?? previous.board, error: null }))
         return body
       }
@@ -4736,6 +4751,15 @@ window.__ModuleLoader__.load({
       const closeDraft = () => {
         if (draft && !draft.busy) setDraft(null)
       }
+      /** Clicking the dimmed area saves instead of silently discarding the note. */
+      const dismissDraftSaving = async () => {
+        if (!draft || draft.busy) return
+        if (draft.title.trim() === '' && draft.body.trim() === '') {
+          setDraft(null)
+          return
+        }
+        await saveDraft()
+      }
       const focusEntry = (id) => {
         setSelected(id)
         try {
@@ -4750,7 +4774,7 @@ window.__ModuleLoader__.load({
         try {
           const body = await request('action', {
             method: 'POST',
-            body: { action: 'note-save', ...(draft.id ? { id: draft.id } : {}), title: draft.title, body: draft.body },
+            body: boardScope({ action: 'note-save', ...(draft.id ? { id: draft.id } : {}), title: draft.title, body: draft.body }),
           })
           let board = body.board ?? state.board
           setState({ loading: false, board, error: null })
@@ -4794,7 +4818,7 @@ window.__ModuleLoader__.load({
         if (!confirmed) return
         setBusy(id)
         try {
-          const body = await request('action', { method: 'POST', body: { action: 'note-delete', id } })
+          const body = await request('action', { method: 'POST', body: boardScope({ action: 'note-delete', id }) })
           setState({ loading: false, board: body.board ?? state.board, error: null })
           const next = cloneBoardCanvas(canvasRef.current)
           delete next.notes[id]
@@ -5742,7 +5766,7 @@ window.__ModuleLoader__.load({
         draft
           ? h(
               'div',
-              { className: 'tb-overlay center', onClick: closeDraft },
+              { className: 'tb-overlay center', onClick: dismissDraftSaving },
               h(
                 'div',
                 {
@@ -5804,7 +5828,7 @@ window.__ModuleLoader__.load({
                   disabled: draft.busy,
                   placeholder: t('board.bodyPlaceholder'),
                 }),
-                h('div', { className: 'tb-ws-hint' }, t('board.resizeHint')),
+                h('div', { className: 'tb-ws-hint' }, `${t('board.resizeHint')} · ${t('board.autosaveHint')}`),
                 draft.error ? h('div', { className: 'tb-feedback err' }, format(t('board.error'), { error: draft.error })) : null,
                 h(
                   'div',

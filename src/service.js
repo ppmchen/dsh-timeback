@@ -8,9 +8,10 @@
  * event sequence numbers; nothing here appends Session events.
  */
 
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
+import { NotesStore } from './notes.js'
 import { workspaceContains, workspaceKey } from './registry.js'
 
 /** A user-facing operation failure. */
@@ -73,6 +74,76 @@ export class TimebackService {
     this.sessionTitle = options.sessionTitle ?? null
     this.workspaceRegistry = options.workspaceRegistry ?? null
     this.notes = options.notes ?? null
+    this.scopedNotes = new Map()
+    this.notesInit = Promise.resolve()
+  }
+
+  /**
+   * Notes board for one workspace directory (each workspace gets its own board).
+   * The legacy global board is migrated into the first workspace that asks for
+   * a board; every other workspace starts empty.
+   * @param cwd - canonical workspace directory, or null for the legacy global board.
+   * @returns {Promise<NotesStore|null>}
+   */
+  async notesFor(cwd) {
+    if (!this.notes) return null
+    if (!cwd) return this.openNotes(this.notes)
+    const canonical = await this.canonicalDir(cwd)
+    const id = createHash('sha1').update(canonical).digest('hex').slice(0, 16)
+    const cached = this.scopedNotes.get(id)
+    if (cached) return this.openNotes(cached)
+    const dir = path.join(this.config.dataDir, 'boards', id)
+    this.notesInit = this.notesInit.then(async () => {
+      try {
+        await fs.access(path.join(dir, 'notes.json'))
+        return
+      } catch {
+        // First access to this workspace's board.
+      }
+      await fs.mkdir(dir, { recursive: true, mode: 0o700 })
+      const marker = path.join(this.config.dataDir, 'boards', '.legacy-copied')
+      let copied = false
+      try {
+        await fs.access(marker)
+        copied = true
+      } catch {
+        copied = false
+      }
+      if (!copied) {
+        try {
+          await fs.copyFile(this.notes.file, path.join(dir, 'notes.json'))
+          await fs.cp(this.notes.historyDir, path.join(dir, 'notes-history'), { recursive: true }).catch(() => {})
+        } catch {
+          // No legacy board, or it could not be copied: start empty.
+        }
+        await fs.writeFile(marker, new Date().toISOString(), 'utf8').catch(() => {})
+      }
+    })
+    await this.notesInit
+    const raced = this.scopedNotes.get(id)
+    if (raced) return this.openNotes(raced)
+    const store = new NotesStore({ dataDir: dir, logger: this.logger })
+    await store.open()
+    this.scopedNotes.set(id, store)
+    return store
+  }
+
+  async openNotes(store) {
+    await store.open()
+    return store
+  }
+
+  /** Notes board selected by an explicit session/cwd (legacy board when absent). */
+  async notesForInput(input = {}) {
+    if (!input || (!input.cwd && !input.sessionId)) return this.notesFor(null)
+    const cwd = await this.resolveWorkspace(input)
+    return this.notesFor(cwd)
+  }
+
+  /** Current board version of the workspace a session/cwd belongs to. */
+  async notesVersionFor(cwd) {
+    const notes = await this.notesFor(cwd)
+    return notes?.version ?? null
   }
 
   /** Prepare persistent state and probe git availability. */
@@ -374,7 +445,7 @@ export class TimebackService {
         prompt: record.prompt,
         snapshot: after.snapshot,
         files: after.files,
-        boardVersion: this.notes?.version ?? null,
+        boardVersion: after.boardVersion ?? null,
         lastEndSeq: seq,
       })
       record.lastTree = checkpoint?.snapshot?.tree ?? record.lastTree
@@ -397,7 +468,6 @@ export class TimebackService {
       }
     }
     if (!record.recording) return null
-    await this.notes?.open?.()
     if (record.afterSnapshot) return record.afterSnapshot
     if (record.afterPromise) return record.afterPromise
     record.afterPromise = (async () => {
@@ -420,6 +490,7 @@ export class TimebackService {
         checkpointId,
         snapshot: { tree: snapshot.tree, cwd: snapshot.cwd, repoId: snapshot.repoId, excludePaths: selection.excludePaths },
         files: snapshot.files,
+        boardVersion: await this.notesVersionFor(cwd),
       }
       record.afterSnapshot = result
       return result
@@ -435,7 +506,6 @@ export class TimebackService {
    * @returns {Promise<object>} the stored checkpoint.
    */
   async capture(input) {
-    await this.notes?.open?.()
     const sessionId = String(input.session.id)
     await this.registry.ensureSession({ sessionId, cwd: input.cwd })
     const checkpointId = `cp-${randomUUID()}`
@@ -462,7 +532,7 @@ export class TimebackService {
       prompt: input.prompt,
       snapshot: { tree: snapshot.tree, cwd: snapshot.cwd, repoId: snapshot.repoId, excludePaths: selection.excludePaths },
       files: snapshot.files,
-      boardVersion: this.notes?.version ?? null,
+      boardVersion: await this.notesVersionFor(input.cwd),
     })
     return checkpoint
   }
@@ -611,7 +681,7 @@ export class TimebackService {
       dataDir: this.config.dataDir,
       currentSessionId,
       rootSessionId: root.id,
-      boardVersion: this.notes?.version ?? null,
+      boardVersion: await this.notesVersionFor(currentCwd),
       workspace,
       sessions,
       limits: {
@@ -721,9 +791,11 @@ export class TimebackService {
     // The notes board travels with the rewind: a checkpoint stores the board
     // version it saw, so rewinding restores that Markdown state too.
     let board = null
-    if (this.notes && Number.isSafeInteger(checkpoint.boardVersion)) {
+    const boardCwd = checkpoint.snapshot?.cwd ?? session.cwd ?? null
+    const boardNotes = await this.notesFor(boardCwd)
+    if (boardNotes && Number.isSafeInteger(checkpoint.boardVersion)) {
       try {
-        board = await this.notes.restore(checkpoint.boardVersion)
+        board = await boardNotes.restore(checkpoint.boardVersion)
       } catch (error) {
         this.logger?.warn?.(`timeback: board restore failed: ${error?.message ?? error}`)
         board = { restoredFrom: checkpoint.boardVersion, error: error?.message ? String(error.message) : String(error) }
@@ -736,7 +808,8 @@ export class TimebackService {
           if (Number.isSafeInteger(candidate.boardVersion)) referenced.add(candidate.boardVersion)
         }
       }
-      this.notes.pruneHistory(referenced).catch(() => {})
+      const stores = [this.notes, ...this.scopedNotes.values()]
+      for (const store of stores) store.pruneHistory(referenced).catch(() => {})
     }
     return {
       ok: true,
@@ -846,10 +919,12 @@ export class TimebackService {
   /* ---------------------------------------------------------------- */
 
   /** @returns {Promise<{version:number,updatedAt:number,entries:object[]}>} the Markdown board. */
-  async board() {
+  async board(input = {}) {
     await this.start()
-    if (!this.notes) throw new TimebackError('记录板存储不可用', 'timeback/notes-unavailable')
-    return this.notes.board()
+    const notes = await this.notesForInput(input)
+    if (!notes) throw new TimebackError('记录板存储不可用', 'timeback/notes-unavailable')
+    await notes.open()
+    return notes.board()
   }
 
   /**
@@ -859,13 +934,15 @@ export class TimebackService {
    */
   async saveBoardNote(input, source = 'user') {
     await this.start()
-    if (!this.notes) throw new TimebackError('记录板存储不可用', 'timeback/notes-unavailable')
+    const notes = await this.notesForInput(input)
+    if (!notes) throw new TimebackError('记录板存储不可用', 'timeback/notes-unavailable')
+    await notes.open()
     const id = typeof input.id === 'string' && input.id !== '' ? input.id : ''
     const title = typeof input.title === 'string' ? input.title : ''
     const body = typeof input.body === 'string' ? input.body : ''
     if (id) {
       try {
-        return { ok: true, ...(await this.notes.update(id, { title, body })) }
+        return { ok: true, ...(await notes.update(id, { title, body })) }
       } catch (error) {
         if (error?.code === 'notes/not-found') throw new TimebackError('记录不存在或已删除', 'timeback/note-unknown')
         throw error
@@ -874,7 +951,7 @@ export class TimebackService {
     if (body.trim() === '' && title.trim() === '') throw new TimebackError('记录内容不能为空', 'timeback/note-empty')
     return {
       ok: true,
-      ...(await this.notes.create({
+      ...(await notes.create({
         title,
         body,
         source: source === 'agent' ? 'agent' : 'user',
@@ -885,19 +962,23 @@ export class TimebackService {
   }
 
   /** Persist the sticky-note canvas (layout, background strokes, per-note strokes). */
-  async saveBoardCanvas(canvas) {
+  async saveBoardCanvas(canvas, input = {}) {
     await this.start()
-    if (!this.notes) throw new TimebackError('记录板存储不可用', 'timeback/notes-unavailable')
-    return { ok: true, ...(await this.notes.updateCanvas(canvas ?? {})) }
+    const notes = await this.notesForInput(input)
+    if (!notes) throw new TimebackError('记录板存储不可用', 'timeback/notes-unavailable')
+    await notes.open()
+    return { ok: true, ...(await notes.updateCanvas(canvas ?? {})) }
   }
 
   /** Delete one board note. */
-  async deleteBoardNote(id) {
+  async deleteBoardNote(id, input = {}) {
     await this.start()
-    if (!this.notes) throw new TimebackError('记录板存储不可用', 'timeback/notes-unavailable')
+    const notes = await this.notesForInput(input)
+    if (!notes) throw new TimebackError('记录板存储不可用', 'timeback/notes-unavailable')
+    await notes.open()
     if (typeof id !== 'string' || id === '') throw new TimebackError('缺少记录 id', 'timeback/note-id-required')
     try {
-      return { ok: true, ...(await this.notes.remove(id)) }
+      return { ok: true, ...(await notes.remove(id)) }
     } catch (error) {
       if (error?.code === 'notes/not-found') throw new TimebackError('记录不存在或已删除', 'timeback/note-unknown')
       throw error

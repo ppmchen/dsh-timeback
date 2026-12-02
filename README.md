@@ -53,8 +53,10 @@ files:        s0  s1  s2  s3     │          └─ C′   (new branch, context
 ## Where it appears
 
 - **Notes board** — its own right-sidebar tab (open it from the Timeback panel
-  header or the sidebar guide): a global Markdown board for hand-written notes
-  and for notes written by the session through `timeback_note`.
+  header or the sidebar guide): a Markdown board **scoped to the current
+  workspace** (different workspaces keep separate boards; sessions in the same
+  directory share one), for hand-written notes and for notes written by the
+  session through `timeback_note`.
 - **Card notes** — every canvas card has a 📝 button; the Markdown note shows on
   the card and in the detail pane.
 - **Workspace menu / New Session row**: the workspace-level recording switch
@@ -171,7 +173,11 @@ caches are excluded by default (configurable), keeping snapshots small and fast.
 
 ## Notes board (记录板 · sticky notes)
 
-The board is a **sticky-note canvas** with a graph-paper background:
+The board is a **sticky-note canvas** with a graph-paper background. Boards are
+scoped to the workspace directory, so two projects never mix their notes; the
+old global board is migrated into the first workspace that opens the board.
+Clicking outside the note editor saves the draft automatically (the explicit
+“cancel” button is the only way to discard).
 
 - **Movable sticky notes** — every Markdown note is a card you can drag around the
   grid; positions and colours are remembered per board.
@@ -296,7 +302,7 @@ lock error after reloading, remove leftover `*.lock` files under
 | `timeback_checkpoint` | Create a manual checkpoint (conversation position + workspace snapshot). In `capture: workspace` mode this requires the workspace to be enabled; with `capture: off` it stays available as an explicit action |
 | `timeback_rewind` | Rewind: `branch-and-files` (default), `branch-only`, or `files-only` |
 | `timeback_workspace` | `list` / `enable` / `disable` the recording switch for one workspace (or the current one). It is a user-only privacy decision: the agent may only change it after an explicit request |
-| `timeback_note` | Read/write the global Markdown notes board (`list`, `create`, `update`, `delete`); rewinds restore the board with the conversation |
+| `timeback_note` | Read/write this workspace's Markdown notes board (`list`, `create`, `update`, `delete`); rewinds restore the board with the conversation |
 
 ## Limitations
 

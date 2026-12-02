@@ -1226,3 +1226,36 @@ test('dragging over a card shows the folder slot and dims the target', () => {
   assert.ok(String(target.props.className).includes('tb-folding'), 'target participates in the fold animation')
   assert.ok(String(source.props.className).includes('tb-folding'), 'dragged card shrinks while folding')
 })
+
+test('sticky editors auto-save when clicking outside and scope requests by session', async () => {
+  const { runtime, BoardBoundary, requests, testApi } = loadPanel()
+  const boundary = new BoardBoundary({ sessionId: 'session-board', t })
+  boundary.state = { error: null }
+  const Board = boundary.render().type
+  const first = renderComponent(runtime, Board, { t, sessionId: 'session-board' })
+  first.setters.get(0)({
+    loading: false,
+    board: { version: 1, entries: [], canvas: { notes: {}, background: [], drawings: {}, edges: [] } },
+    error: null,
+  })
+  const tree = renderComponent(runtime, Board, { t, sessionId: 'session-board' }).tree
+  const newButton = elementsOf(tree).find((el) => el.type === 'button' && textOf(el).join(' ').includes('board.newSticky'))
+  newButton.props.onClick({})
+  const editing = renderComponent(runtime, Board, { t, sessionId: 'session-board' }).tree
+  const markdownEditor = elementsOf(editing).find((el) => el.type === testApi.MarkdownEditor)
+  markdownEditor.props.onChange('# auto saved')
+  const overlay = elementsOf(renderComponent(runtime, Board, { t, sessionId: 'session-board' }).tree).find((el) => String(el.props?.className || '').includes('tb-overlay'))
+  assert.ok(overlay?.props?.onClick, 'dialog overlay has an outside-click handler')
+  await overlay.props.onClick({ stopPropagation() {} })
+  await new Promise((resolve) => setImmediate(resolve))
+  const saved = requests.map((entry) => {
+    try {
+      return JSON.parse(entry.options.body)
+    } catch {
+      return null
+    }
+  }).find((body) => body?.action === 'note-save')
+  assert.ok(saved, 'outside click saves the draft')
+  assert.equal(saved.body, '# auto saved')
+  assert.equal(saved.sessionId, 'session-board', 'the save is scoped to the workspace')
+})

@@ -189,6 +189,36 @@ test('a turn records before/after checkpoints with file changes', async () => {
   assert.ok(after.files.modified.includes('src/app.js'))
 })
 
+test('notes boards are isolated per workspace directory', async () => {
+  const route = routes.find((entry) => entry.kind === 'prefix' && entry.path === '/timeback')
+  const otherDir = path.join(root, 'board-other-ws')
+  await fs.mkdir(otherDir, { recursive: true })
+  const saved = await (async () => {
+    const res = response()
+    await route.handler(
+      request('POST', '/timeback/api/action', { action: 'note-save', cwd: otherDir, title: 'Only other ws', body: '# Other' }),
+      res,
+    )
+    return JSON.parse(res.body)
+  })()
+  assert.equal(saved.ok, true, JSON.stringify(saved))
+  assert.deepEqual(saved.board.entries.map((entry) => entry.title), ['Only other ws'])
+
+  const current = await (async () => {
+    const res = response()
+    await route.handler(request('GET', '/timeback/api/notes?session=session-test'), res)
+    return JSON.parse(res.body)
+  })()
+  assert.equal(current.board.entries.some((entry) => entry.title === 'Only other ws'), false, 'other workspace board is not mixed in')
+
+  const other = await (async () => {
+    const res = response()
+    await route.handler(request('GET', `/timeback/api/notes?cwd=${encodeURIComponent(otherDir)}`), res)
+    return JSON.parse(res.body)
+  })()
+  assert.deepEqual(other.board.entries.map((entry) => entry.title), ['Only other ws'])
+})
+
 test('the model tools are registered and timeback_tree returns checkpoints', async () => {
   assert.deepEqual([...tools.keys()].sort(), ['timeback_checkpoint', 'timeback_note', 'timeback_rewind', 'timeback_tree', 'timeback_workspace'])
   const tree = await tools.get('timeback_tree').execute({}, { agent: { session } })
@@ -289,7 +319,7 @@ test('the Markdown notes board is captured by checkpoints and restored by rewind
   // Notes created after the checkpoint, plus a card note on the checkpoint.
   const secondNote = await (async () => {
     const res = response()
-    await route.handler(request('POST', '/timeback/api/action', { action: 'note-save', title: 'Board B', body: '# Board B\n\nafter' }), res)
+    await route.handler(request('POST', '/timeback/api/action', { action: 'note-save', sessionId: 'session-test', title: 'Board B', body: '# Board B\n\nafter' }), res)
     return JSON.parse(res.body)
   })()
   assert.equal(secondNote.ok, true, JSON.stringify(secondNote))
@@ -313,7 +343,7 @@ test('the Markdown notes board is captured by checkpoints and restored by rewind
 
   // The GET route exposes the board for the panel.
   const notesRes = response()
-  await route.handler(request('GET', '/timeback/api/notes'), notesRes)
+  await route.handler(request('GET', '/timeback/api/notes?session=session-test'), notesRes)
   assert.equal(JSON.parse(notesRes.body).board.entries.length, 2)
 
   // Rewinding restores the board to the checkpoint version: Board B is gone.
@@ -322,7 +352,7 @@ test('the Markdown notes board is captured by checkpoints and restored by rewind
   assert.ok(rewound.board?.restoredFrom >= 0, JSON.stringify(rewound.board))
   const afterRewind = await (async () => {
     const res = response()
-    await route.handler(request('POST', '/timeback/api/action', { action: 'notes-list' }), res)
+    await route.handler(request('POST', '/timeback/api/action', { action: 'notes-list', sessionId: 'session-test' }), res)
     return JSON.parse(res.body)
   })()
   assert.deepEqual(afterRewind.board.entries.map((entry) => entry.title), ['Board A'])
@@ -338,6 +368,7 @@ test('the Markdown notes board is captured by checkpoints and restored by rewind
     await route.handler(
       request('POST', '/timeback/api/action', {
         action: 'board-canvas',
+        sessionId: 'session-test',
         canvas: {
           notes: { [afterRewind.board.entries[0].id]: { x: 40, y: 60, z: 1, color: '#f0c36b' } },
           background: [{ color: '#e6b84c', width: 2, points: [[0, 0], [20, 20]] }],
@@ -356,7 +387,7 @@ test('the Markdown notes board is captured by checkpoints and restored by rewind
   const removed = await (async () => {
     const res = response()
     await route.handler(
-      request('POST', '/timeback/api/action', { action: 'note-delete', id: afterRewind.board.entries[0].id }),
+      request('POST', '/timeback/api/action', { action: 'note-delete', sessionId: 'session-test', id: afterRewind.board.entries[0].id }),
       res,
     )
     return JSON.parse(res.body)
