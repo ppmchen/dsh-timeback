@@ -328,7 +328,7 @@ test('panel renders the loading state, empty checkpoints, and a populated tree',
   assert.ok(!loadedText.includes('Panel render failed'))
 
   // 4. Hook order stays stable across renders (React would throw otherwise).
-  assert.equal(runtime.hookCount, 34)
+  assert.equal(runtime.hookCount, 38)
 })
 
 test('branch structure renders as a node-link tree with lanes and fork edges', () => {
@@ -1128,4 +1128,63 @@ test('dragging cards together files them into a folder and layout collapses them
   assert.ok(unpackButton, 'folder card exposes an unpack action')
   unpackButton.props.onClick({ stopPropagation() {} })
   assert.equal(unpacked, 'fold-1')
+})
+
+test('dragging over a card shows the folder slot and dims the target', () => {
+  const { runtime, testApi } = loadPanel()
+  const card = (key, x) => ({
+    key,
+    kind: 'turn',
+    label: key,
+    sessionId: 'session-x',
+    sessionTitle: 'main',
+    lane: 0,
+    color: '#4d7cfe',
+    x,
+    y: 20,
+    prompt: `prompt ${key}`,
+    note: null,
+    checkpoints: [],
+    onPath: true,
+    createdAt: 1,
+  })
+  const layout = { cards: [card('a', 10), card('b', 300)], links: [], width: 700, height: 300, lanes: [], byId: new Map(), currentKey: 'a', truncated: false }
+  const noop = () => {}
+  const tree = renderComponent(runtime, testApi.TreeCanvas, {
+    layout,
+    t,
+    selectedKey: null,
+    onSelect: noop,
+    onOpen: noop,
+    onBranch: noop,
+    onNote: noop,
+    onDragStart: noop,
+    onUnpackFolder: noop,
+    dropTargetKey: 'a',
+    folding: { sourceKey: 'b', targetKey: 'a' },
+    onResetLayout: noop,
+    autoPan: true,
+    panSpeed: 'normal',
+    onToggleAutoPan: noop,
+    onCyclePanSpeed: noop,
+    expanded: false,
+    onToggleExpand: noop,
+    suppressClickRef: { current: false },
+    viewportRef: { current: null },
+    worldRef: { current: null },
+    onPointerDown: noop,
+    onZoomIn: noop,
+    onZoomOut: noop,
+    onFit: noop,
+    zoom: 1,
+  }).tree
+  const slot = elementsOf(tree).find((el) => String(el.props?.className || '') === 'tb-folder-slot')
+  assert.ok(slot, 'drop slot appears under the hovered card')
+  assert.equal(slot.props.style?.width, 256, 'slot has the folder footprint')
+  const cards = elementsOf(tree).filter((el) => typeof el.props?.className === 'string' && /^tb-card(\s|$)/.test(el.props.className))
+  const target = cards.find((el) => el.props['data-card-key'] === 'a')
+  const source = cards.find((el) => el.props['data-card-key'] === 'b')
+  assert.ok(String(target.props.className).includes('tb-drop-target'), 'hovered card is dimmed/scaled')
+  assert.ok(String(target.props.className).includes('tb-folding'), 'target participates in the fold animation')
+  assert.ok(String(source.props.className).includes('tb-folding'), 'dragged card shrinks while folding')
 })

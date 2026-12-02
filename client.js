@@ -622,6 +622,16 @@ window.__ModuleLoader__.load({
 .tb-card{position:absolute;width:246px;height:116px;box-sizing:border-box;border-radius:12px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));background:var(--dsw-alias-bg-layer-2,rgba(28,32,40,.96));box-shadow:0 2px 8px rgba(0,0,0,.18);padding:8px 10px;display:flex;flex-direction:column;gap:5px;cursor:pointer;overflow:hidden;transition:box-shadow .12s, border-color .12s, transform .12s}
 .tb-card:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--tb-color,#4d7cfe);opacity:.55;border-radius:12px 0 0 12px}
 .tb-card:hover{transform:translateY(-1px);box-shadow:0 6px 16px rgba(0,0,0,.26)}
+.tb-folder-slot{position:absolute;z-index:0;border:2px dashed var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);border-radius:14px;background:color-mix(in srgb, var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6) 10%, transparent);display:flex;align-items:center;justify-content:center;pointer-events:none;animation:tb-slot-in .16s ease-out}
+.tb-folder-slot span{font-size:10.5px;color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff);background:var(--dsw-alias-bg-base,#16181d);border-radius:999px;padding:2px 8px;white-space:nowrap}
+.tb-card.tb-drop-target{z-index:2;transform:scale(.9);opacity:.42;filter:blur(.8px);border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);box-shadow:0 0 0 2px color-mix(in srgb, var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6) 45%, transparent)}
+.tb-card.tb-folding{z-index:3;transform:scale(.42);opacity:0;filter:blur(1.4px);transition:transform .22s cubic-bezier(.4,0,.6,1),opacity .22s ease,filter .22s ease}
+.tb-card.folder{animation:tb-folder-pop .24s cubic-bezier(.2,.9,.25,1.25)}
+.tb-card.folder .tb-folder-member{animation:tb-folder-member-in .22s ease-out both}
+@keyframes tb-slot-in{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:scale(1)}}
+@keyframes tb-folder-pop{from{opacity:0;transform:scale(.72);filter:blur(1px)}to{opacity:1;transform:scale(1);filter:blur(0)}}
+@keyframes tb-folder-member-in{from{opacity:0;transform:translateX(-4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){.tb-folder-slot,.tb-card.folder,.tb-card.folder .tb-folder-member{animation:none}.tb-card.tb-folding{transition:none}}
 .tb-card.onpath{border-color:color-mix(in srgb, var(--tb-color,#4d7cfe) 55%, transparent)}
 .tb-card.current{border-color:var(--tb-color,#4d7cfe);box-shadow:0 0 0 2px color-mix(in srgb, var(--tb-color,#4d7cfe) 32%, transparent), 0 6px 16px rgba(0,0,0,.24)}
 .tb-card.selected{border-color:var(--tb-color,#4d7cfe);box-shadow:0 0 0 3px color-mix(in srgb, var(--tb-color,#4d7cfe) 42%, transparent), 0 8px 20px rgba(0,0,0,.3)}
@@ -1549,7 +1559,7 @@ window.__ModuleLoader__.load({
     }
 
     /** One card of the conversation canvas. */
-    function CanvasCard({ card, t, selectedKey, onSelect, onOpen, onBranch, onPrune, onNote, onDragStart, suppressClickRef }) {
+    function CanvasCard({ card, t, selectedKey, onSelect, onOpen, onBranch, onPrune, onNote, onDragStart, suppressClickRef, dropTargetKey, folding }) {
       const files = (card.checkpoints ?? []).reduce(
         (total, checkpoint) => ({
           added: total.added + (checkpoint.files?.added ?? 0),
@@ -1579,7 +1589,7 @@ window.__ModuleLoader__.load({
         'article',
         {
           key: card.key,
-          className: `tb-card${card.onPath ? ' onpath' : ''}${card.isCurrentPosition ? ' current' : ''}${card.key === selectedKey ? ' selected' : ''}`,
+          className: `tb-card${card.onPath ? ' onpath' : ''}${card.isCurrentPosition ? ' current' : ''}${card.key === selectedKey ? ' selected' : ''}${dropTargetKey === card.key ? ' tb-drop-target' : ''}${folding && (folding.sourceKey === card.key || folding.targetKey === card.key) ? ' tb-folding' : ''}`,
           'data-card-key': card.key,
           'data-card-kind': card.kind ?? 'turn',
           style: { left: card.x, top: card.y, '--tb-color': card.color },
@@ -1684,12 +1694,12 @@ window.__ModuleLoader__.load({
     }
 
     /** One collapsed card folder: compact, with member labels and an unpack action. */
-    function CanvasFolderCard({ card, t, onDragStart, onUnpackFolder }) {
+    function CanvasFolderCard({ card, t, onDragStart, onUnpackFolder, dropTargetKey, folding }) {
       return h(
         'article',
         {
           key: card.key,
-          className: 'tb-card folder',
+          className: `tb-card folder${dropTargetKey === card.key ? ' tb-drop-target' : ''}${folding && (folding.sourceKey === card.key || folding.targetKey === card.key) ? ' tb-folding' : ''}`,
           style: { left: card.x, top: card.y, '--tb-color': card.color },
           title: card.title,
           'data-card-key': card.key,
@@ -1750,6 +1760,8 @@ window.__ModuleLoader__.load({
       onNote,
       onDragStart,
       onUnpackFolder,
+      dropTargetKey,
+      folding,
       onResetLayout,
       autoPan,
       panSpeed,
@@ -1824,10 +1836,28 @@ window.__ModuleLoader__.load({
               }),
             ),
           ),
+          (() => {
+            const targetCard = dropTargetKey ? layout.cards.find((card) => card.key === dropTargetKey) : null
+            if (!targetCard) return null
+            return h(
+              'div',
+              {
+                className: 'tb-folder-slot',
+                style: {
+                  left: targetCard.x - 5,
+                  top: targetCard.y - 5,
+                  width: CARD_WIDTH + 10,
+                  height: CARD_HEIGHT + 10,
+                },
+                'aria-hidden': true,
+              },
+              h('span', null, t('tree.folderDropHint')),
+            )
+          })(),
           ...layout.cards.map((card) =>
             card.kind === 'folder'
-              ? CanvasFolderCard({ card, t, onDragStart, onUnpackFolder })
-              : CanvasCard({ card, t, selectedKey, onSelect, onOpen, onBranch, onPrune, onNote, onDragStart, suppressClickRef }),
+              ? CanvasFolderCard({ card, t, onDragStart, onUnpackFolder, dropTargetKey, folding })
+              : CanvasCard({ card, t, selectedKey, onSelect, onOpen, onBranch, onPrune, onNote, onDragStart, suppressClickRef, dropTargetKey, folding }),
           ),
         ),
       )
@@ -2028,6 +2058,10 @@ window.__ModuleLoader__.load({
       const positionsRef = React.useRef({})
       const [folders, setFolders] = React.useState([])
       const foldersRef = React.useRef([])
+      const [dropTargetKey, setDropTargetKey] = React.useState(null)
+      const dropTargetRef = React.useRef(null)
+      const [folding, setFolding] = React.useState(null)
+      const foldTimerRef = React.useRef(null)
       const suppressClickRef = React.useRef(false)
       const draggingRef = React.useRef(false)
       const busyRef = React.useRef('')
@@ -2502,6 +2536,12 @@ window.__ModuleLoader__.load({
           moved = true
           suppressClickRef.current = true
           scheduleApply()
+          const target = dropTargetAt()
+          const targetKey = target?.key ?? null
+          if (dropTargetRef.current !== targetKey) {
+            dropTargetRef.current = targetKey
+            setDropTargetKey(targetKey)
+          }
         }
         const dropTargetAt = () => {
           const cards = layoutRef.current?.cards ?? []
@@ -2531,16 +2571,28 @@ window.__ModuleLoader__.load({
             if (latest !== null) apply()
           }
           draggingRef.current = false
+          dropTargetRef.current = null
+          setDropTargetKey(null)
           if (moved) {
             const target = dropTargetAt()
             if (target) {
               const nextFolders = mergeCardFolder(foldersRef.current, card, target)
               if (nextFolders !== foldersRef.current) {
-                storeFolders(nextFolders, true)
-                window.setTimeout(() => { suppressClickRef.current = false }, 80)
+                // Let the hovered card dim/scale and the dragged card shrink into it
+                // for a moment before the folder appears, like a phone home-screen
+                // folder animation.
+                setFolding({ sourceKey: card.key, targetKey: target.key })
+                if (foldTimerRef.current) clearTimeout(foldTimerRef.current)
+                foldTimerRef.current = window.setTimeout(() => {
+                  foldTimerRef.current = null
+                  storeFolders(nextFolders, true)
+                  setFolding(null)
+                  window.setTimeout(() => { suppressClickRef.current = false }, 80)
+                }, 230)
                 return
               }
             }
+            setFolding(null)
             storePositions(positionsRef.current, true)
             window.setTimeout(() => { suppressClickRef.current = false }, 80)
           }
@@ -2796,6 +2848,8 @@ window.__ModuleLoader__.load({
                     onToggleExpand: () => setCanvasExpanded((value) => !value),
                     onDragStart: onCardDragStart,
                 onUnpackFolder: unpackFolder,
+                dropTargetKey,
+                folding,
                     onResetLayout: resetCardPositions,
                     autoPan,
                     panSpeed,
@@ -4241,6 +4295,7 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => () => {
         if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+        if (foldTimerRef.current) clearTimeout(foldTimerRef.current)
       }, [])
 
       /** Zoom around one viewport point while keeping that content anchored. */
@@ -5616,6 +5671,7 @@ window.__ModuleLoader__.load({
       window.__TIMEBACK_TEST__.mergeCardFolder = mergeCardFolder
       window.__TIMEBACK_TEST__.layoutTree = layoutTree
       window.__TIMEBACK_TEST__.CanvasFolderCard = CanvasFolderCard
+      window.__TIMEBACK_TEST__.TreeCanvas = TreeCanvas
     }
 
     return {
