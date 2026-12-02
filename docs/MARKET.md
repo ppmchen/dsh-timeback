@@ -78,12 +78,12 @@ dshmarket；要让所有人的 dshmarket 搜到，必须走下一节的公共目
 
 ## 4. npm（已发布 0.6.0）
 
-`dsh-timeback@0.7.4` 已发布到官方 npm（<https://www.npmjs.com/package/dsh-timeback>），
+`dsh-timeback@0.7.5` 已发布到官方 npm（<https://www.npmjs.com/package/dsh-timeback>），
 用户可以直接安装/固定版本：
 
 ```bash
 dsh plugin --profile web add dsh-timeback
-dsh plugin --profile web add dsh-timeback@0.7.4
+dsh plugin --profile web add dsh-timeback@0.7.5
 ```
 
 awesome 目录 CI 会从 npm 自动补充映射，之后市场安装和更新会走 registry。发布流程参考：
