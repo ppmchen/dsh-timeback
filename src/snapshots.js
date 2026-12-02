@@ -216,31 +216,58 @@ export class SnapshotStore {
     const cacheKey = `${repo.id}:${excludes.join('|')}`
     const cached = this.probes.get(cacheKey)
     if (cached) return cached
-    const env = { GIT_INDEX_FILE: path.join(repo.gitDir, 'probe.index') }
-    let verdict
-    try {
+    const probeIndex = path.join(repo.gitDir, 'probe.index')
+    const probeLock = `${probeIndex}.lock`
+    const env = { GIT_INDEX_FILE: probeIndex }
+    const isLockError = (result) =>
+      result?.exitCode !== 0 &&
+      /\.lock['"]?: File exists|Another git process seems to be running|Unable to create .*\.lock/i.test(String(result?.stderr || ''))
+    const clean = async () => {
+      await fs.rm(probeIndex, { force: true }).catch(() => {})
+      await fs.rm(probeLock, { force: true }).catch(() => {})
+    }
+    const run = async () => {
       const pathspecs = selectionPathspecs(excludes)
-      const dryRun = await this.git(repo, ['--work-tree', repo.cwd, 'add', '-A', '--ignore-errors', '--dry-run', '--', ...(pathspecs ?? ['.'])], {
+      return this.git(repo, ['--work-tree', repo.cwd, 'add', '-A', '--ignore-errors', '--dry-run', '--', ...(pathspecs ?? ['.'])], {
         env,
         signal,
         timeoutMs: this.probeTimeoutMs,
         maxBytes: 2 * 1024 * 1024,
       })
+    }
+    let verdict
+    try {
+      await clean()
+      let dryRun = await run()
+      // On Windows a timed-out/killed git can leave probe.index.lock behind;
+      // clear it and retry once instead of blaming the workspace size.
+      if (isLockError(dryRun)) {
+        await clean()
+        await new Promise((resolve) => setTimeout(resolve, 250))
+        dryRun = await run()
+      }
       const lines = dryRun.stdout === '' ? 0 : dryRun.stdout.split('\n').filter((line) => line !== '').length
       if (dryRun.truncated || lines > this.maxFiles) {
-        verdict = { ok: false, files: dryRun.truncated ? -1 : lines, reason: 'workspace-too-large' }
+        verdict = { ok: false, tooLarge: true, files: dryRun.truncated ? -1 : lines, reason: 'workspace-too-large' }
+      } else if (isLockError(dryRun)) {
+        verdict = { ok: false, code: 'probe-failed', reason: `git lock is stuck: ${dryRun.stderr.trim().slice(0, 200)}` }
       } else if (dryRun.exitCode !== 0 && dryRun.exitCode !== 1) {
-        verdict = { ok: false, reason: `dry-run-failed: ${dryRun.stderr.trim().slice(0, 200)}` }
+        verdict = { ok: false, code: 'probe-failed', reason: dryRun.stderr.trim().slice(0, 200) || `git exit ${dryRun.exitCode}` }
       } else {
         verdict = { ok: true }
       }
     } catch (error) {
-      verdict = { ok: false, reason: `dry-run-failed: ${error?.message ?? error}` }
+      const message = String(error?.message ?? error)
+      verdict = {
+        ok: false,
+        code: /timed? ?out|timeout/i.test(message) ? 'probe-timeout' : 'probe-failed',
+        reason: message,
+      }
     } finally {
-      await fs.rm(path.join(repo.gitDir, 'probe.index'), { force: true }).catch(() => {})
+      await clean()
     }
     this.probes.set(cacheKey, verdict)
-    if (!verdict.ok && excludes.length === 0) {
+    if (!verdict.ok && verdict.tooLarge && excludes.length === 0) {
       this.blocked.set(repo.cwd, verdict)
       this.logger?.warn?.(
         `timeback: refusing to snapshot ${repo.cwd}: ${verdict.reason}` +
@@ -256,14 +283,18 @@ export class SnapshotStore {
     return this.runner.run(['--git-dir', repo.gitDir, ...args], options)
   }
 
-  /** Remove an index lock left behind by a killed git process. */
-  async clearStaleLock(gitDir) {
-    const lock = path.join(gitDir, 'index.lock')
+  /**
+   * Remove a lock file left behind by a killed/timed-out git process. All
+   * private-repository operations are serialized by `exclusive()`, so a lock in
+   * our own data directory cannot belong to a live timeback operation; on
+   * Windows git sometimes leaves it after a timeout and every later snapshot
+   * would fail forever with "Another git process seems to be running".
+   */
+  async clearStaleLock(gitDir, name = 'index.lock') {
     try {
-      const stat = await fs.stat(lock)
-      if (Date.now() - stat.mtimeMs > 5 * 60_000) await fs.rm(lock, { force: true })
+      await fs.rm(path.join(gitDir, name), { force: true })
     } catch {
-      // No lock present.
+      // No lock present / not removable.
     }
   }
 
@@ -279,7 +310,10 @@ export class SnapshotStore {
     // A selection needs a fresh index, otherwise files outside the selection
     // would survive from the previous full capture.
     const indexPath = pathspecs ? path.join(repo.gitDir, 'index.filtered') : path.join(repo.gitDir, 'index')
-    if (pathspecs) await fs.rm(indexPath, { force: true })
+    if (pathspecs) {
+      await fs.rm(indexPath, { force: true })
+      await this.clearStaleLock(repo.gitDir, 'index.filtered.lock')
+    }
     const env = { GIT_INDEX_FILE: indexPath }
     try {
       const args = ['--work-tree', repo.cwd, 'add', '-A', '--ignore-errors']
@@ -296,7 +330,10 @@ export class SnapshotStore {
       if (!/^[0-9a-f]{40,64}$/.test(tree)) throw new SnapshotError('快照失败：git 返回了无效的 tree id', 'snapshot/tree-invalid')
       return tree
     } finally {
-      if (pathspecs) await fs.rm(indexPath, { force: true }).catch(() => {})
+      if (pathspecs) {
+        await fs.rm(indexPath, { force: true }).catch(() => {})
+        await this.clearStaleLock(repo.gitDir, 'index.filtered.lock')
+      }
     }
   }
 
@@ -320,10 +357,17 @@ export class SnapshotStore {
       }
       const probe = await this.probeWorkspace(repo, options.signal, excludePaths)
       if (!probe.ok) {
+        if (probe.tooLarge || probe.reason === 'workspace-too-large') {
+          throw new SnapshotError(
+            `工作区过大，未创建文件快照（${probe.reason}）。可在插件配置里提高 maxFiles 或添加 exclude 规则。`,
+            'snapshot/workspace-too-large',
+            { files: probe.files ?? null, maxFiles: this.maxFiles },
+          )
+        }
         throw new SnapshotError(
-          `工作区过大，未创建文件快照（${probe.reason}）。可在插件配置里提高 maxFiles 或添加 exclude 规则。`,
-          'snapshot/workspace-too-large',
-          { files: probe.files ?? null, maxFiles: this.maxFiles },
+          `快照前检查失败（${probe.reason}）。请重试；如果反复出现，请清理 dataDir/repos 下的 *.lock 文件。`,
+          'snapshot/probe-failed',
+          { reason: probe.reason, maxFiles: this.maxFiles },
         )
       }
       const tree = await this.treeOfHead(repo, options.signal, excludePaths)

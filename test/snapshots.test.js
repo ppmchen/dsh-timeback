@@ -108,6 +108,28 @@ test('capture and restore honor selected paths', async () => {
   await assert.rejects(fs.stat(path.join(cwd, 'added.txt')), { code: 'ENOENT' })
 })
 
+
+test('stale git lock files do not block later snapshots', async () => {
+  const cwd = await workspace('ws-locks')
+  const repo = await store.ensureRepo(cwd)
+  // Simulate a git process that timed out on Windows and left both index locks.
+  await fs.writeFile(path.join(repo.gitDir, 'probe.index.lock'), 'stale\n')
+  await fs.writeFile(path.join(repo.gitDir, 'index.lock'), 'stale\n')
+  await fs.writeFile(path.join(repo.gitDir, 'index.filtered.lock'), 'stale\n')
+  const fresh = new SnapshotStore({ dataDir, runner })
+  const captured = await fresh.capture({ cwd, sessionId: 'session-lock', checkpointId: 'cp-lock' })
+  assert.match(captured.tree, /^[0-9a-f]{40,64}$/)
+  await assert.rejects(fs.stat(path.join(repo.gitDir, 'probe.index.lock')), { code: 'ENOENT' })
+  await assert.rejects(fs.stat(path.join(repo.gitDir, 'index.lock')), { code: 'ENOENT' })
+
+  // A selection forces the filtered index path; a stale filtered lock must not
+  // make the capture fail either.
+  await fs.writeFile(path.join(repo.gitDir, 'index.filtered.lock'), 'stale\n')
+  const filtered = await fresh.capture({ cwd, sessionId: 'session-lock', checkpointId: 'cp-lock-2', excludePaths: ['src'] })
+  assert.match(filtered.tree, /^[0-9a-f]{40,64}$/)
+  await assert.rejects(fs.stat(path.join(repo.gitDir, 'index.filtered.lock')), { code: 'ENOENT' })
+})
+
 test('restore with deleteExtra false keeps files created after the snapshot', async () => {
   const cwd = await workspace('ws2')
   const first = await store.capture({ cwd, sessionId: 'session-b', checkpointId: 'cp-1' })

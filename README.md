@@ -272,12 +272,21 @@ are `0600` inside a `0700` directory.
 ### Huge workspaces
 
 Before the first snapshot of an **enabled** workspace, timeback runs
-`git add --dry-run` to count what would be stored. More than `maxFiles` files (or a probe that cannot
-finish in `probeTimeoutMs`) blocks snapshots for that workspace for the life of
-the Host process, with the reason shown in the panel. This is what stops a
-session whose working directory is your home directory from snapshotting
-gigabytes by accident. Raise `maxFiles`, add `exclude` patterns, or change the
-Session's working directory, then reload the plugin (config changes remount it).
+`git add --dry-run` to count what would be stored. More than `maxFiles` files
+blocks snapshots for that workspace for the life of the Host process, with the
+reason shown in the panel. This is what stops a session whose working directory
+is your home directory from snapshotting gigabytes by accident. Raise
+`maxFiles`, add `exclude` patterns, use the per-workspace folder/file selection,
+or change the Session's working directory, then reload the plugin (config
+changes remount it).
+
+A probe that **fails transiently** (for example a stale `probe.index.lock` left
+by a timed-out git on Windows) is retried once, all `probe.index.lock`,
+`index.lock` and `index.filtered.lock` files are cleared before the next
+attempt, and the failure is reported as `snapshot/probe-failed` instead of
+being misclassified as an oversized workspace. If snapshots still fail with a
+lock error after reloading, remove leftover `*.lock` files under
+`<DSH_HOME>/timeback/repos/*/` and try again.
 
 ## Model tools
 
