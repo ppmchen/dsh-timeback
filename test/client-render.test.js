@@ -408,6 +408,65 @@ test('branch structure renders as a node-link tree with lanes and fork edges', (
   assert.ok(text.includes('detail.title') || text.includes('panel.rewind'))
 })
 
+
+test('manual checkpoints between turns keep chronological card order', () => {
+  const { runtime, Boundary, testApi } = loadPanel()
+  const boundary = new Boundary({ sessionId: 'session-manual', t })
+  boundary.state = { error: null }
+  const Panel = boundary.render().type
+  const turn = (id, turnNumber, seq, createdAt) => ({
+    id,
+    turn: turnNumber,
+    phase: 'after',
+    seq,
+    createdAt,
+    label: null,
+    prompt: `turn ${turnNumber}`,
+    hasSnapshot: true,
+    snapshotCwd: '/home/kali/project',
+    files: { total: 1, added: 1, modified: 0, deleted: 0, truncated: false },
+    error: null,
+  })
+  const manual = {
+    id: 'cp-manual',
+    turn: null,
+    phase: 'manual',
+    seq: 14,
+    createdAt: 15,
+    label: 'manual point',
+    prompt: null,
+    hasSnapshot: true,
+    snapshotCwd: '/home/kali/project',
+    files: null,
+    error: null,
+  }
+  const session = baseSession({
+    sessionId: 'session-manual',
+    recording: true,
+    checkpoints: [turn('cp-1', 1, 9, 10), manual, turn('cp-2', 2, 19, 20)],
+  })
+  const data = fixture({
+    currentSessionId: 'session-manual',
+    workspace: { ...fixture().workspace, enabled: true },
+    sessions: [session],
+  })
+  const first = renderComponent(runtime, Panel, { sessionId: 'session-manual', t })
+  first.setters.get(0)({ loading: false, data, error: null })
+  const tree = renderComponent(runtime, Panel, { sessionId: 'session-manual', t }).tree
+  const cards = elementsOf(tree).filter((el) => typeof el.props?.className === 'string' && /^tb-card(\s|$)/.test(el.props.className))
+  const cardAt = (label) => cards.find((card) => textOf(card).join(' ').includes(label))
+  const firstTurn = cardAt('T1')
+  const manualCard = cardAt('手动')
+  const secondTurn = cardAt('T2')
+  assert.ok(firstTurn && manualCard && secondTurn, 'all three cards render')
+  assert.ok(firstTurn.props.style.left < manualCard.props.style.left, 'manual checkpoint follows the first turn')
+  assert.ok(manualCard.props.style.left < secondTurn.props.style.left, 'the next turn follows the manual checkpoint')
+
+  // The list view uses the same chronological rule for turn-less manuals.
+  const rows = testApi.turnRows([turn('cp-1', 1, 9, 10), manual, turn('cp-2', 2, 19, 20)], t)
+  assert.deepEqual(rows.rows.map((row) => row.key), ['cp-2', 'cp-manual', 'cp-1'])
+})
+
 test('cards support double-click jump and a quick branch action', async () => {
   const { runtime, Boundary, opened, requests } = loadPanel()
   const boundary = new Boundary({ sessionId: 'session-y', t })

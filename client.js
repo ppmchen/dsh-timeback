@@ -1063,11 +1063,20 @@ window.__ModuleLoader__.load({
       const order = { after: 3, before: 1, manual: 4, inherited: 0, safety: 5 }
       const rows = checkpoints.map((checkpoint) => ({ key: checkpoint.id, checkpoint }))
       rows.sort((left, right) => {
-        const turnDelta = (left.checkpoint.turn ?? -1) - (right.checkpoint.turn ?? -1)
+        const leftCheckpoint = left.checkpoint
+        const rightCheckpoint = right.checkpoint
+        // A manual checkpoint created between turns has no turn number; order it
+        // by creation time instead of forcing it below every turn.
+        if (!Number.isInteger(leftCheckpoint.turn) || !Number.isInteger(rightCheckpoint.turn)) {
+          const timeDelta = (rightCheckpoint.createdAt ?? 0) - (leftCheckpoint.createdAt ?? 0)
+          if (timeDelta !== 0) return timeDelta
+          return (rightCheckpoint.seq ?? 0) - (leftCheckpoint.seq ?? 0)
+        }
+        const turnDelta = leftCheckpoint.turn - rightCheckpoint.turn
         if (turnDelta !== 0) return -turnDelta
-        const phaseDelta = (order[left.checkpoint.phase] ?? 2) - (order[right.checkpoint.phase] ?? 2)
+        const phaseDelta = (order[leftCheckpoint.phase] ?? 2) - (order[rightCheckpoint.phase] ?? 2)
         if (phaseDelta !== 0) return -phaseDelta
-        return (right.checkpoint.createdAt ?? 0) - (left.checkpoint.createdAt ?? 0)
+        return (rightCheckpoint.createdAt ?? 0) - (leftCheckpoint.createdAt ?? 0)
       })
       return {
         rows: rows.slice(0, MAX_ROWS),
@@ -1265,6 +1274,10 @@ window.__ModuleLoader__.load({
           })
           x += CARD_WIDTH + CARD_GAP_X
         }
+        // Turn cards and turn-less manual cards are placed chronologically by
+        // createdAt. A manual checkpoint created between two turns used to be
+        // appended after every turn card, so the next turn appeared before it.
+        const orderedCards = []
         for (const turn of shown) {
           const group = groups.get(turn)
           const list = []
@@ -1273,45 +1286,62 @@ window.__ModuleLoader__.load({
           if (group.after) list.push(group.after)
           for (const manual of group.manual ?? []) list.push(manual)
           const prompt = group.after?.prompt ?? group.before?.prompt ?? null
-          pushCard({
+          const createdAt = group.after?.createdAt ?? group.before?.createdAt ?? 0
+          orderedCards.push({
             key: `${session.sessionId}:turn:${turn}`,
-            kind: 'turn',
-            sessionId: session.sessionId,
-            sessionTitle: session.title || `${session.sessionId.slice(0, 8)}…`,
-            lane,
-            color,
-            x,
-            y,
-            turn,
-            label: `T${turn}`,
-            title: `${session.title || session.sessionId.slice(0, 8)} · 第 ${turn} 回合${prompt ? ` · ${prompt}` : ''}`,
-            prompt,
-            note: [...list].reverse().find((checkpoint) => checkpoint.note)?.note ?? null,
-            checkpoints: list,
-            manualCount: group.manual?.length ?? 0,
-            onPath,
-            createdAt: group.after?.createdAt ?? group.before?.createdAt ?? null,
+            sortTime: createdAt,
+            sortTurn: turn,
+            card: {
+              key: `${session.sessionId}:turn:${turn}`,
+              kind: 'turn',
+              sessionId: session.sessionId,
+              sessionTitle: session.title || `${session.sessionId.slice(0, 8)}…`,
+              lane,
+              color,
+              turn,
+              label: `T${turn}`,
+              title: `${session.title || session.sessionId.slice(0, 8)} · 第 ${turn} 回合${prompt ? ` · ${prompt}` : ''}`,
+              prompt,
+              note: [...list].reverse().find((checkpoint) => checkpoint.note)?.note ?? null,
+              checkpoints: list,
+              manualCount: group.manual?.length ?? 0,
+              onPath,
+              createdAt,
+            },
           })
-          x += CARD_WIDTH + CARD_GAP_X
         }
         for (const manual of looseManuals) {
-          pushCard({
+          orderedCards.push({
             key: `${session.sessionId}:manual:${manual.id}`,
-            kind: 'manual',
-            sessionId: session.sessionId,
-            sessionTitle: session.title || `${session.sessionId.slice(0, 8)}…`,
-            lane,
-            color,
-            x,
-            y,
-            label: '手动',
-            title: `${session.title || session.sessionId.slice(0, 8)} · 手动检查点`,
-            prompt: manual.prompt ?? null,
-            note: manual.note ?? null,
-            checkpoints: [manual],
-            onPath,
-            createdAt: manual.createdAt ?? null,
+            sortTime: manual.createdAt ?? 0,
+            sortTurn: Number.MAX_SAFE_INTEGER,
+            card: {
+              key: `${session.sessionId}:manual:${manual.id}`,
+              kind: 'manual',
+              sessionId: session.sessionId,
+              sessionTitle: session.title || `${session.sessionId.slice(0, 8)}…`,
+              lane,
+              color,
+              label: '手动',
+              title: `${session.title || session.sessionId.slice(0, 8)} · 手动检查点`,
+              prompt: manual.prompt ?? null,
+              note: manual.note ?? null,
+              checkpoints: [manual],
+              onPath,
+              createdAt: manual.createdAt ?? null,
+            },
           })
+        }
+        orderedCards.sort((left, right) => {
+          if (left.sortTime !== right.sortTime) return left.sortTime - right.sortTime
+          if (left.sortTurn !== right.sortTurn) return left.sortTurn - right.sortTurn
+          return left.key.localeCompare(right.key)
+        })
+        for (const ordered of orderedCards) {
+          const card = ordered.card
+          card.x = x
+          card.y = y
+          pushCard(card)
           x += CARD_WIDTH + CARD_GAP_X
         }
         cardsBySession.set(session.sessionId, sessionCards)
@@ -5230,6 +5260,7 @@ window.__ModuleLoader__.load({
       window.__TIMEBACK_TEST__.WorkspacePathSelector = WorkspacePathSelector
       window.__TIMEBACK_TEST__.markdownToEditorHtml = markdownToEditorHtml
       window.__TIMEBACK_TEST__.domToMarkdown = domToMarkdown
+      window.__TIMEBACK_TEST__.turnRows = turnRows
     }
 
     return {
