@@ -679,7 +679,7 @@ window.__ModuleLoader__.load({
 .tb-hex-row input[type=text]{flex:1;min-width:0;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.05));color:var(--dsw-alias-label-primary,#e6e6e6);border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));border-radius:5px;padding:3px 6px;font-size:11px;font-family:ui-monospace,monospace}
 .tb-swatch{width:18px;height:18px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}
 .tb-swatch.on{border-color:var(--dsw-alias-label-primary,#e6e6e6);box-shadow:0 0 0 2px rgba(0,0,0,.3)}
-.tb-board-canvas{position:relative;touch-action:none;flex:1;min-height:240px;overflow:auto;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));background:var(--dsw-alias-bg-base,#16181d);cursor:crosshair}
+.tb-board-canvas{position:relative;touch-action:none;flex:1;min-height:240px;overflow:auto;scrollbar-gutter:stable;overscroll-behavior:contain;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));background:var(--dsw-alias-bg-base,#16181d);cursor:crosshair}
 .tb-board-canvas.select{cursor:grab}
 .tb-board-canvas.draw,.tb-board-canvas.draw .tb-sticky{cursor:crosshair}
 .tb-board-canvas.link,.tb-board-canvas.link .tb-sticky{cursor:crosshair}
@@ -693,8 +693,8 @@ window.__ModuleLoader__.load({
 .tb-board-edge-preview{fill:none;stroke-dasharray:6 5;stroke-width:2;opacity:.7}
 .tb-board-canvas.draw .tb-sticky-resize{cursor:nwse-resize}
 .tb-board-canvas.select:active{cursor:grabbing}
-.tb-board-world{position:relative;flex:none}
-.tb-board-stage{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;background-color:var(--dsw-alias-bg-base,#16181d);background-image:linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px);background-size:22px 22px,22px 22px,110px 110px,110px 110px}
+.tb-board-world{position:relative;flex:none;contain:layout paint}
+.tb-board-stage{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;backface-visibility:hidden;background-color:var(--dsw-alias-bg-base,#16181d);background-image:linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px);background-size:22px 22px,22px 22px,110px 110px,110px 110px}
 .tb-board-bgdraw{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
 .tb-sticky{position:absolute;width:232px;height:176px;min-width:160px;min-height:120px;box-sizing:border-box;border-radius:5px;padding:8px 9px;display:flex;flex-direction:column;gap:5px;color:#2a2418;box-shadow:0 6px 16px rgba(0,0,0,.28);border:1px solid rgba(0,0,0,.18);overflow:hidden;cursor:grab;user-select:none}
 .tb-sticky:active{cursor:grabbing}
@@ -705,9 +705,21 @@ window.__ModuleLoader__.load({
 .tb-sticky-actions{display:flex;gap:3px;opacity:.65}
 .tb-sticky-actions button{appearance:none;border:0;background:rgba(0,0,0,.08);border-radius:4px;font-size:10px;line-height:16px;padding:0 4px;cursor:pointer;color:#2a2418}
 .tb-sticky-actions button:hover{background:rgba(0,0,0,.16)}
-.tb-sticky-body{flex:1;min-height:0;overflow:hidden;font-size:11px;line-height:1.45;color:#3a3326;word-break:break-word;position:relative;z-index:2;pointer-events:none}
-.tb-sticky-body.md{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical}
-.tb-sticky-linkline{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#1c4d8f;text-decoration:underline;cursor:pointer;background:rgba(255,255,255,.35);border-radius:5px;padding:6px 8px}
+.tb-sticky-body{flex:1;min-height:0;overflow:hidden;font-size:11px;line-height:1.45;color:#3a3326;word-break:break-word;position:relative;z-index:2;pointer-events:none;display:flex;flex-direction:column;gap:4px}
+.tb-sticky-md{flex:1;min-height:0;overflow:hidden;color:#2a2418;font-size:11.5px;line-height:1.42;word-break:break-word}
+.tb-sticky-md>*:first-child{margin-top:0}
+.tb-sticky-md>*:last-child{margin-bottom:0}
+.tb-sticky-md h1,.tb-sticky-md h2,.tb-sticky-md h3,.tb-sticky-md h4,.tb-sticky-md h5,.tb-sticky-md h6{margin:3px 0 1px;line-height:1.25;font-weight:700}
+.tb-sticky-md h1{font-size:16px}.tb-sticky-md h2{font-size:14px}.tb-sticky-md h3{font-size:12.5px}.tb-sticky-md h4,.tb-sticky-md h5,.tb-sticky-md h6{font-size:11.5px}
+.tb-sticky-md p{margin:2px 0}
+.tb-sticky-md ul,.tb-sticky-md ol{margin:2px 0;padding-left:16px}
+.tb-sticky-md li{margin:1px 0}
+.tb-sticky-md blockquote{margin:2px 0;padding-left:6px;border-left:2px solid rgba(0,0,0,.25);opacity:.8}
+.tb-sticky-md code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:rgba(0,0,0,.08);border-radius:3px;padding:0 2px;font-size:10.5px}
+.tb-sticky-md pre{margin:3px 0;padding:4px 6px;background:rgba(0,0,0,.1);border-radius:4px;font-size:10px;line-height:1.35;overflow:hidden;white-space:pre-wrap}
+.tb-sticky-md a{color:#1c4d8f;text-decoration:underline}
+.tb-sticky-md hr{border:0;border-top:1px solid rgba(0,0,0,.2);margin:4px 0}
+.tb-sticky-linkline{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#1c4d8f;text-decoration:underline;cursor:pointer;background:rgba(255,255,255,.35);border-radius:5px;padding:6px 8px;pointer-events:auto;flex:0 0 auto}
 .tb-sticky-src{font-size:9.5px;font-weight:600;opacity:.6;white-space:nowrap}
 .tb-sticky-draw{position:absolute;inset:0;pointer-events:none;z-index:3}
 .tb-sticky-head{position:relative;z-index:4}
@@ -3868,18 +3880,26 @@ window.__ModuleLoader__.load({
       const [state, setState] = React.useState({ loading: true, board: null, error: null })
       const [draft, setDraft] = React.useState(null)
       const [busy, setBusy] = React.useState('')
+      const defaultDialogSize = () => {
+        const viewportWidth = typeof window !== 'undefined' && Number.isFinite(window.innerWidth) ? window.innerWidth : 1280
+        const viewportHeight = typeof window !== 'undefined' && Number.isFinite(window.innerHeight) ? window.innerHeight : 900
+        return {
+          width: Math.min(1100, Math.max(680, Math.round(viewportWidth * 0.8))),
+          height: Math.min(820, Math.max(480, Math.round(viewportHeight * 0.82))),
+        }
+      }
       const [dialogSize, setDialogSize] = React.useState(() => {
-        const fallback = { width: 680, height: 520 }
         try {
           const raw = JSON.parse(window.localStorage.getItem('dsh-timeback:board-dialog-size') || 'null')
           if (raw && Number.isFinite(raw.width) && Number.isFinite(raw.height)) {
+            // Migrate the old fixed 680x520 default to the new larger responsive one.
+            if (raw.width === 680 && raw.height === 520) return defaultDialogSize()
             return { width: Math.min(1200, Math.max(340, raw.width)), height: Math.min(900, Math.max(260, raw.height)) }
           }
         } catch {
           // fall through to the default
         }
-        const height = typeof window !== 'undefined' && Number.isFinite(window.innerHeight) ? Math.round(window.innerHeight * 0.62) : fallback.height
-        return { width: fallback.width, height: Math.max(320, Math.min(640, height)) }
+        return defaultDialogSize()
       })
       const dialogSizeRef = React.useRef(dialogSize)
       dialogSizeRef.current = dialogSize
@@ -4129,7 +4149,7 @@ window.__ModuleLoader__.load({
         }
       }
       const resetDialogSize = () => {
-        const next = { width: 680, height: 520 }
+        const next = defaultDialogSize()
         setDialogSize(next)
         persistDialogSize(next)
       }
@@ -4894,9 +4914,9 @@ window.__ModuleLoader__.load({
                   },
                   `🔗 ${t('board.openMd')}`,
                 ),
-                h('div', { className: 'tb-board-meta' }, stripMarkdown(entry.body).slice(0, 90)),
+                h('div', { className: 'tb-sticky-md' }, ...(entry.body.trim() ? renderMarkdown(entry.body, `sticky-${entry.id}`) : [h('span', { key: 'empty' }, t('board.empty'))])),
               )
-            : h('div', { className: 'tb-sticky-body md' }, stripMarkdown(entry.body) || t('board.empty')),
+            : h('div', { className: 'tb-sticky-body' }, h('div', { className: 'tb-sticky-md' }, ...(entry.body.trim() ? renderMarkdown(entry.body, `sticky-${entry.id}`) : [h('span', { key: 'empty' }, t('board.empty'))]))),
           drawingLayer(canvas.drawings[entry.id] ?? [], `d-${entry.id}`),
           ...BOARD_ANCHORS.map((anchor) =>
             h('div', {

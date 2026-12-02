@@ -671,7 +671,9 @@ test('Markdown helpers render headings, lists, code and strip to one line', () =
 })
 
 test('the global board page lists notes and creates a note', async () => {
-  const { runtime, BoardBoundary, requests, testApi } = loadPanel()
+  const { runtime, BoardBoundary, requests, testApi, storage } = loadPanel()
+  // Simulate an old 680x520 saved dialog size from a previous version.
+  storage.set('dsh-timeback:board-dialog-size', JSON.stringify({ width: 680, height: 520 }))
   assert.equal(typeof BoardBoundary, 'function', 'board tab body is registered')
   const boundary = new BoardBoundary({ t })
   boundary.state = { error: null }
@@ -742,6 +744,10 @@ test('the global board page lists notes and creates a note', async () => {
   assert.equal(sticky.props.style?.width, 232, 'sticky default width is applied')
   assert.equal(sticky.props.style?.height, 176, 'sticky default height is applied')
   assert.ok(elementsOf(loaded).some((el) => String(el.props?.className || '').includes('tb-sticky-resize')), 'sticky has a resize handle')
+  const stickyMd = elementsOf(loaded).find((el) => String(el.props?.className || '') === 'tb-sticky-md')
+  assert.ok(stickyMd, 'sticky body renders Markdown preview')
+  assert.ok(elementsOf(stickyMd).some((el) => el.type === 'h2'), 'sticky markdown heading rendered')
+  assert.ok(elementsOf(stickyMd).some((el) => el.type === 'strong'), 'sticky markdown bold rendered')
   assert.ok(loadedText.includes('board.commonShapes'), 'grouped shape dropdown is in the toolbar')
   assert.ok(loadedText.includes('board.brushSize'), 'brush size control is in the toolbar')
   const shapeButton = elementsOf(loaded).find((el) => el.type === 'button' && textOf(el).join(' ').includes('board.commonShapes'))
@@ -794,6 +800,7 @@ test('the global board page lists notes and creates a note', async () => {
   const dialog = elementsOf(editing).find((el) => String(el.props?.className || '').includes('tb-board-dialog'))
   assert.ok(dialog, 'note dialog rendered')
   assert.ok(Number.isFinite(dialog.props.style?.width), 'dialog has a bounded width instead of stretching')
+  assert.ok(dialog.props.style.width > 680, 'old 680px default migrates to the larger responsive dialog')
   assert.ok(Number.isFinite(dialog.props.style?.height), 'dialog has a bounded height')
   const overlay = elementsOf(editing).find((el) => String(el.props?.className || '').includes('tb-overlay'))
   assert.ok(String(overlay?.props?.className || '').includes('center'), 'dialog overlay centers the panel')
