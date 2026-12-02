@@ -130,6 +130,46 @@ test('stale git lock files do not block later snapshots', async () => {
   await assert.rejects(fs.stat(path.join(repo.gitDir, 'index.filtered.lock')), { code: 'ENOENT' })
 })
 
+
+test('only selected paths are counted/captured; unselected bulk is ignored', async () => {
+  const cwd = await workspace('ws-filtered-probe')
+  await fs.mkdir(path.join(cwd, 'keep'), { recursive: true })
+  await fs.writeFile(path.join(cwd, 'keep', 'only.txt'), 'v1\n')
+  await fs.mkdir(path.join(cwd, 'bulk'), { recursive: true })
+  for (let index = 0; index < 150; index += 1) {
+    await fs.writeFile(path.join(cwd, 'bulk', `f${index}.txt`), 'x\n')
+  }
+  const limited = new SnapshotStore({ dataDir: path.join(dataDir, 'filtered-probe'), runner, maxFiles: 100 })
+
+  // Without a selection the whole workspace (151 files) exceeds maxFiles.
+  await assert.rejects(
+    limited.capture({ cwd, sessionId: 'session-f', checkpointId: 'cp-full' }),
+    (error) => error?.code === 'snapshot/workspace-too-large',
+  )
+
+  // With keep/ selected and bulk/ excluded, only the selected file is counted,
+  // so the same workspace snapshots successfully.
+  const first = await limited.capture({
+    cwd,
+    sessionId: 'session-f',
+    checkpointId: 'cp-selected',
+    excludePaths: ['bulk'],
+  })
+  assert.match(first.tree, /^[0-9a-f]{40,64}$/)
+
+  await fs.writeFile(path.join(cwd, 'keep', 'only.txt'), 'v2\n')
+  await fs.writeFile(path.join(cwd, 'bulk', 'f0.txt'), 'changed\n')
+  const second = await limited.capture({
+    cwd,
+    sessionId: 'session-f',
+    checkpointId: 'cp-selected-2',
+    previousTree: first.tree,
+    excludePaths: ['bulk'],
+  })
+  assert.equal(second.files.total, 1)
+  assert.deepEqual(second.files.modified, ['keep/only.txt'])
+})
+
 test('restore with deleteExtra false keeps files created after the snapshot', async () => {
   const cwd = await workspace('ws2')
   const first = await store.capture({ cwd, sessionId: 'session-b', checkpointId: 'cp-1' })
