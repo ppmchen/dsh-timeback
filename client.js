@@ -619,7 +619,7 @@ window.__ModuleLoader__.load({
 .tb-link.current{stroke-width:2.6;opacity:1;filter:drop-shadow(0 0 3px currentColor)}
 .tb-lane-label{position:absolute;transform:translateY(-50%);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10.5px;line-height:16px;border:1px solid;border-radius:999px;padding:0 8px;background:var(--dsw-alias-bg-base,#16181d);color:var(--dsw-alias-label-secondary,#9aa0a6);opacity:.85}
 .tb-lane-label.current{opacity:1;font-weight:600}
-.tb-card{position:absolute;width:246px;height:116px;box-sizing:border-box;border-radius:12px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));background:var(--dsw-alias-bg-layer-2,rgba(28,32,40,.96));box-shadow:0 2px 8px rgba(0,0,0,.18);padding:8px 10px;display:flex;flex-direction:column;gap:5px;cursor:pointer;overflow:hidden;transition:box-shadow .12s, border-color .12s, transform .12s}
+.tb-card{position:absolute;width:246px;height:116px;animation:tb-card-pop .19s ease-out;box-sizing:border-box;border-radius:12px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));background:var(--dsw-alias-bg-layer-2,rgba(28,32,40,.96));box-shadow:0 2px 8px rgba(0,0,0,.18);padding:8px 10px;display:flex;flex-direction:column;gap:5px;cursor:pointer;overflow:hidden;transition:box-shadow .12s, border-color .12s, transform .12s}
 .tb-card:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--tb-color,#4d7cfe);opacity:.55;border-radius:12px 0 0 12px}
 .tb-card:hover{transform:translateY(-1px);box-shadow:0 6px 16px rgba(0,0,0,.26)}
 .tb-folder-slot{position:absolute;z-index:0;border:2px dashed var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);border-radius:14px;background:color-mix(in srgb, var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6) 10%, transparent);display:flex;align-items:center;justify-content:center;pointer-events:none;animation:tb-slot-in .16s ease-out}
@@ -660,6 +660,9 @@ window.__ModuleLoader__.load({
 .tb-folder-ghost{position:fixed;z-index:10000;pointer-events:none;max-width:320px;padding:5px 8px;border-radius:8px;border:1px solid var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);background:var(--dsw-alias-bg-layer-2,rgba(28,32,40,.98));box-shadow:0 10px 26px rgba(0,0,0,.4);display:flex;gap:6px;font-size:11px}
 .tb-folder-ghost-label{font-weight:700;color:var(--dsw-alias-label-primary,#e6e6e6);white-space:nowrap}
 .tb-folder-ghost-prompt{color:var(--dsw-alias-label-secondary,#9aa0a6);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tb-folder-ghost.dropping{animation:tb-ghost-drop .2s ease-in forwards}
+@keyframes tb-card-pop{from{opacity:0;transform:scale(.72) translateY(4px)}to{opacity:1;transform:scale(1) translateY(0)}}
+@keyframes tb-ghost-drop{to{opacity:0;transform:scale(.18) translateY(2px);filter:blur(1px)}}
 .tb-folder-members{display:flex;flex-direction:column;gap:2px;overflow:hidden;flex:1;min-height:0}
 .tb-folder-member{font-size:10.5px;line-height:1.35;color:var(--dsw-alias-label-secondary,#9aa0a6);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));border-radius:4px;padding:1px 4px;background:var(--dsw-alias-bg-base,rgba(0,0,0,.18))}
 .tb-card-action.danger{border-color:color-mix(in srgb, var(--dsw-alias-state-error-primary,#ff7a59) 55%, transparent);background:color-mix(in srgb, var(--dsw-alias-state-error-primary,#ff7a59) 10%, transparent);color:var(--dsw-alias-state-error-primary,#ff7a59)}
@@ -2465,17 +2468,20 @@ window.__ModuleLoader__.load({
       const selectedNode = (selectedKey ? layout?.cards.find((card) => card.key === selectedKey) : null) ?? fallbackNode
       const effectiveSelectedKey = selectedNode?.key ?? null
 
-      // Fit the canvas the first time a layout (or Session) appears.
+      // Fit the canvas the first time a Session's layout appears. Later layout
+      // size changes (folding/unfolding/dragging) must not re-center the camera,
+      // otherwise a freshly formed folder appears to jump to the middle.
+      const layoutReady = Boolean(layout && layout.cards.length > 0)
       React.useEffect(() => {
-        if (view !== 'tree' || !data || !layout || layout.cards.length === 0) return
+        if (view !== 'tree' || !layoutReady) return
         if (draggingRef.current) return
-        const key = `${data.currentSessionId}:${layout.width}x${layout.height}`
+        const key = String(data?.currentSessionId ?? '')
         if (fittedRef.current === key) return
         fittedRef.current = key
         window.requestAnimationFrame(() => fitCanvas())
         // fitCanvas only reads refs; it is intentionally excluded from deps.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-      }, [view, data?.currentSessionId, layout?.width, layout?.height])
+      }, [view, data?.currentSessionId, layoutReady])
 
       const positionsKey = data?.rootSessionId ? `dsh-timeback:card-positions:${data.rootSessionId}` : null
       const foldersKey = data?.rootSessionId ? `dsh-timeback:card-folders:${data.rootSessionId}` : null
@@ -2606,6 +2612,10 @@ window.__ModuleLoader__.load({
             x: Math.round(worldX - CARD_WIDTH / 2),
             y: Math.round(worldY - CARD_HEIGHT / 2),
           })
+          // Leave the ghost on screen for a short drop animation while the real
+          // card pops in at the pointer.
+          setFolderGhost({ x: next.clientX, y: next.clientY, member, moved: true, dropping: true })
+          window.setTimeout(() => setFolderGhost((current) => (current?.dropping ? null : current)), 200)
         }
         window.addEventListener('pointermove', move)
         window.addEventListener('pointerup', finish)
