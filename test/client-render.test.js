@@ -113,13 +113,27 @@ function loadPanel() {
   const windowListeners = new Map()
   const sandbox = {
     console: { log() {}, warn() {}, error() {} },
+    setTimeout(callback) {
+      callback()
+      return 1
+    },
+    clearTimeout() {},
     async fetch(url, options) {
       requests.push({ url, options })
+      let extra = {}
+      try {
+        const body = JSON.parse(options?.body || 'null')
+        if (body?.action === 'note-save') {
+          extra = { entry: { id: 'nt-new', title: body.title, body: body.body, source: 'user', updatedAt: Date.now() } }
+        }
+      } catch {
+        // Not every request carries JSON.
+      }
       return {
         ok: true,
         status: 200,
         async json() {
-          return { ok: true, childSessionId: 'child-session', restore: { restored: 1, deleted: 0, skipped: 0, failed: [] } }
+          return { ok: true, childSessionId: 'child-session', restore: { restored: 1, deleted: 0, skipped: 0, failed: [] }, ...extra }
         },
       }
     },
@@ -809,18 +823,42 @@ test('the global board page lists notes and creates a note', async () => {
   assert.equal(typeof handles[0].props.onPointerDown, 'function')
   const editor = elementsOf(editing).find((el) => el.type === testApi.MarkdownEditor)
   assert.ok(editor, 'Markdown editor rendered in the new-sticky dialog')
-  editor.props.onChange('# Fresh note')
+  const colorButtons = elementsOf(editing).filter((el) => String(el.props?.className || '').includes('tb-sticky-color-btn'))
+  assert.equal(colorButtons.length, 6, 'sticky colour choices rendered in the note dialog')
+  const defaultColor = colorButtons.find((el) => String(el.props?.className || '').includes(' on'))
+  assert.equal(defaultColor?.props?.title, '#ffffff', 'new stickies default to white')
+  const blueColor = colorButtons.find((el) => el.props?.title === '#7ad3ff')
+  assert.ok(blueColor, 'colour swatch rendered')
+  blueColor.props.onClick()
+  const afterColor = renderComponent(runtime, Board, { t }).tree
+  const editorAfterColor = elementsOf(afterColor).find((el) => el.type === testApi.MarkdownEditor)
+  editorAfterColor.props.onChange('# Fresh note')
   const saveButton = elementsOf(renderComponent(runtime, Board, { t }).tree).find(
     (el) => el.type === 'button' && textOf(el).join(' ').includes('board.save'),
   )
   assert.ok(saveButton, 'save button rendered')
   await saveButton.props.onClick({})
   await new Promise((resolve) => setImmediate(resolve))
-  const posted = requests.filter((entry) => String(entry.url).includes('timeback/api/action')).at(-1)
+  const posted = requests.find((entry) => {
+    try {
+      return JSON.parse(entry.options.body).action === 'note-save'
+    } catch {
+      return false
+    }
+  })
   assert.ok(posted, 'note-save request was sent')
   const saveBody = JSON.parse(posted.options.body)
   assert.equal(saveBody.action, 'note-save')
   assert.equal(saveBody.body, '# Fresh note')
+  const layoutSave = requests.map((entry) => {
+    try {
+      return JSON.parse(entry.options.body)
+    } catch {
+      return null
+    }
+  }).find((body) => body?.action === 'board-canvas')
+  assert.ok(layoutSave, 'new sticky layout saved')
+  assert.equal(layoutSave.canvas.notes['nt-new']?.color, '#7ad3ff', 'chosen colour becomes the sticky background')
 
   assert.equal(runtime.hookCount, 38)
 })

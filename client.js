@@ -119,6 +119,7 @@ window.__ModuleLoader__.load({
         'md.empty': '空文档，直接输入即可',
         'md.hint': '直接打字即可：选中文字后点工具栏按钮会立即格式化（例如选中“你好”按 B 立即加粗）；也可切换源码/预览。',
         'board.newSticky': '新建便签',
+        'board.stickyColor': '便签颜色',
         'board.stickyHint': '便签可拖动；画笔可在方格纸背景或便签上绘制，橡皮擦除笔画。',
         'board.resizeNote': '拖动缩放便签',
         'board.drawOnSticky': '便签可画',
@@ -367,6 +368,7 @@ window.__ModuleLoader__.load({
         'md.empty': 'Empty document — just start typing',
         'md.hint': 'Type directly: select text and press a toolbar button to format it immediately (e.g. select 你好 and press B). Source and preview tabs are still available.',
         'board.newSticky': 'New sticky',
+        'board.stickyColor': 'Sticky colour',
         'board.stickyHint': 'Sticky notes are draggable; draw on the grid or on a note, erase strokes with the eraser.',
         'board.resizeNote': 'Drag to resize the sticky',
         'board.drawOnSticky': 'Draw on stickies',
@@ -724,6 +726,10 @@ window.__ModuleLoader__.load({
 .tb-sticky-draw{position:absolute;inset:0;pointer-events:none;z-index:3}
 .tb-sticky-head{position:relative;z-index:4}
 .tb-sticky-resize{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;z-index:6;opacity:.55}
+.tb-sticky-color-row{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:3px 4px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));border-radius:7px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.03))}
+.tb-sticky-color-btn{width:24px;height:24px;padding:0;border-radius:5px;border:2px solid transparent;box-shadow:inset 0 0 0 1px rgba(0,0,0,.18);cursor:pointer;flex:0 0 auto}
+.tb-sticky-color-btn.on{border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff);box-shadow:0 0 0 1px var(--dsw-alias-bg-base,#16181d),inset 0 0 0 1px rgba(0,0,0,.18)}
+.tb-sticky-color-input{width:28px;height:24px;padding:1px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.24));border-radius:5px;background:transparent;cursor:pointer;flex:0 0 auto}
 .tb-sticky-resize:after{content:"";position:absolute;right:3px;bottom:3px;width:8px;height:8px;border-right:2px solid rgba(0,0,0,.45);border-bottom:2px solid rgba(0,0,0,.45)}
 .tb-sticky:hover .tb-sticky-resize{opacity:.9}
 .tb-sticky-linkline,.tb-sticky-actions{position:relative;z-index:4}
@@ -3416,7 +3422,7 @@ window.__ModuleLoader__.load({
         width: BOARD_NOTE_W,
         height: BOARD_NOTE_H,
         z: index,
-        color: BOARD_COLORS[index % BOARD_COLORS.length],
+        color: '#ffffff',
       }
     }
 
@@ -4241,8 +4247,17 @@ window.__ModuleLoader__.load({
         const stage = stageRef.current
         return stage ? { layer: 'background', noteId: '', rect: stage.getBoundingClientRect() } : null
       }
-      const startCreate = () => setDraft({ id: '', title: '', body: '', preview: false, busy: false, error: null })
-      const startEdit = (entry) => setDraft({ id: entry.id, title: entry.title, body: entry.body, preview: false, busy: false, error: null })
+      const startCreate = () => setDraft({ id: '', title: '', body: '', preview: false, busy: false, error: null, color: '#ffffff' })
+      const startEdit = (entry) =>
+        setDraft({
+          id: entry.id,
+          title: entry.title,
+          body: entry.body,
+          preview: false,
+          busy: false,
+          error: null,
+          color: canvasRef.current.notes[entry.id]?.color || '#ffffff',
+        })
       const closeDraft = () => {
         if (draft && !draft.busy) setDraft(null)
       }
@@ -4270,7 +4285,18 @@ window.__ModuleLoader__.load({
             const index = Math.max(0, (board.entries?.length ?? 1) - 1)
             saveCanvasSoon({
               ...canvasRef.current,
-              notes: { ...canvasRef.current.notes, [body.entry.id]: autoBoardLayout(index) },
+              notes: {
+                ...canvasRef.current.notes,
+                [body.entry.id]: { ...autoBoardLayout(index), color: draft.color || '#ffffff' },
+              },
+            })
+          } else if (draft.id && canvasRef.current.notes[draft.id]) {
+            saveCanvasSoon({
+              ...canvasRef.current,
+              notes: {
+                ...canvasRef.current.notes,
+                [draft.id]: { ...canvasRef.current.notes[draft.id], color: draft.color || '#ffffff' },
+              },
             })
           }
         } catch (error) {
@@ -5259,6 +5285,31 @@ window.__ModuleLoader__.load({
                   disabled: draft.busy,
                   onChange: (event) => setDraft({ ...draft, title: event.target.value }),
                 }),
+                h(
+                  'div',
+                  { className: 'tb-sticky-color-row' },
+                  h('span', { className: 'tb-color-label' }, t('board.stickyColor')),
+                  ...BOARD_COLORS.map((value) =>
+                    h('button', {
+                      key: `sticky-${value}`,
+                      type: 'button',
+                      className: `tb-sticky-color-btn${(draft.color || '#ffffff').toLowerCase() === value ? ' on' : ''}`,
+                      style: { background: value },
+                      title: value,
+                      'aria-label': `${t('board.stickyColor')} ${value}`,
+                      disabled: draft.busy,
+                      onClick: () => setDraft({ ...draft, color: value }),
+                    }),
+                  ),
+                  h('input', {
+                    type: 'color',
+                    className: 'tb-sticky-color-input',
+                    value: draft.color || '#ffffff',
+                    title: t('board.stickyColor'),
+                    disabled: draft.busy,
+                    onChange: (event) => setDraft({ ...draft, color: event.target.value }),
+                  }),
+                ),
                 h(MarkdownEditor, {
                   value: draft.body,
                   onChange: (next) => setDraft({ ...draft, body: next }),
