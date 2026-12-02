@@ -581,7 +581,7 @@ window.__ModuleLoader__.load({
 .tb-ws-item{display:flex;align-items:center;gap:6px;font-size:11.5px}
 .tb-ws-item .tb-ws-path{flex:1}
 .tb-note{margin:0;padding:7px 9px;border-radius:7px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));color:var(--dsw-alias-label-secondary,#9aa0a6);font-size:11px;line-height:1.5}
-.tb-feedback{position:sticky;top:0;z-index:2;padding:7px 9px;border-radius:7px;font-size:11.5px;line-height:1.55;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));background:var(--dsw-alias-bg-layer-1,rgba(28,32,40,.96));display:flex;flex-direction:column;gap:6px}
+.tb-feedback{position:relative;padding:7px 9px;border-radius:7px;font-size:11.5px;line-height:1.55;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));background:var(--dsw-alias-bg-layer-1,rgba(28,32,40,.96));display:flex;flex-direction:column;gap:6px}
 .tb-feedback.ok{color:var(--dsw-alias-state-success-primary,#3ecf8e);border-color:var(--dsw-alias-state-success-primary,rgba(62,207,142,.4))}
 .tb-feedback.warn{color:var(--dsw-alias-state-warning-primary,#f0b23e);border-color:var(--dsw-alias-state-warning-primary,rgba(240,178,62,.45))}
 .tb-feedback.err{color:var(--dsw-alias-state-error-primary,#ff7a59);border-color:var(--dsw-alias-state-error-primary,rgba(255,122,89,.45))}
@@ -1778,6 +1778,18 @@ window.__ModuleLoader__.load({
       const [tick, setTick] = React.useState(0)
       const [busy, setBusy] = React.useState('')
       const [feedback, setFeedback] = React.useState(null)
+
+      React.useEffect(() => {
+        if (!feedback) return undefined
+        if (feedback.tone === 'err' || feedback.tone === 'warn') return undefined
+        // Actionable successes (open branch / undo restore) stay longer; plain
+        // toasts such as "卡片记录已保存" disappear on their own.
+        const actionable = Boolean(feedback.childSessionId || feedback.safetyCheckpointId || feedback.pruneCandidate)
+        const timer = window.setTimeout(() => {
+          setFeedback((current) => (current === feedback ? null : current))
+        }, actionable ? 8000 : 3500)
+        return () => window.clearTimeout(timer)
+      }, [feedback])
       const [view, setView] = React.useState('tree')
       const [selectedKey, setSelectedKey] = React.useState(null)
       const [zoom, setZoom] = React.useState(1)

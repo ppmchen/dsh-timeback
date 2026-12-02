@@ -314,7 +314,7 @@ test('panel renders the loading state, empty checkpoints, and a populated tree',
   assert.ok(!loadedText.includes('Panel render failed'))
 
   // 4. Hook order stays stable across renders (React would throw otherwise).
-  assert.equal(runtime.hookCount, 31)
+  assert.equal(runtime.hookCount, 32)
 })
 
 test('branch structure renders as a node-link tree with lanes and fork edges', () => {
