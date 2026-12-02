@@ -328,7 +328,7 @@ test('panel renders the loading state, empty checkpoints, and a populated tree',
   assert.ok(!loadedText.includes('Panel render failed'))
 
   // 4. Hook order stays stable across renders (React would throw otherwise).
-  assert.equal(runtime.hookCount, 32)
+  assert.equal(runtime.hookCount, 34)
 })
 
 test('branch structure renders as a node-link tree with lanes and fork edges', () => {
@@ -1065,4 +1065,67 @@ test('the error boundary turns a render crash into a visible message', () => {
   const text = textOf(instance.render()).join(' ')
   assert.ok(text.includes('Panel render failed'))
   assert.ok(text.includes('boom'))
+})
+
+test('dragging cards together files them into a folder and layout collapses them', () => {
+  const { runtime, testApi } = loadPanel()
+  const card = (key, sessionId = 'session-x') => ({ key, kind: 'turn', sessionId, x: 10, y: 20 })
+  const folderCard = (id, members, sessionId = 'session-x') => ({
+    key: `folder:${sessionId}:${id}`,
+    kind: 'folder',
+    folderId: id,
+    members,
+    sessionId,
+    x: 10,
+    y: 20,
+  })
+
+  let folders = testApi.mergeCardFolder([], card('session-x:turn:1'), card('session-x:turn:2'))
+  assert.equal(folders.length, 1)
+  assert.equal(folders[0].members.join(','), 'session-x:turn:2,session-x:turn:1')
+
+  // Dropping another card onto the folder grows it.
+  folders = testApi.mergeCardFolder(folders, card('session-x:turn:3'), folderCard(folders[0].id, folders[0].members))
+  assert.equal(folders.length, 1)
+  assert.equal(folders[0].members.length, 3)
+
+  // Two folders merge; cross-session drops are a no-op.
+  const other = testApi.mergeCardFolder([], card('a:turn:1'), card('a:turn:2'))
+  const merged = testApi.mergeCardFolder([...folders, ...other], folderCard(folders[0].id, folders[0].members), folderCard(other[0].id, other[0].members))
+  assert.equal(merged.length, 1)
+  assert.equal(merged[0].members.length, 5)
+  const before = testApi.mergeCardFolder([], card('a:turn:1'), card('a:turn:2'))
+  assert.equal(testApi.mergeCardFolder(before, card('a:turn:3'), card('b:turn:9', 'session-b')), before)
+
+  const session = baseSession({
+    sessionId: 'session-x',
+    recording: true,
+    checkpoints: [
+      { id: 'cp-1', turn: 1, phase: 'after', seq: 9, createdAt: 1, hasSnapshot: true, prompt: 'one', files: null, error: null },
+      { id: 'cp-2', turn: 2, phase: 'after', seq: 19, createdAt: 2, hasSnapshot: true, prompt: 'two', files: null, error: null },
+      { id: 'cp-3', turn: 3, phase: 'after', seq: 29, createdAt: 3, hasSnapshot: true, prompt: 'three', files: null, error: null },
+    ],
+  })
+  const layout = testApi.layoutTree([session], 'session-x', {}, [
+    { id: 'fold-1', members: ['session-x:turn:1', 'session-x:turn:2'], x: 40, y: 50 },
+  ])
+  const folder = layout.cards.find((item) => item.kind === 'folder')
+  assert.ok(folder, 'folder card replaces its members')
+  assert.equal(folder.members.length, 2)
+  assert.equal(folder.x, 40)
+  assert.equal(layout.cards.some((item) => item.key === 'session-x:turn:1'), false)
+  assert.equal(layout.cards.some((item) => item.key === 'session-x:turn:3'), true)
+
+  let unpacked = null
+  const tree = renderComponent(runtime, testApi.CanvasFolderCard, {
+    card: folder,
+    t,
+    onUnpackFolder: (folderId) => {
+      unpacked = folderId
+    },
+  }).tree
+  const unpackButton = elementsOf(tree).find((el) => el.type === 'button' && textOf(el).join(' ').includes('tree.unpack'))
+  assert.ok(unpackButton, 'folder card exposes an unpack action')
+  unpackButton.props.onClick({ stopPropagation() {} })
+  assert.equal(unpacked, 'fold-1')
 })

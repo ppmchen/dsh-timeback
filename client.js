@@ -609,6 +609,7 @@ window.__ModuleLoader__.load({
 .tb-canvas-toolbar{position:absolute;top:8px;right:8px;z-index:3;display:flex;gap:4px;align-items:center;background:var(--dsw-alias-bg-layer-2,rgba(24,28,36,.85));border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:8px;padding:3px;backdrop-filter:blur(4px)}
 .tb-canvas-btn{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#9aa0a6);border-radius:6px;min-width:22px;height:22px;padding:0 6px;font-size:11.5px;cursor:pointer;line-height:1}
 .tb-canvas-btn.off{opacity:.5}
+.tb-canvas-hint{font-size:10.5px;line-height:20px;color:var(--dsw-alias-label-tertiary,#8a919c);margin-left:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:300px}
 .tb-canvas-btn.on{color:var(--dsw-alias-state-success-primary,#3ecf8e)}
 .tb-canvas-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.1));color:var(--dsw-alias-label-primary,#e6e6e6)}
 .tb-world{position:absolute;left:0;top:0;transform-origin:0 0}
@@ -637,6 +638,9 @@ window.__ModuleLoader__.load({
 .tb-card-chip.warn{color:var(--dsw-alias-state-warning-primary,#f0b23e);border-color:currentColor}
 .tb-card-action{margin-left:auto;appearance:none;border:1px solid color-mix(in srgb, var(--tb-color,#4d7cfe) 45%, transparent);background:color-mix(in srgb, var(--tb-color,#4d7cfe) 12%, transparent);color:var(--tb-color,#4d7cfe);border-radius:4px;padding:0 5px;line-height:15px;font-size:9.5px;cursor:pointer;white-space:nowrap}
 .tb-card-action:hover{background:color-mix(in srgb, var(--tb-color,#4d7cfe) 24%, transparent)}
+.tb-card.folder{border-style:dashed;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.05))}
+.tb-folder-members{display:flex;flex-direction:column;gap:2px;overflow:hidden;flex:1;min-height:0}
+.tb-folder-member{font-size:10.5px;line-height:1.35;color:var(--dsw-alias-label-secondary,#9aa0a6);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));border-radius:4px;padding:1px 4px;background:var(--dsw-alias-bg-base,rgba(0,0,0,.18))}
 .tb-card-action.danger{border-color:color-mix(in srgb, var(--dsw-alias-state-error-primary,#ff7a59) 55%, transparent);background:color-mix(in srgb, var(--dsw-alias-state-error-primary,#ff7a59) 10%, transparent);color:var(--dsw-alias-state-error-primary,#ff7a59)}
 .tb-card-action.danger:hover{background:color-mix(in srgb, var(--dsw-alias-state-error-primary,#ff7a59) 22%, transparent)}
 .tb-card:active{cursor:grabbing}
@@ -1181,13 +1185,70 @@ window.__ModuleLoader__.load({
       return { x: leftDepth - rightDepth, y: topDepth - bottomDepth }
     }
 
+    /** Unique keys in order. */
+    function uniqueKeys(values) {
+      const seen = new Set()
+      return values.filter((value) => {
+        if (typeof value !== 'string' || seen.has(value)) return false
+        seen.add(value)
+        return true
+      })
+    }
+
+    /**
+     * Merge a dragged card/folder into a drop target underneath it.
+     * Returns the same array reference when the drop is a no-op (different
+     * sessions, same card, same folder), so callers can keep normal dragging.
+     * @param {object[]} folders - saved folders for this branch family.
+     * @param {object} source - dragged layout card.
+     * @param {object} target - layout card/folder under the pointer.
+     */
+    function mergeCardFolder(folders, source, target) {
+      if (!source || !target || source.key === target.key) return folders
+      if (!source.sessionId || !target.sessionId || source.sessionId !== target.sessionId) return folders
+      if (!Array.isArray(folders)) return folders
+      const list = folders.map((folder) => ({ ...folder, members: uniqueKeys(folder.members ?? []) }))
+      const sourceFolder = source.kind === 'folder' ? list.find((folder) => folder.id === source.folderId) : null
+      const targetFolder = target.kind === 'folder' ? list.find((folder) => folder.id === target.folderId) : null
+      if (sourceFolder && targetFolder && sourceFolder.id === targetFolder.id) return folders
+      let host = null
+      if (sourceFolder && targetFolder) {
+        targetFolder.members = uniqueKeys([...targetFolder.members, ...sourceFolder.members])
+        host = targetFolder
+        const index = list.indexOf(sourceFolder)
+        if (index !== -1) list.splice(index, 1)
+      } else if (sourceFolder) {
+        sourceFolder.members = uniqueKeys([...sourceFolder.members, target.key])
+        host = sourceFolder
+      } else if (targetFolder) {
+        targetFolder.members = uniqueKeys([...targetFolder.members, source.key])
+        host = targetFolder
+      } else {
+        host = {
+          id: `fold-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+          members: uniqueKeys([target.key, source.key]),
+          x: Number.isFinite(target.x) ? target.x : 0,
+          y: Number.isFinite(target.y) ? target.y : 0,
+          createdAt: Date.now(),
+        }
+        list.push(host)
+      }
+      // One card belongs to exactly one folder; drop duplicates from the others.
+      for (const folder of list) {
+        if (folder === host) continue
+        folder.members = folder.members.filter((key) => !host.members.includes(key))
+      }
+      const next = list.filter((folder) => folder.members.length >= 2)
+      return next.length === folders.length && next.every((folder, index) => folder === folders[index]) ? folders : next
+    }
+
     /**
      * Lay out branch cards left-to-right (turn chain) with one horizontal lane
      * per branch Session, fork edges from the parent turn card to the child's
      * first card, and the current root→Session path marked.
      * @returns {{width:number,height:number,cards:object[],links:object[],lanes:object[],byId:Map,currentKey:string|null,truncated:boolean}}
      */
-    function layoutTree(sessions, currentSessionId, overrides) {
+    function layoutTree(sessions, currentSessionId, overrides, folders = []) {
       const byId = new Map(sessions.map((session) => [session.sessionId, session]))
       const laneOf = new Map()
       for (const session of sessions) {
@@ -1363,6 +1424,67 @@ window.__ModuleLoader__.load({
           pushCard(card)
           x += CARD_WIDTH + CARD_GAP_X
         }
+        // Folders collapse member cards into one compact card until unpacked.
+        if (Array.isArray(folders) && folders.length > 0 && sessionCards.length > 0) {
+          const consumed = new Set()
+          const inserts = []
+          for (const folder of folders) {
+            if (!folder || !Array.isArray(folder.members) || folder.members.length < 2) continue
+            const members = sessionCards.filter((card) => folder.members.includes(card.key))
+            if (members.length < 2) continue
+            if (members.some((card) => consumed.has(card.key))) continue
+            const firstIndex = sessionCards.indexOf(members[0])
+            for (const member of members) consumed.add(member.key)
+            const key = `folder:${session.sessionId}:${folder.id}`
+            const override = overrides?.[key]
+            const firstMember = members[0]
+            inserts.push({
+              index: firstIndex,
+              card: {
+                key,
+                kind: 'folder',
+                folderId: folder.id,
+                folderMembers: [...folder.members],
+                members,
+                sessionId: session.sessionId,
+                sessionTitle: session.title || `${session.sessionId.slice(0, 8)}…`,
+                lane,
+                color: firstMember.color,
+                x: override?.x ?? (Number.isFinite(folder.x) ? folder.x : firstMember.x),
+                y: override?.y ?? (Number.isFinite(folder.y) ? folder.y : firstMember.y),
+                label: '卡片夹',
+                title: `${session.title || session.sessionId.slice(0, 8)} · 卡片夹（${members.length} 张）`,
+                prompt: null,
+                note: null,
+                checkpoints: [],
+                onPath: members.some((member) => member.onPath),
+                createdAt: members[0].createdAt ?? null,
+              },
+            })
+          }
+          if (inserts.length > 0) {
+            const original = [...sessionCards]
+            const remaining = original.filter((card) => !consumed.has(card.key))
+            const positions = inserts
+              .map((insert) => ({
+                ...insert,
+                position: original.slice(0, insert.index).filter((card) => !consumed.has(card.key)).length,
+              }))
+              .sort((left, right) => left.position - right.position)
+            for (const insert of positions) remaining.splice(insert.position, 0, insert.card)
+            sessionCards.length = 0
+            sessionCards.push(...remaining)
+            // `cards` is the global render list: replace the hidden member cards
+            // with the folder card so the canvas actually collapses them.
+            const visibleKeys = new Set(remaining.map((card) => card.key))
+            for (let cardIndex = cards.length - 1; cardIndex >= 0; cardIndex -= 1) {
+              if (cards[cardIndex].sessionId === session.sessionId && !visibleKeys.has(cards[cardIndex].key)) cards.splice(cardIndex, 1)
+            }
+            for (const card of remaining) {
+              if (card.kind === 'folder' && !cards.some((existing) => existing.key === card.key)) cards.push(card)
+            }
+          }
+        }
         cardsBySession.set(session.sessionId, sessionCards)
         for (let index = 1; index < sessionCards.length; index += 1) {
           const from = sessionCards[index - 1]
@@ -1458,6 +1580,8 @@ window.__ModuleLoader__.load({
         {
           key: card.key,
           className: `tb-card${card.onPath ? ' onpath' : ''}${card.isCurrentPosition ? ' current' : ''}${card.key === selectedKey ? ' selected' : ''}`,
+          'data-card-key': card.key,
+          'data-card-kind': card.kind ?? 'turn',
           style: { left: card.x, top: card.y, '--tb-color': card.color },
           title: card.title,
           role: 'button',
@@ -1559,6 +1683,62 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** One collapsed card folder: compact, with member labels and an unpack action. */
+    function CanvasFolderCard({ card, t, onDragStart, onUnpackFolder }) {
+      return h(
+        'article',
+        {
+          key: card.key,
+          className: 'tb-card folder',
+          style: { left: card.x, top: card.y, '--tb-color': card.color },
+          title: card.title,
+          'data-card-key': card.key,
+          'data-card-kind': 'folder',
+          onPointerDown: (event) => {
+            if (typeof onDragStart === 'function') onDragStart(event, card)
+          },
+          onClick: (event) => event.stopPropagation(),
+        },
+        h(
+          'div',
+          { className: 'tb-card-head' },
+          h('span', { className: 'tb-card-badge' }, '📁'),
+          h('span', { className: 'tb-card-branch', title: card.sessionTitle, style: { color: card.color } }, card.sessionTitle),
+          h('span', { className: 'tb-card-spacer' }),
+          card.createdAt ? h('span', { className: 'tb-card-time' }, clock(card.createdAt)) : null,
+        ),
+        h('div', { className: 'tb-card-prompt' }, format(t('tree.folderCount'), { count: card.members?.length ?? 0 })),
+        h(
+          'div',
+          { className: 'tb-folder-members' },
+          ...(card.members ?? []).slice(0, 4).map((member) =>
+            h(
+              'div',
+              { key: member.key, className: 'tb-folder-member', title: member.prompt || member.title },
+              `${member.label}${member.prompt ? ` · ${stripMarkdown(member.prompt).slice(0, 36)}` : ''}`,
+            ),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'tb-card-foot' },
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'tb-card-action',
+              title: t('tree.unpackHint'),
+              onClick: (event) => {
+                event.stopPropagation()
+                if (typeof onUnpackFolder === 'function') onUnpackFolder(card.folderId)
+              },
+            },
+            `↔ ${t('tree.unpack')}`,
+          ),
+        ),
+      )
+    }
+
     /** Render the pannable/zoomable conversation canvas. */
     function TreeCanvas({
       layout,
@@ -1569,6 +1749,7 @@ window.__ModuleLoader__.load({
       onBranch,
       onNote,
       onDragStart,
+      onUnpackFolder,
       onResetLayout,
       autoPan,
       panSpeed,
@@ -1622,6 +1803,7 @@ window.__ModuleLoader__.load({
           ),
           h('button', { type: 'button', className: 'tb-canvas-btn', title: t('tree.resetLayoutHint'), onClick: onResetLayout }, t('tree.resetLayout')),
           h('button', { type: 'button', className: 'tb-canvas-btn', title: t('tree.expandHint'), onClick: onToggleExpand }, expanded ? '⤡' : '⤢'),
+          h('span', { className: 'tb-canvas-hint' }, t('tree.folderHint')),
         ),
         h(
           'div',
@@ -1643,7 +1825,9 @@ window.__ModuleLoader__.load({
             ),
           ),
           ...layout.cards.map((card) =>
-            CanvasCard({ card, t, selectedKey, onSelect, onOpen, onBranch, onPrune, onNote, onDragStart, suppressClickRef }),
+            card.kind === 'folder'
+              ? CanvasFolderCard({ card, t, onDragStart, onUnpackFolder })
+              : CanvasCard({ card, t, selectedKey, onSelect, onOpen, onBranch, onPrune, onNote, onDragStart, suppressClickRef }),
           ),
         ),
       )
@@ -1842,6 +2026,8 @@ window.__ModuleLoader__.load({
       const applyCameraRef = React.useRef(() => {})
       const [positions, setPositions] = React.useState({})
       const positionsRef = React.useRef({})
+      const [folders, setFolders] = React.useState([])
+      const foldersRef = React.useRef([])
       const suppressClickRef = React.useRef(false)
       const draggingRef = React.useRef(false)
       const busyRef = React.useRef('')
@@ -2148,7 +2334,7 @@ window.__ModuleLoader__.load({
       const sessions = data?.sessions ?? []
       const checkpointTotal = sessions.reduce((total, session) => total + (session.checkpointCount ?? session.checkpoints?.length ?? 0), 0)
       const gitOff = data?.git === false
-      const layout = data ? layoutTree(sessions, data.currentSessionId, positions) : null
+      const layout = data ? layoutTree(sessions, data.currentSessionId, positions, folders) : null
       layoutRef.current = layout
       const clientVersion = BUILD.split('+')[0]
       const serverVersion = typeof data?.serverVersion === 'string' ? data.serverVersion : null
@@ -2171,21 +2357,29 @@ window.__ModuleLoader__.load({
       }, [view, data?.currentSessionId, layout?.width, layout?.height])
 
       const positionsKey = data?.rootSessionId ? `dsh-timeback:card-positions:${data.rootSessionId}` : null
+      const foldersKey = data?.rootSessionId ? `dsh-timeback:card-folders:${data.rootSessionId}` : null
 
-      // Restore dragged card positions for this branch family.
+      // Restore dragged card positions and folders for this branch family.
       React.useEffect(() => {
         if (!positionsKey) return
         let saved = {}
+        let savedFolders = []
         try {
           const raw = window.localStorage.getItem(positionsKey)
           if (raw) saved = JSON.parse(raw)
+          const rawFolders = window.localStorage.getItem(foldersKey)
+          if (rawFolders) savedFolders = JSON.parse(rawFolders)
         } catch {
           saved = {}
+          savedFolders = []
         }
         if (saved === null || typeof saved !== 'object' || Array.isArray(saved)) saved = {}
+        if (!Array.isArray(savedFolders)) savedFolders = []
         positionsRef.current = saved
         setPositions(saved)
-      }, [positionsKey])
+        foldersRef.current = savedFolders
+        setFolders(savedFolders)
+      }, [positionsKey, foldersKey])
 
       // Wheel zoom must be non-passive, so it is bound directly to the viewport.
       React.useEffect(() => {
@@ -2214,6 +2408,24 @@ window.__ModuleLoader__.load({
         } catch {
           // Storage can be disabled; dragging still works in memory.
         }
+      }
+
+      /** Persist card folders for this branch family. */
+      const storeFolders = (next, persist) => {
+        foldersRef.current = next
+        setFolders(next)
+        if (persist !== true) return
+        try {
+          if (foldersKey) window.localStorage.setItem(foldersKey, JSON.stringify(next))
+        } catch {
+          // Storage can be disabled; folding still works in memory.
+        }
+      }
+
+      /** Dissolve one folder and restore its member cards. */
+      const unpackFolder = (folderId) => {
+        const next = foldersRef.current.filter((folder) => folder.id !== folderId)
+        storeFolders(next, true)
       }
 
       /** Drag one card inside the world layer (screen delta ÷ zoom). */
@@ -2291,6 +2503,20 @@ window.__ModuleLoader__.load({
           suppressClickRef.current = true
           scheduleApply()
         }
+        const dropTargetAt = () => {
+          const cards = layoutRef.current?.cards ?? []
+          const camera = cameraRef.current
+          const worldX = (pointer.x - rect.left - camera.x) / camera.scale
+          const worldY = (pointer.y - rect.top - camera.y) / camera.scale
+          for (let index = cards.length - 1; index >= 0; index -= 1) {
+            const candidate = cards[index]
+            if (candidate.key === card.key) continue
+            if (worldX < candidate.x || worldX > candidate.x + CARD_WIDTH) continue
+            if (worldY < candidate.y || worldY > candidate.y + CARD_HEIGHT) continue
+            return candidate
+          }
+          return null
+        }
         const finish = () => {
           window.removeEventListener('pointermove', move)
           window.removeEventListener('pointerup', finish)
@@ -2306,6 +2532,15 @@ window.__ModuleLoader__.load({
           }
           draggingRef.current = false
           if (moved) {
+            const target = dropTargetAt()
+            if (target) {
+              const nextFolders = mergeCardFolder(foldersRef.current, card, target)
+              if (nextFolders !== foldersRef.current) {
+                storeFolders(nextFolders, true)
+                window.setTimeout(() => { suppressClickRef.current = false }, 80)
+                return
+              }
+            }
             storePositions(positionsRef.current, true)
             window.setTimeout(() => { suppressClickRef.current = false }, 80)
           }
@@ -2403,6 +2638,13 @@ window.__ModuleLoader__.load({
         }
         positionsRef.current = {}
         setPositions({})
+        try {
+          if (foldersKey) window.localStorage.removeItem(foldersKey)
+        } catch {
+          // Storage can be disabled.
+        }
+        foldersRef.current = []
+        setFolders([])
       }
       return h(
         'div',
@@ -2553,6 +2795,7 @@ window.__ModuleLoader__.load({
                     expanded: canvasExpanded,
                     onToggleExpand: () => setCanvasExpanded((value) => !value),
                     onDragStart: onCardDragStart,
+                onUnpackFolder: unpackFolder,
                     onResetLayout: resetCardPositions,
                     autoPan,
                     panSpeed,
@@ -5370,6 +5613,9 @@ window.__ModuleLoader__.load({
       window.__TIMEBACK_TEST__.markdownToEditorHtml = markdownToEditorHtml
       window.__TIMEBACK_TEST__.domToMarkdown = domToMarkdown
       window.__TIMEBACK_TEST__.turnRows = turnRows
+      window.__TIMEBACK_TEST__.mergeCardFolder = mergeCardFolder
+      window.__TIMEBACK_TEST__.layoutTree = layoutTree
+      window.__TIMEBACK_TEST__.CanvasFolderCard = CanvasFolderCard
     }
 
     return {
