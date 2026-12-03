@@ -651,6 +651,9 @@ window.__ModuleLoader__.load({
 .tb-card-action{margin-left:auto;appearance:none;border:1px solid color-mix(in srgb, var(--tb-color,#4d7cfe) 45%, transparent);background:color-mix(in srgb, var(--tb-color,#4d7cfe) 12%, transparent);color:var(--tb-color,#4d7cfe);border-radius:4px;padding:0 5px;line-height:15px;font-size:10px;cursor:pointer;white-space:nowrap}
 .tb-card-action:hover{background:color-mix(in srgb, var(--tb-color,#4d7cfe) 24%, transparent)}
 .tb-card.folder{border-style:dashed;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.05))}
+.tb-card.folder:not(.expanded){height:172px}
+.tb-card.folder>.tb-card-head,.tb-card.folder>.tb-card-prompt,.tb-card.folder>.tb-card-foot{flex:0 0 auto}
+.tb-card.folder:not(.expanded)>.tb-folder-members{flex:1;min-height:0}
 .tb-card.folder.expanded{width:370px;height:auto;min-height:116px;max-height:460px;z-index:6;overflow:auto;cursor:grab;background:var(--dsw-alias-bg-layer-2,rgba(28,32,40,.98))}
 .tb-folder-expanded{display:flex;flex-direction:column;gap:3px;overflow:auto;min-height:0}
 .tb-folder-hint{font-size:10px;line-height:1.4;color:var(--dsw-alias-label-tertiary,#8a919c);margin-bottom:1px}
@@ -1144,6 +1147,8 @@ window.__ModuleLoader__.load({
     /** Card dimensions and spacing of the conversation canvas. */
     const CARD_WIDTH = 246
     const CARD_HEIGHT = 116
+    /** Collapsed folder cards are taller so member rows and the footer never clip. */
+    const FOLDER_CARD_HEIGHT = 172
     const CARD_GAP_X = 54
     const CARD_GAP_Y = 38
     const CANVAS_PAD = 46
@@ -1500,6 +1505,7 @@ window.__ModuleLoader__.load({
                 prompt: null,
                 note: null,
                 checkpoints: [],
+                height: FOLDER_CARD_HEIGHT,
                 onPath: members.some((member) => member.onPath),
                 createdAt: members[0].createdAt ?? null,
               },
@@ -1575,8 +1581,9 @@ window.__ModuleLoader__.load({
       for (const card of cards) card.isCurrentPosition = card.key === currentKey
       const minX = cards.length === 0 ? 0 : Math.min(...cards.map((card) => card.x))
       const minY = cards.length === 0 ? 0 : Math.min(...cards.map((card) => card.y))
+      const cardHeight = (card) => (card.kind === 'folder' && !card.expanded ? FOLDER_CARD_HEIGHT : CARD_HEIGHT)
       const maxX = cards.length === 0 ? 320 : Math.max(...cards.map((card) => card.x + CARD_WIDTH))
-      const maxY = cards.length === 0 ? 220 : Math.max(...cards.map((card) => card.y + CARD_HEIGHT))
+      const maxY = cards.length === 0 ? 220 : Math.max(...cards.map((card) => card.y + cardHeight(card)))
       // Cards may carry negative coordinates after a drag. The world layer keeps
       // a fixed origin (no per-frame offset feedback) so dragging behaves the
       // same in every direction; the camera translate reveals negative space.
@@ -1926,7 +1933,7 @@ window.__ModuleLoader__.load({
                   left: targetCard.x - 5,
                   top: targetCard.y - 5,
                   width: CARD_WIDTH + 10,
-                  height: CARD_HEIGHT + 10,
+                  height: (targetCard.kind === 'folder' ? FOLDER_CARD_HEIGHT : CARD_HEIGHT) + 10,
                 },
                 'aria-hidden': true,
               },
@@ -2617,7 +2624,7 @@ window.__ModuleLoader__.load({
           // Dropping back on the expanded folder itself keeps the card filed.
           if (
             worldX >= folderCard.x && worldX <= folderCard.x + CARD_WIDTH &&
-            worldY >= folderCard.y && worldY <= folderCard.y + CARD_HEIGHT
+            worldY >= folderCard.y && worldY <= folderCard.y + FOLDER_CARD_HEIGHT
           ) return
           detachFolderMember(folderCard.folderId, member.key, {
             x: Math.round(worldX - CARD_WIDTH / 2),
@@ -2723,7 +2730,8 @@ window.__ModuleLoader__.load({
             const candidate = cards[index]
             if (candidate.key === card.key) continue
             if (worldX < candidate.x || worldX > candidate.x + CARD_WIDTH) continue
-            if (worldY < candidate.y || worldY > candidate.y + CARD_HEIGHT) continue
+            const candidateHeight = candidate.kind === 'folder' ? FOLDER_CARD_HEIGHT : CARD_HEIGHT
+            if (worldY < candidate.y || worldY > candidate.y + candidateHeight) continue
             return candidate
           }
           return null
