@@ -189,8 +189,8 @@ window.__ModuleLoader__.load({
         'guide.boardTitle': '记录板',
         'guide.boardDescription': '全局 Markdown 记录板：手动添加或让会话记录，回溯时一起回退。',
         'panel.recording': '记录设置',
-        'panel.recordThis': '记录此工作区并保存文件快照',
-        'panel.recordThisHint': '该开关按工作区目录生效（含子目录）：父目录开启后子目录默认继承；在子目录取消勾选可单独关闭该子目录，不影响父目录。',
+        'panel.recordThis': '全选',
+        'panel.recordThisHint': '勾选“全选”记录整个工作区；取消下面文件夹/文件即可只记录选中的部分。',
         'panel.recordOff': '未开启记录',
         'panel.recordOn': '记录中',
         'panel.recordAll': '插件配置 capture=all：所有工作区自动记录',
@@ -205,6 +205,9 @@ window.__ModuleLoader__.load({
         'panel.workspaceDisabled': '已关闭此工作区的自动记录',
         'panel.workspaceStillOn': '操作已提交，但该目录仍被其它记录设置覆盖；请在上方已开启列表里取消对应路径。',
         'panel.selectAllHint': '只记录勾选的文件夹和文件',
+        'panel.workspaceSectionTitle': '工作区文件快照',
+        'panel.expandWorkspaceSection': '展开工作区记录设置',
+        'panel.collapseWorkspaceSection': '收起工作区记录设置',
         'panel.expandFolder': '展开文件夹',
         'panel.collapseFolder': '收起文件夹',
         'panel.selectedCount': '已选择 {selected} / {total} 项（文件夹包含其内部文件）',
@@ -454,6 +457,9 @@ window.__ModuleLoader__.load({
         'panel.workspaceEnabled': 'Recording enabled for this workspace',
         'panel.workspaceDisabled': 'Recording disabled for this workspace',
         'panel.selectAllHint': '只记录勾选的文件夹和文件',
+        'panel.workspaceSectionTitle': '工作区文件快照',
+        'panel.expandWorkspaceSection': '展开工作区记录设置',
+        'panel.collapseWorkspaceSection': '收起工作区记录设置',
         'panel.expandFolder': '展开文件夹',
         'panel.collapseFolder': '收起文件夹',
         'panel.selectedCount': '已选择 {selected} / {total} 项（文件夹包含其内部文件）',
@@ -461,6 +467,9 @@ window.__ModuleLoader__.load({
         'panel.pathsLoading': '正在读取工作区文件…',
         'panel.pathsFailed': '读取工作区文件失败：{error}',
         'panel.selectAllHint': 'Only selected folders/files are recorded',
+        'panel.workspaceSectionTitle': 'Workspace file snapshots',
+        'panel.expandWorkspaceSection': 'Expand workspace recording settings',
+        'panel.collapseWorkspaceSection': 'Collapse workspace recording settings',
         'panel.expandFolder': 'Expand folder',
         'panel.collapseFolder': 'Collapse folder',
         'panel.selectedCount': '{selected} / {total} selected (a folder includes its contents)',
@@ -2139,6 +2148,7 @@ window.__ModuleLoader__.load({
         return () => window.clearTimeout(timer)
       }, [feedback])
       const [view, setView] = React.useState('tree')
+      const [workspaceOpen, setWorkspaceOpen] = React.useState(false)
       const [selectedKey, setSelectedKey] = React.useState(null)
       const [zoom, setZoom] = React.useState(1)
       const [canvasExpanded, setCanvasExpanded] = React.useState(false)
@@ -3012,7 +3022,17 @@ window.__ModuleLoader__.load({
                 ),
               )
             : null,
-          renderWorkspaceSection({ workspace: data?.workspace, gitOff, busy, t, toggleWorkspace, sessionId, onWorkspaceChanged: () => setTick((value) => value + 1) }),
+          renderWorkspaceSection({
+            workspace: data?.workspace,
+            gitOff,
+            busy,
+            t,
+            toggleWorkspace,
+            sessionId,
+            onWorkspaceChanged: () => setTick((value) => value + 1),
+            open: workspaceOpen,
+            onToggle: () => setWorkspaceOpen((value) => !value),
+          }),
           gitOff ? h('p', { className: 'tb-note' }, t('panel.noGit')) : h('p', { className: 'tb-note' }, t('panel.warning')),
           state.error ? h('div', { className: 'tb-feedback err', role: 'alert' }, `${t('panel.error')}: ${state.error}`) : null,
           state.loading && !data ? h('div', { className: 'tb-empty' }, t('panel.loading')) : null,
@@ -3343,11 +3363,10 @@ window.__ModuleLoader__.load({
     }
 
     /** Draw the per-workspace recording switch and the enabled-workspace list. */
-    function renderWorkspaceSection({ workspace, gitOff, busy, t, toggleWorkspace, sessionId, onWorkspaceChanged }) {
+    function renderWorkspaceSection({ workspace, gitOff, busy, t, toggleWorkspace, sessionId, onWorkspaceChanged, open, onToggle }) {
       if (!workspace) return null
       const cwd = workspace.cwd
       const mode = workspace.mode
-      const canToggle = mode === 'workspace' && !gitOff && Boolean(cwd) && workspace.exists !== false && busy === ''
       const checked = mode === 'all' || workspace.enabled === true
       const reason = gitOff
         ? t('panel.recordDisabledNoGit')
@@ -3358,37 +3377,16 @@ window.__ModuleLoader__.load({
             : mode === 'off'
               ? t('panel.recordFixedOff')
               : t('panel.recordThisHint')
-      return h(
-        'div',
-        { className: 'tb-ws' },
-        h(
-          'div',
-          { className: 'tb-ws-row', title: reason },
-          h(
-            'span',
-            { className: 'tb-ws-text' },
-            h('span', { className: 'tb-ws-title' }, t('panel.recordThis')),
-            cwd ? h('span', { className: 'tb-ws-path', title: cwd }, cwd) : null,
-            h('span', { className: 'tb-ws-hint' }, reason),
-          ),
-        ),
-        mode === 'workspace' && cwd
-          ? h(WorkspacePathSelector, {
-              sessionId,
-              workspace,
-              t,
-              onChanged: typeof onWorkspaceChanged === 'function' ? onWorkspaceChanged : undefined,
-            })
-          : null,
-        mode === 'workspace' && workspace.enabledWorkspaces?.length > 0
+      const list = (items, kind) =>
+        Array.isArray(items) && items.length > 0
           ? h(
               'div',
               { className: 'tb-ws-list' },
-              h('span', { className: 'tb-ws-hint' }, t('panel.enabledWorkspaces')),
-              ...workspace.enabledWorkspaces.map((entry) =>
+              h('span', { className: 'tb-ws-hint' }, kind === 'enabled' ? t('panel.enabledWorkspaces') : t('panel.excludedWorkspaces')),
+              ...items.map((entry) =>
                 h(
                   'div',
-                  { key: entry.path, className: 'tb-ws-item' },
+                  { key: kind + entry.path, className: 'tb-ws-item' },
                   h('span', { className: 'tb-ws-path', title: entry.path }, entry.path),
                   h(
                     'button',
@@ -3396,36 +3394,46 @@ window.__ModuleLoader__.load({
                       type: 'button',
                       className: 'tb-btn',
                       disabled: busy !== '',
-                      onClick: () => toggleWorkspace(false, entry.path),
+                      onClick: () => toggleWorkspace(kind === 'excluded', entry.path),
                     },
-                    t('panel.disableThis'),
+                    kind === 'enabled' ? t('panel.disableThis') : t('panel.restoreThis'),
                   ),
                 ),
               ),
             )
-          : null,
-        mode === 'workspace' && workspace.excludedWorkspaces?.length > 0
+          : null
+      return h(
+        'div',
+        { className: 'tb-ws' },
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'tb-ws-summary',
+            title: `${t('panel.workspaceSectionTitle')} · ${reason}`,
+            'aria-expanded': open === true,
+            onClick: typeof onToggle === 'function' ? onToggle : undefined,
+          },
+          h('span', { className: 'tb-ws-caret' }, open ? '▾' : '▸'),
+          h('span', { className: 'tb-ws-title' }, t('panel.workspaceSectionTitle')),
+          cwd ? h('span', { className: 'tb-ws-path', title: cwd }, cwd) : null,
+          h('span', { className: `tb-chip ${checked ? 'ok' : 'warn'}` }, checked ? t('panel.recordOn') : t('panel.recordOff')),
+        ),
+        open
           ? h(
               'div',
-              { className: 'tb-ws-list' },
-              h('span', { className: 'tb-ws-hint' }, t('panel.excludedWorkspaces')),
-              ...workspace.excludedWorkspaces.map((entry) =>
-                h(
-                  'div',
-                  { key: `x:${entry.path}`, className: 'tb-ws-item' },
-                  h('span', { className: 'tb-ws-path', title: entry.path }, entry.path),
-                  h(
-                    'button',
-                    {
-                      type: 'button',
-                      className: 'tb-btn',
-                      disabled: busy !== '',
-                      onClick: () => toggleWorkspace(true, entry.path),
-                    },
-                    t('panel.restoreThis'),
-                  ),
-                ),
-              ),
+              { className: 'tb-ws-body' },
+              h('div', { className: 'tb-ws-row' }, h('span', { className: 'tb-ws-text' }, h('span', { className: 'tb-ws-hint' }, reason))),
+              mode === 'workspace' && cwd
+                ? h(WorkspacePathSelector, {
+                    sessionId,
+                    workspace,
+                    t,
+                    onChanged: typeof onWorkspaceChanged === 'function' ? onWorkspaceChanged : undefined,
+                  })
+                : null,
+              list(workspace.enabledWorkspaces, 'enabled'),
+              list(workspace.excludedWorkspaces, 'excluded'),
             )
           : null,
       )

@@ -271,7 +271,7 @@ const fixture = (overrides = {}) => ({
 })
 
 test('panel renders the loading state, empty checkpoints, and a populated tree', () => {
-  const { runtime, Boundary } = loadPanel()
+  const { runtime, Boundary, testApi } = loadPanel()
   // The slot entry is the error boundary; its healthy render hands props to
   // the actual panel component, which is what this test renders.
   const healthyBoundary = new Boundary({ sessionId: 'session-x', t })
@@ -290,7 +290,14 @@ test('panel renders the loading state, empty checkpoints, and a populated tree',
   const emptyTree = renderComponent(runtime, Panel, { sessionId: 'session-x', t }).tree
   const emptyText = textOf(emptyTree).join(' ')
   assert.ok(emptyText.includes('panel.emptyNotRecording'), emptyText.slice(0, 300))
-  assert.ok(emptyText.includes('panel.recordThis'))
+  assert.ok(emptyText.includes('panel.workspaceSectionTitle'), 'workspace section summary is visible')
+  assert.ok(!emptyText.includes('panel.recordThis'), 'workspace selector stays collapsed by default')
+  const summary = elementsOf(emptyTree).find((el) => String(el.props?.className || '') === 'tb-ws-summary')
+  assert.ok(summary, 'workspace summary toggle rendered')
+  summary.props.onClick()
+  const expandedTree = renderComponent(runtime, Panel, { sessionId: 'session-x', t }).tree
+  assert.ok(textOf(expandedTree).join(' ').includes('panel.recordThisHint'), 'expanded workspace section shows its hint')
+  assert.ok(elementsOf(expandedTree).some((el) => el.type === testApi.WorkspacePathSelector), 'folder selector appears after expanding')
 
   // 3. Loaded, populated tree with before/after/manual checkpoints.
   const populated = fixture({
@@ -328,11 +335,11 @@ test('panel renders the loading state, empty checkpoints, and a populated tree',
   assert.ok(!loadedText.includes('Panel render failed'))
 
   // 4. Hook order stays stable across renders (React would throw otherwise).
-  assert.equal(runtime.hookCount, 40)
+  assert.equal(runtime.hookCount, 41)
 })
 
 test('branch structure renders as a node-link tree with lanes and fork edges', () => {
-  const { runtime, Boundary } = loadPanel()
+  const { runtime, Boundary, testApi } = loadPanel()
   const boundary = new Boundary({ sessionId: 'session-y', t })
   boundary.state = { error: null }
   const Panel = boundary.render().type
