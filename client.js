@@ -1680,7 +1680,7 @@ window.__ModuleLoader__.load({
                 '📝',
               )
             : null,
-          branchTarget && typeof onRewind === 'function'
+          branchTarget && branchTarget.hasSnapshot === true && typeof onRewind === 'function'
             ? h(
                 'button',
                 {
