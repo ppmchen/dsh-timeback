@@ -436,6 +436,7 @@ export function apply(ctx, rawConfig) {
               id: typeof body.id === 'string' ? body.id : undefined,
               title: typeof body.title === 'string' ? body.title : '',
               body: typeof body.body === 'string' ? body.body : '',
+              kind: body.kind === 'doc' ? 'doc' : undefined,
               sessionId: typeof body.sessionId === 'string' ? body.sessionId : undefined,
               cwd: typeof body.cwd === 'string' ? body.cwd : undefined,
             },
@@ -558,6 +559,7 @@ export function apply(ctx, rawConfig) {
           id: { type: 'string', description: 'update/delete 的记录 id（nt-…）' },
           title: { type: 'string', description: '记录标题（create/update，可选）' },
           body: { type: 'string', description: '记录正文，Markdown 文本' },
+          kind: { type: 'string', enum: ['sticky', 'doc'], description: 'create 时可选：sticky 便签（默认）或 doc 完整 Markdown 文档页' },
           sessionId: sessionIdParam,
         },
         ['action'],
@@ -567,7 +569,7 @@ export function apply(ctx, rawConfig) {
             return { ok: true, ...(await service.board({ sessionId: toolSessionId })), sessionId: toolSessionId ?? null }
           }
           if (args.action === 'create') {
-            return service.saveBoardNote({ title: args.title, body: args.body, sessionId: toolSessionId }, 'agent')
+            return service.saveBoardNote({ title: args.title, body: args.body, kind: args.kind === 'doc' ? 'doc' : 'sticky', sessionId: toolSessionId }, 'agent')
           }
           if (args.action === 'update') return service.saveBoardNote({ id: args.id, title: args.title, body: args.body, sessionId: toolSessionId }, 'agent')
           if (args.action === 'delete') return service.deleteBoardNote(String(args.id ?? ''), { sessionId: toolSessionId })

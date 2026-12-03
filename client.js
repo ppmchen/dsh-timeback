@@ -119,6 +119,8 @@ window.__ModuleLoader__.load({
         'md.empty': '空文档，直接输入即可',
         'md.hint': '直接打字即可：选中文字后点工具栏按钮会立即格式化（例如选中“你好”按 B 立即加粗）；也可切换源码/预览。',
         'board.newSticky': '新建便签',
+        'board.newDoc': '新建完整 md',
+        'board.docHint': '完整 Markdown 文档页：默认展开预览，可拖动右下角调整大小。',
         'board.stickyColor': '便签颜色',
         'board.stickyHint': '便签可拖动；画笔可在方格纸背景或便签上绘制，橡皮擦除笔画。',
         'board.resizeNote': '拖动缩放便签',
@@ -372,6 +374,8 @@ window.__ModuleLoader__.load({
         'md.empty': 'Empty document — just start typing',
         'md.hint': 'Type directly: select text and press a toolbar button to format it immediately (e.g. select 你好 and press B). Source and preview tabs are still available.',
         'board.newSticky': 'New sticky',
+        'board.newDoc': 'New full MD',
+        'board.docHint': 'Full Markdown document page: expanded preview by default, resize from the bottom-right corner.',
         'board.stickyColor': 'Sticky colour',
         'board.stickyHint': 'Sticky notes are draggable; draw on the grid or on a note, erase strokes with the eraser. Clicking outside the editor auto-saves.',
         'board.resizeNote': 'Drag to resize the sticky',
@@ -624,6 +628,8 @@ window.__ModuleLoader__.load({
 .tb-canvas-btn.on{color:var(--dsw-alias-state-success-primary,#3ecf8e)}
 .tb-canvas-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.1));color:var(--dsw-alias-label-primary,#e6e6e6)}
 .tb-world{position:absolute;left:0;top:0;transform-origin:0 0}
+.tb-tree-doodles{position:absolute;left:0;top:0;overflow:visible;z-index:50}
+.tb-tree-doodles polyline{fill:none;stroke-linecap:round;stroke-linejoin:round}
 .tb-world-links{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
 .tb-link{fill:none;stroke-width:1.6;opacity:.55}
 .tb-link.fork{stroke-width:2;opacity:.75}
@@ -768,6 +774,13 @@ window.__ModuleLoader__.load({
 .tb-sticky-md pre{margin:3px 0;padding:4px 6px;background:rgba(0,0,0,.1);border-radius:4px;font-size:10px;line-height:1.35;overflow:hidden;white-space:pre-wrap}
 .tb-sticky-md a{color:#1c4d8f;text-decoration:underline}
 .tb-sticky-md hr{border:0;border-top:1px solid rgba(0,0,0,.2);margin:4px 0}
+.tb-sticky.tb-doc{background:#ffffff;color:#2a2418;box-shadow:0 8px 24px rgba(0,0,0,.32);border-color:rgba(0,0,0,.22)}
+.tb-sticky.tb-doc .tb-sticky-head{flex:0 0 auto;cursor:grab}
+.tb-doc-body{flex:1;min-height:0;overflow:auto;pointer-events:auto;user-select:text;cursor:text;color:#2a2418;background:#ffffff;border-radius:0 0 4px 4px;padding:2px 2px 4px}
+.tb-doc-body .tb-md{font-size:13px;line-height:1.6;color:#2a2418}
+.tb-doc-body .tb-md h1{font-size:21px}.tb-doc-body .tb-md h2{font-size:18px}.tb-doc-body .tb-md h3{font-size:16px}.tb-doc-body .tb-md h4{font-size:14px}
+.tb-doc-body .tb-md pre{background:rgba(0,0,0,.07);color:#2a2418}
+.tb-doc-body .tb-md code{background:rgba(0,0,0,.08)}
 .tb-sticky-linkline{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#1c4d8f;text-decoration:underline;cursor:pointer;background:rgba(255,255,255,.35);border-radius:5px;padding:6px 8px;pointer-events:auto;flex:0 0 auto}
 .tb-sticky-src{font-size:9.5px;font-weight:600;opacity:.6;white-space:nowrap}
 .tb-sticky-draw{position:absolute;inset:0;pointer-events:none;z-index:3}
@@ -1958,6 +1971,11 @@ window.__ModuleLoader__.load({
       onMemberDragStart,
       renamingFolderId,
       folderNameDraft,
+      doodleMode,
+      doodles,
+      onToggleDoodle,
+      onClearDoodles,
+      onDoodlePointerDown,
       onRenameStart,
       onRenameChange,
       onRenameCommit,
@@ -2013,6 +2031,20 @@ window.__ModuleLoader__.load({
             },
             panSpeed === 'slow' ? t('tree.panSpeedSlow') : panSpeed === 'fast' ? t('tree.panSpeedFast') : t('tree.panSpeedNormal'),
           ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: `tb-canvas-btn${doodleMode ? ' on' : ''}`,
+              title: t('tree.doodleHint'),
+              'aria-pressed': doodleMode === true,
+              onClick: onToggleDoodle,
+            },
+            doodleMode ? `✏️ ${t('tree.doodleOn')}` : `✏️ ${t('tree.doodleOff')}`,
+          ),
+          doodleMode
+            ? h('button', { type: 'button', className: 'tb-canvas-btn', title: t('tree.doodleClear'), onClick: onClearDoodles }, `🧽 ${t('tree.doodleClear')}`)
+            : null,
           h('button', { type: 'button', className: 'tb-canvas-btn', title: t('tree.resetLayoutHint'), onClick: onResetLayout }, t('tree.resetLayout')),
           h('button', { type: 'button', className: 'tb-canvas-btn', title: t('tree.expandHint'), onClick: onToggleExpand }, expanded ? '⤡' : '⤢'),
           h('span', { className: 'tb-canvas-hint' }, t('tree.folderHint')),
@@ -2054,6 +2086,30 @@ window.__ModuleLoader__.load({
               h('span', null, t('tree.folderDropHint')),
             )
           })(),
+          h(
+            'svg',
+            {
+              className: `tb-tree-doodles${doodleMode ? ' active' : ''}`,
+              width: layout.width,
+              height: layout.height,
+              style: { pointerEvents: doodleMode ? 'auto' : 'none', cursor: doodleMode ? 'crosshair' : 'default' },
+              onPointerDown: (event) => {
+                if (!doodleMode) return
+                event.stopPropagation()
+                onDoodlePointerDown?.(event)
+              },
+            },
+            ...(doodles ?? []).map((stroke, index) =>
+              h('polyline', {
+                key: `doodle-${index}`,
+                points: (stroke.points ?? []).map((point) => `${point[0]},${point[1]}`).join(' '),
+                stroke: stroke.color || '#ff5f56',
+                strokeWidth: stroke.width || 3,
+                opacity: 0.9,
+              }),
+            ),
+            doodleMode ? h('rect', { x: 0, y: 0, width: layout.width, height: layout.height, fill: 'transparent' }) : null,
+          ),
           ...layout.cards.map((card) =>
             card.kind === 'folder'
               ? CanvasFolderCard({
@@ -2244,6 +2300,9 @@ window.__ModuleLoader__.load({
       const [workspaceOpen, setWorkspaceOpen] = React.useState(false)
       const [renamingFolderId, setRenamingFolderId] = React.useState(null)
       const [folderNameDraft, setFolderNameDraft] = React.useState('')
+      const [doodleMode, setDoodleMode] = React.useState(false)
+      const [doodles, setDoodles] = React.useState([])
+      const doodlesRef = React.useRef([])
       const [selectedKey, setSelectedKey] = React.useState(null)
       const [zoom, setZoom] = React.useState(1)
       const [canvasExpanded, setCanvasExpanded] = React.useState(false)
@@ -2631,28 +2690,45 @@ window.__ModuleLoader__.load({
 
       const positionsKey = data?.rootSessionId ? `dsh-timeback:card-positions:${data.rootSessionId}` : null
       const foldersKey = data?.rootSessionId ? `dsh-timeback:card-folders:${data.rootSessionId}` : null
+      const doodlesKey = data?.rootSessionId ? `dsh-timeback:tree-doodles:${data.rootSessionId}` : null
 
       // Restore dragged card positions and folders for this branch family.
       React.useEffect(() => {
         if (!positionsKey) return
         let saved = {}
         let savedFolders = []
+        let savedDoodles = []
         try {
           const raw = window.localStorage.getItem(positionsKey)
           if (raw) saved = JSON.parse(raw)
           const rawFolders = window.localStorage.getItem(foldersKey)
           if (rawFolders) savedFolders = JSON.parse(rawFolders)
+          const rawDoodles = window.localStorage.getItem(doodlesKey)
+          if (rawDoodles) savedDoodles = JSON.parse(rawDoodles)
         } catch {
           saved = {}
           savedFolders = []
+          savedDoodles = []
         }
         if (saved === null || typeof saved !== 'object' || Array.isArray(saved)) saved = {}
         if (!Array.isArray(savedFolders)) savedFolders = []
+        if (!Array.isArray(savedDoodles)) savedDoodles = []
+        savedDoodles = savedDoodles
+          .filter((stroke) => stroke && Array.isArray(stroke.points) && stroke.points.length > 1)
+          .slice(-200)
+          .map((stroke) => ({
+            color: /^#[0-9a-f]{6}$/i.test(String(stroke.color || '')) ? String(stroke.color) : '#ff5f56',
+            width: Math.min(12, Math.max(1, Number(stroke.width) || 3)),
+            points: stroke.points.filter((point) => Array.isArray(point) && point.length >= 2 && Number.isFinite(point[0]) && Number.isFinite(point[1])).slice(0, 2000),
+          }))
+          .filter((stroke) => stroke.points.length > 1)
         positionsRef.current = saved
         setPositions(saved)
         foldersRef.current = savedFolders
         setFolders(savedFolders)
-      }, [positionsKey, foldersKey])
+        doodlesRef.current = savedDoodles
+        setDoodles(savedDoodles)
+      }, [positionsKey, foldersKey, doodlesKey])
 
       // Wheel zoom must be non-passive, so it is bound directly to the viewport.
       React.useEffect(() => {
@@ -2729,6 +2805,60 @@ window.__ModuleLoader__.load({
       const cancelFolderRename = () => {
         setRenamingFolderId(null)
         setFolderNameDraft('')
+      }
+
+      /** Persist freehand doodles over the conversation canvas. */
+      const storeDoodles = (next, persist) => {
+        doodlesRef.current = next
+        setDoodles(next)
+        if (persist !== true) return
+        try {
+          if (doodlesKey) window.localStorage.setItem(doodlesKey, JSON.stringify(next))
+        } catch {
+          // Storage can be disabled; doodles still work in memory.
+        }
+      }
+
+      const beginDoodle = (event) => {
+        if (event.button !== 0) return
+        const viewport = viewportRef.current
+        if (!viewport) return
+        event.preventDefault()
+        const rect = viewport.getBoundingClientRect()
+        const toWorld = (next) => {
+          const camera = cameraRef.current
+          return [
+            Math.round((next.clientX - rect.left - camera.x) / camera.scale),
+            Math.round((next.clientY - rect.top - camera.y) / camera.scale),
+          ]
+        }
+        const startPoint = toWorld(event)
+        const stroke = { color: '#ff5f56', width: 3, points: [startPoint] }
+        let strokes = [...doodlesRef.current, stroke]
+        setDoodles(strokes)
+        const move = (next) => {
+          const point = toWorld(next)
+          const last = stroke.points[stroke.points.length - 1]
+          if (last && Math.abs(last[0] - point[0]) + Math.abs(last[1] - point[1]) < 2) return
+          if (stroke.points.length >= 2000) return
+          stroke.points = [...stroke.points, point]
+          strokes = [...doodlesRef.current, stroke]
+          setDoodles(strokes)
+        }
+        const finish = () => {
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', finish)
+          window.removeEventListener('pointercancel', finish)
+          doodlesRef.current = [...doodlesRef.current.filter((item) => item !== stroke), stroke].slice(-200)
+          storeDoodles(doodlesRef.current, true)
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', finish)
+        window.addEventListener('pointercancel', finish)
+      }
+
+      const clearDoodles = () => {
+        storeDoodles([], true)
       }
 
       /** Remove one card from a folder; a folder with <2 members dissolves. */
@@ -3214,6 +3344,11 @@ window.__ModuleLoader__.load({
                 onRenameChange: setFolderNameDraft,
                 onRenameCommit: commitFolderRename,
                 onRenameCancel: cancelFolderRename,
+                doodleMode,
+                doodles,
+                onToggleDoodle: () => setDoodleMode((value) => !value),
+                onClearDoodles: clearDoodles,
+                onDoodlePointerDown: beginDoodle,
                     onResetLayout: resetCardPositions,
                     autoPan,
                     panSpeed,
@@ -4087,6 +4222,7 @@ window.__ModuleLoader__.load({
         width: BOARD_NOTE_W,
         height: BOARD_NOTE_H,
         z: index,
+        kind: 'sticky',
         color: '#ffffff',
       }
     }
@@ -4918,10 +5054,17 @@ window.__ModuleLoader__.load({
       const sortedEntries = [...entries].sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))
       const boardVersion = state.board?.version ?? 0
       const layoutFor = (entry, index) => canvas.notes[entry.id] ?? autoBoardLayout(index)
-      const noteSize = (layout) => ({
-        width: Math.min(640, Math.max(160, Number(layout?.width) || BOARD_NOTE_W)),
-        height: Math.min(560, Math.max(120, Number(layout?.height) || BOARD_NOTE_H)),
-      })
+      const noteSize = (layout) => {
+        const doc = layout?.kind === 'doc'
+        return {
+          width: doc
+            ? Math.min(1200, Math.max(320, Number(layout?.width) || 560))
+            : Math.min(640, Math.max(160, Number(layout?.width) || BOARD_NOTE_W)),
+          height: doc
+            ? Math.min(900, Math.max(200, Number(layout?.height) || 420))
+            : Math.min(560, Math.max(120, Number(layout?.height) || BOARD_NOTE_H)),
+        }
+      }
       /** Viewport client point -> unscaled stage coordinates. */
       const stagePoint = (event) => {
         const stage = stageRef.current
@@ -4969,7 +5112,7 @@ window.__ModuleLoader__.load({
         const stage = stageRef.current
         return stage ? { layer: 'background', noteId: '', rect: stage.getBoundingClientRect() } : null
       }
-      const startCreate = () => setDraft({ id: '', title: '', body: '', preview: false, busy: false, error: null, color: '#ffffff' })
+      const startCreate = (kind = 'sticky') => setDraft({ id: '', title: '', body: '', preview: false, busy: false, error: null, color: '#ffffff', kind })
       const startEdit = (entry) =>
         setDraft({
           id: entry.id,
@@ -4979,6 +5122,7 @@ window.__ModuleLoader__.load({
           busy: false,
           error: null,
           color: canvasRef.current.notes[entry.id]?.color || '#ffffff',
+          kind: entry.kind === 'doc' ? 'doc' : 'sticky',
         })
       const closeDraft = () => {
         if (draft && !draft.busy) setDraft(null)
@@ -5006,7 +5150,7 @@ window.__ModuleLoader__.load({
         try {
           const body = await request('action', {
             method: 'POST',
-            body: boardScope({ action: 'note-save', ...(draft.id ? { id: draft.id } : {}), title: draft.title, body: draft.body }),
+            body: boardScope({ action: 'note-save', ...(draft.id ? { id: draft.id } : {}), title: draft.title, body: draft.body, kind: draft.kind === 'doc' ? 'doc' : 'sticky' }),
           })
           let board = body.board ?? state.board
           setState({ loading: false, board, error: null })
@@ -5015,11 +5159,15 @@ window.__ModuleLoader__.load({
           // the visible sticky and the stored layout can never disagree.
           if (!draft.id && body.entry?.id && board && !canvasRef.current.notes[body.entry.id]) {
             const index = Math.max(0, (board.entries?.length ?? 1) - 1)
+            const isDoc = draft.kind === 'doc' || body.entry?.kind === 'doc'
+            const base = autoBoardLayout(index)
             const layoutBody = await saveCanvasNow({
               ...canvasRef.current,
               notes: {
                 ...canvasRef.current.notes,
-                [body.entry.id]: { ...autoBoardLayout(index), color: draft.color || '#ffffff' },
+                [body.entry.id]: isDoc
+                  ? { ...base, kind: 'doc', width: 560, height: 420, color: draft.color || '#ffffff' }
+                  : { ...base, kind: 'sticky', color: draft.color || '#ffffff' },
               },
             })
             board = layoutBody?.board ?? board
@@ -5028,7 +5176,11 @@ window.__ModuleLoader__.load({
               ...canvasRef.current,
               notes: {
                 ...canvasRef.current.notes,
-                [draft.id]: { ...canvasRef.current.notes[draft.id], color: draft.color || '#ffffff' },
+                [draft.id]: {
+                  ...canvasRef.current.notes[draft.id],
+                  kind: draft.kind === 'doc' ? 'doc' : 'sticky',
+                  color: draft.color || '#ffffff',
+                },
               },
             })
             board = layoutBody?.board ?? board
@@ -5156,8 +5308,10 @@ window.__ModuleLoader__.load({
           }
           if (current.type === 'resize') {
             const scale = zoomScale()
-            const width = Math.min(640, Math.max(160, Math.round(current.startW + (event.clientX - current.startX) / scale)))
-            const height = Math.min(560, Math.max(120, Math.round(current.startH + (event.clientY - current.startY) / scale)))
+            const currentLayout = canvasRef.current.notes[current.noteId] ?? autoBoardLayout(0)
+            const doc = currentLayout.kind === 'doc'
+            const width = Math.min(doc ? 1200 : 640, Math.max(doc ? 320 : 160, Math.round(current.startW + (event.clientX - current.startX) / scale)))
+            const height = Math.min(doc ? 900 : 560, Math.max(doc ? 200 : 120, Math.round(current.startH + (event.clientY - current.startY) / scale)))
             const next = cloneBoardCanvas(canvasRef.current)
             const layout = next.notes[current.noteId] ?? autoBoardLayout(0)
             layout.width = width
@@ -5366,6 +5520,7 @@ window.__ModuleLoader__.load({
         if (event.target?.closest?.('button') || event.target?.closest?.('.tb-sticky-linkline') || event.target?.closest?.('.tb-sticky-actions')) return
         const stage = stageRef.current
         if (!stage) return
+        if (event.target?.closest?.('.tb-doc-body') && toolRef.current !== 'link') return
         const noteElement = event.target?.closest?.('.tb-sticky')
         const noteId = noteElement?.getAttribute?.('data-note-id') || ''
         if (toolRef.current === 'link') {
@@ -5628,11 +5783,12 @@ window.__ModuleLoader__.load({
         const layout = layoutFor(entry, index)
         const size = noteSize(layout)
         const agent = entry.source === 'agent'
+        const isDoc = entry.kind === 'doc' || layout.kind === 'doc'
         return h(
           'article',
           {
             key: entry.id,
-            className: `tb-sticky${agent ? ' link' : ''}${selected === entry.id ? ' selected' : ''}`,
+            className: `tb-sticky${isDoc ? ' tb-doc' : ''}${agent && !isDoc ? ' link' : ''}${selected === entry.id ? ' selected' : ''}`,
             'data-note-id': entry.id,
             style: {
               left: Number(layout.x) || 0,
@@ -5650,16 +5806,25 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { className: 'tb-sticky-head' },
-            h('span', { className: 'tb-sticky-src' }, agent ? '🔗' : t('board.sourceUser')),
-            h('span', { className: 'tb-sticky-title', title: entry.title }, entry.title || '未命名便签'),
+            h('span', { className: 'tb-sticky-src' }, isDoc ? '📄' : agent ? '🔗' : t('board.sourceUser')),
+            h('span', { className: 'tb-sticky-title', title: entry.title }, entry.title || (isDoc ? '未命名文档' : '未命名便签')),
             h(
               'div',
               { className: 'tb-sticky-actions' },
+              h('button', { type: 'button', title: t('board.openMd'), onClick: (event) => { event.stopPropagation(); openReader(entry.id) } }, '📖'),
               h('button', { type: 'button', title: t('board.edit'), onClick: (event) => { event.stopPropagation(); startEdit(entry) } }, '✎'),
               h('button', { type: 'button', title: t('board.delete'), disabled: busy !== '', onClick: (event) => { event.stopPropagation(); removeEntry(entry.id) } }, '✕'),
             ),
           ),
-          agent
+          isDoc
+            ? h(
+                'div',
+                { className: 'tb-doc-body' },
+                ...(entry.body.trim()
+                  ? [h('div', { key: 'md', className: 'tb-md' }, ...renderMarkdown(entry.body, `doc-${entry.id}`))]
+                  : [h('span', { key: 'empty' }, t('board.empty'))]),
+              )
+            : agent
             ? h(
                 'div',
                 { className: 'tb-sticky-body' },
@@ -5679,7 +5844,7 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'tb-sticky-md' }, ...(entry.body.trim() ? renderMarkdown(entry.body, `sticky-${entry.id}`) : [h('span', { key: 'empty' }, t('board.empty'))])),
               )
             : h('div', { className: 'tb-sticky-body' }, h('div', { className: 'tb-sticky-md' }, ...(entry.body.trim() ? renderMarkdown(entry.body, `sticky-${entry.id}`) : [h('span', { key: 'empty' }, t('board.empty'))]))),
-          drawingLayer(canvas.drawings[entry.id] ?? [], `d-${entry.id}`),
+          isDoc ? null : drawingLayer(canvas.drawings[entry.id] ?? [], `d-${entry.id}`),
           ...BOARD_ANCHORS.map((anchor) =>
             h('div', {
               key: anchor,
@@ -5908,7 +6073,8 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'tb-tool', title: t('board.zoomReset'), onClick: () => zoomBy(1 / zoomRef.current) }, `${Math.round(zoom * 100)}%`),
           h('button', { type: 'button', className: 'tb-tool', title: t('board.zoomIn'), onClick: () => zoomBy(1.2) }, '+'),
           h('button', { type: 'button', className: 'tb-btn', disabled: state.loading, onClick: refresh }, t('board.refresh')),
-          h('button', { type: 'button', className: 'tb-btn primary', onClick: startCreate }, `+ ${t('board.newSticky')}`),
+          h('button', { type: 'button', className: 'tb-btn primary', onClick: () => startCreate('sticky') }, `+ ${t('board.newSticky')}`),
+          h('button', { type: 'button', className: 'tb-btn', onClick: () => startCreate('doc') }, `+ ${t('board.newDoc')}`),
         ),
         toolbar,
         h('div', { className: 'tb-board-hint-wrap' }, h('span', { className: 'tb-ws-hint' }, `${t('board.stickyHint')} · ${t('board.panHint')}`)),
@@ -6011,7 +6177,7 @@ window.__ModuleLoader__.load({
                 h(
                   'div',
                   { className: 'tb-detail-head' },
-                  h('span', { className: 'tb-detail-title' }, draft.id ? t('board.edit') : t('board.newSticky')),
+                  h('span', { className: 'tb-detail-title' }, draft.id ? t('board.edit') : draft.kind === 'doc' ? t('board.newDoc') : t('board.newSticky')),
                   h('span', { style: { flex: 1 } }),
                   h('button', { type: 'button', className: 'tb-btn', title: t('board.resizeHint'), onClick: resetDialogSize }, t('board.resetSize')),
                 ),
@@ -6060,7 +6226,7 @@ window.__ModuleLoader__.load({
                   disabled: draft.busy,
                   placeholder: t('board.bodyPlaceholder'),
                 }),
-                h('div', { className: 'tb-ws-hint' }, `${t('board.resizeHint')} · ${t('board.autosaveHint')}`),
+                h('div', { className: 'tb-ws-hint' }, `${t('board.resizeHint')} · ${t('board.autosaveHint')}${draft.kind === 'doc' ? ` · ${t('board.docHint')}` : ''}`),
                 draft.error ? h('div', { className: 'tb-feedback err' }, format(t('board.error'), { error: draft.error })) : null,
                 h(
                   'div',

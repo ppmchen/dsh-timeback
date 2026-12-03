@@ -59,6 +59,9 @@ files:        s0  s1  s2  s3     │          └─ C′   (new branch, context
   session through `timeback_note`.
 - **Card notes** — every canvas card has a 📝 button; the Markdown note shows on
   the card and in the detail pane.
+- **Canvas doodles** — the conversation card canvas has a ✏️ doodle mode for
+  freehand annotations over branches/cards, with a clear action. Doodles are kept
+  per branch family in local storage and scale/pan together with the canvas.
 - **Workspace menu / New Session row**: the workspace-level recording switch
   (see above).
 - **Right sidebar → timeback tab**: the same recording switch, plus a
@@ -181,6 +184,11 @@ Clicking outside the note editor saves the draft automatically (the explicit
 
 - **Movable sticky notes** — every Markdown note is a card you can drag around the
   grid; positions and colours are remembered per board.
+- **Full Markdown document pages** — **新建完整 md** creates a larger document card
+  that always shows the rendered Markdown (expanded preview by default). Drag its
+  header to move it and its bottom-right corner to resize; sizes are persisted and
+  the Markdown still rolls back with a rewind. The `timeback_note` tool can create
+  one with `kind: "doc"`.
 - **Drawing tools** — pen with an adjustable **size slider (1–8 px)**, eraser,
   a dedicated **colour box** (native picker, R/G/B sliders, HEX field, common
   colours and a **recent list that only records colours you actually drew with** —
@@ -302,7 +310,7 @@ lock error after reloading, remove leftover `*.lock` files under
 | `timeback_checkpoint` | Create a manual checkpoint (conversation position + workspace snapshot). In `capture: workspace` mode this requires the workspace to be enabled; with `capture: off` it stays available as an explicit action |
 | `timeback_rewind` | Rewind: `branch-and-files` (default), `branch-only`, or `files-only` |
 | `timeback_workspace` | `list` / `enable` / `disable` the recording switch for one workspace (or the current one). It is a user-only privacy decision: the agent may only change it after an explicit request |
-| `timeback_note` | Read/write this workspace's Markdown notes board (`list`, `create`, `update`, `delete`); rewinds restore the board with the conversation |
+| `timeback_note` | Read/write this workspace's Markdown notes board (`list`, `create`, `update`, `delete`); `create` accepts `kind: "doc"` for a full Markdown document page; rewinds restore the board with the conversation |
 
 ## Limitations
 

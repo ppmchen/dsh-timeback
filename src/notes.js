@@ -38,6 +38,7 @@ function normalizeEntry(input, now) {
     title: clip(input?.title, TITLE_LIMIT).trim() || '未命名记录',
     body: clip(input?.body, BODY_LIMIT),
     source,
+    kind: input?.kind === 'doc' ? 'doc' : 'sticky',
     sessionId: typeof input?.sessionId === 'string' && input.sessionId !== '' ? input.sessionId : null,
     checkpointId: typeof input?.checkpointId === 'string' && input.checkpointId !== '' ? input.checkpointId : null,
     workspace: typeof input?.workspace === 'string' && input.workspace !== '' ? input.workspace : null,
@@ -113,9 +114,10 @@ function normalizeCanvas(value) {
       notes[id] = {
         x: Math.round(Number(layout.x) || 0),
         y: Math.round(Number(layout.y) || 0),
-        width: Math.min(640, Math.max(160, Math.round(Number(layout.width) || 232))),
-        height: Math.min(560, Math.max(120, Math.round(Number(layout.height) || 176))),
         z: Math.round(Number(layout.z) || 0),
+        kind: layout.kind === 'doc' ? 'doc' : 'sticky',
+        width: Math.min(1200, Math.max(160, Math.round(Number(layout.width) || 232))),
+        height: Math.min(900, Math.max(120, Math.round(Number(layout.height) || 176))),
         color: STROKE_COLORS.test(String(layout.color || '')) ? String(layout.color) : '#f0c36b',
       }
     }
@@ -248,6 +250,7 @@ export class NotesStore {
       if (!entry) throw new NotesError('记录不存在或已删除', 'notes/not-found')
       if (patch.title !== undefined) entry.title = clip(patch.title, TITLE_LIMIT).trim() || '未命名记录'
       if (patch.body !== undefined) entry.body = clip(patch.body, BODY_LIMIT)
+      if (patch.kind !== undefined) entry.kind = patch.kind === 'doc' ? 'doc' : 'sticky'
       entry.updatedAt = this.now()
       return { entry }
     }, '更新记录')

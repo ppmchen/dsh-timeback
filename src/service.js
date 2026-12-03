@@ -963,7 +963,7 @@ export class TimebackService {
     const body = typeof input.body === 'string' ? input.body : ''
     if (id) {
       try {
-        return { ok: true, ...(await notes.update(id, { title, body })) }
+        return { ok: true, ...(await notes.update(id, { title, body, ...(input.kind ? { kind: input.kind } : {}) })) }
       } catch (error) {
         if (error?.code === 'notes/not-found') throw new TimebackError('记录不存在或已删除', 'timeback/note-unknown')
         throw error
@@ -975,6 +975,7 @@ export class TimebackService {
       ...(await notes.create({
         title,
         body,
+        kind: input.kind === 'doc' ? 'doc' : 'sticky',
         source: source === 'agent' ? 'agent' : 'user',
         sessionId: typeof input.sessionId === 'string' && input.sessionId !== '' ? input.sessionId : null,
         workspace: typeof input.cwd === 'string' && input.cwd !== '' ? input.cwd : null,

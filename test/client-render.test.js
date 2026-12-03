@@ -335,7 +335,7 @@ test('panel renders the loading state, empty checkpoints, and a populated tree',
   assert.ok(!loadedText.includes('Panel render failed'))
 
   // 4. Hook order stays stable across renders (React would throw otherwise).
-  assert.equal(runtime.hookCount, 43)
+  assert.equal(runtime.hookCount, 46)
 })
 
 test('branch structure renders as a node-link tree with lanes and fork edges', () => {
@@ -1256,6 +1256,11 @@ test('dragging over a card shows the folder slot and dims the target', () => {
     onUnpackFolder: noop,
     dropTargetKey: 'a',
     folding: { sourceKey: 'b', targetKey: 'a' },
+    doodleMode: true,
+    doodles: [{ color: '#ff5f56', width: 3, points: [[10, 10], [40, 30]] }],
+    onToggleDoodle: noop,
+    onClearDoodles: noop,
+    onDoodlePointerDown: noop,
     onResetLayout: noop,
     autoPan: true,
     panSpeed: 'normal',
@@ -1281,6 +1286,12 @@ test('dragging over a card shows the folder slot and dims the target', () => {
   assert.ok(String(target.props.className).includes('tb-drop-target'), 'hovered card is dimmed/scaled')
   assert.ok(String(target.props.className).includes('tb-folding'), 'target participates in the fold animation')
   assert.ok(String(source.props.className).includes('tb-folding'), 'dragged card shrinks while folding')
+  const doodleLayer = elementsOf(tree).find((el) => String(el.props?.className || '').includes('tb-tree-doodles'))
+  assert.ok(doodleLayer, 'tree doodle layer rendered')
+  const doodleLine = elementsOf(doodleLayer).find((el) => el.type === 'polyline')
+  assert.ok(doodleLine, 'saved doodle stroke rendered')
+  assert.equal(doodleLine.props.stroke, '#ff5f56')
+  assert.ok(textOf(tree).join(' ').includes('tree.doodleOn'), 'doodle toolbar toggle rendered')
 })
 
 test('sticky editors auto-save when clicking outside and scope requests by session', async () => {
@@ -1391,4 +1402,63 @@ test('branch colours are stable and new cards follow a dragged tail', () => {
   const second = layout.cards.find((card) => card.key === 'session-tail:turn:2')
   assert.equal(first.x, 900)
   assert.ok(second.x > 900, 'new turn card is placed after the dragged tail card')
+})
+
+test('the board creates full Markdown document pages with expanded preview', async () => {
+  const { runtime, BoardBoundary, requests, testApi } = loadPanel()
+  const boundary = new BoardBoundary({ sessionId: 'session-board', t })
+  boundary.state = { error: null }
+  const Board = boundary.render().type
+  const first = renderComponent(runtime, Board, { t, sessionId: 'session-board' })
+  first.setters.get(0)({
+    loading: false,
+    board: { version: 1, entries: [], canvas: { notes: {}, background: [], drawings: {}, edges: [] } },
+    error: null,
+  })
+  const tree = renderComponent(runtime, Board, { t, sessionId: 'session-board' }).tree
+  const newDoc = elementsOf(tree).find((el) => el.type === 'button' && textOf(el).join(' ').includes('board.newDoc'))
+  assert.ok(newDoc, 'new full-MD button rendered')
+  newDoc.props.onClick()
+  const editing = renderComponent(runtime, Board, { t, sessionId: 'session-board' }).tree
+  const editor = elementsOf(editing).find((el) => el.type === testApi.MarkdownEditor)
+  editor.props.onChange('# Full document\n\nbody')
+  const titleInput = elementsOf(editing).find((el) => el.type === 'input' && el.props?.placeholder === 'board.titlePlaceholder')
+  assert.ok(titleInput, 'document title input rendered')
+  titleInput.props.onChange({ target: { value: 'Design doc' } })
+  const save = elementsOf(renderComponent(runtime, Board, { t, sessionId: 'session-board' }).tree).find((el) => el.type === 'button' && textOf(el).join(' ').includes('board.save'))
+  await save.props.onClick({})
+  await new Promise((resolve) => setImmediate(resolve))
+  const bodies = requests.map((entry) => {
+    try {
+      return JSON.parse(entry.options.body)
+    } catch {
+      return null
+    }
+  })
+  const saved = bodies.find((body) => body?.action === 'note-save')
+  assert.equal(saved.kind, 'doc', 'note-save carries the document kind')
+  const layout = bodies.find((body) => body?.action === 'board-canvas')
+  assert.equal(layout.canvas.notes['nt-new'].kind, 'doc')
+  assert.equal(layout.canvas.notes['nt-new'].width, 560)
+  assert.equal(layout.canvas.notes['nt-new'].height, 420)
+
+  // Render the saved document: expanded Markdown preview + resizable page.
+  const withDoc = renderComponent(runtime, Board, { t, sessionId: 'session-board' })
+  withDoc.setters.get(0)({
+    loading: false,
+    board: {
+      version: 2,
+      entries: [{ id: 'nt-doc', title: 'Design doc', body: '# Full document\n\nbody', source: 'user', kind: 'doc', updatedAt: 2 }],
+      canvas: { notes: { 'nt-doc': { x: 30, y: 40, width: 700, height: 500, z: 1, kind: 'doc', color: '#ffffff' } }, background: [], drawings: {}, edges: [] },
+    },
+    error: null,
+  })
+  withDoc.setters.get(5)({ notes: { 'nt-doc': { x: 30, y: 40, width: 700, height: 500, z: 1, kind: 'doc', color: '#ffffff' } }, background: [], drawings: {}, edges: [] })
+  const docTree = renderComponent(runtime, Board, { t, sessionId: 'session-board' }).tree
+  const docCard = elementsOf(docTree).find((el) => el.props?.['data-note-id'] === 'nt-doc')
+  assert.ok(docCard, 'document card rendered on the board')
+  assert.equal(docCard.props.style.width, 700)
+  assert.equal(docCard.props.style.height, 500)
+  assert.ok(elementsOf(docCard).some((el) => String(el.props?.className || '') === 'tb-doc-body'), 'document body uses the expanded preview')
+  assert.ok(textOf(docCard).join(' ').includes('Full document'), 'document Markdown preview rendered')
 })

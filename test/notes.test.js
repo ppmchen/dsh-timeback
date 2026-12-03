@@ -90,7 +90,7 @@ test('sticky-note canvas layout and drawings version with the board', async () =
     drawings: { [id]: [{ color: '#4499ff', width: 2, points: [[5, 5], [60, 60]] }] },
   })
   assert.equal(saved.board.version, versionBeforeCanvas + 1)
-  assert.deepEqual(saved.board.canvas.notes[id], { x: 120, y: 80, width: 232, height: 176, z: 2, color: '#f0c36b' })
+  assert.deepEqual(saved.board.canvas.notes[id], { x: 120, y: 80, z: 2, kind: 'sticky', width: 232, height: 176, color: '#f0c36b' })
   const resized = await store.updateCanvas({ notes: { [id]: { x: 120, y: 80, width: 480, height: 320, z: 2 } }, background: [], drawings: {} })
   assert.equal(resized.board.canvas.notes[id].width, 480)
   assert.equal(resized.board.canvas.notes[id].height, 320)
@@ -144,4 +144,22 @@ test('history pruning keeps versions referenced by checkpoints', async () => {
   assert.ok(history.includes(`${referenced}.json`), 'referenced snapshot survives')
   assert.ok(history.length >= 10, 'newest unreferenced snapshots are kept')
   assert.ok(history.length < 30, 'older unreferenced snapshots are removed')
+})
+
+
+test('full Markdown document notes keep their kind and large document sizes', async () => {
+  const store = new NotesStore({ dataDir: dataDir() })
+  const created = await store.create({ title: 'Design doc', body: '# Full document', kind: 'doc' })
+  assert.equal(created.entry.kind, 'doc')
+  const id = created.entry.id
+  const saved = await store.updateCanvas({
+    notes: { [id]: { x: 40, y: 60, width: 900, height: 720, z: 1, kind: 'doc', color: '#ffffff' } },
+    background: [],
+    drawings: {},
+  })
+  assert.equal(saved.board.canvas.notes[id].kind, 'doc')
+  assert.equal(saved.board.canvas.notes[id].width, 900)
+  assert.equal(saved.board.canvas.notes[id].height, 720)
+  const updated = await store.update(id, { title: 'Design doc v2', body: '# Updated', kind: 'doc' })
+  assert.equal(updated.entry.kind, 'doc')
 })
