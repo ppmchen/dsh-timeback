@@ -52,7 +52,7 @@ const BOARD_ANCHORS = new Set(['top', 'right', 'bottom', 'left'])
 const MAX_EDGES = 200
 
 function emptyCanvas() {
-  return { notes: {}, background: [], drawings: {}, edges: [], texts: [] }
+  return { notes: {}, background: [], drawings: {}, edges: [], texts: [], windows: [] }
 }
 
 /** Clamp note-to-note connector edges. */
@@ -146,7 +146,37 @@ function normalizeCanvas(value) {
       })
     }
   }
-  return { notes, background: normalizeStrokes(canvas.background), drawings, edges: normalizeEdges(canvas.edges), texts }
+  const windows = []
+  if (Array.isArray(canvas.windows)) {
+    for (const [index, raw] of canvas.windows.slice(0, 40).entries()) {
+      if (!raw || typeof raw !== 'object') continue
+      const kind = raw.kind === 'image' ? 'image' : raw.kind === 'table' ? 'table' : ''
+      if (kind === '') continue
+      const id = typeof raw.id === 'string' && raw.id !== '' ? raw.id : `win-${index}`
+      const base = {
+        id,
+        kind,
+        title: clip(raw.title, 200).trim() || (kind === 'table' ? '表格' : '图片'),
+        x: Math.round(Number(raw.x) || 0),
+        y: Math.round(Number(raw.y) || 0),
+        width: Math.min(1600, Math.max(160, Math.round(Number(raw.width) || (kind === 'image' ? 360 : 480)))),
+        height: Math.min(1200, Math.max(120, Math.round(Number(raw.height) || (kind === 'image' ? 260 : 260)))),
+      }
+      if (kind === 'table') {
+        const rows = []
+        for (const row of Array.isArray(raw.rows) ? raw.rows.slice(0, 50) : []) {
+          if (!Array.isArray(row)) continue
+          rows.push(row.slice(0, 20).map((cell) => clip(typeof cell === 'string' ? cell : String(cell ?? ''), 500)))
+        }
+        windows.push({ ...base, rows: rows.length > 0 ? rows : [['']] })
+      } else {
+        const src = typeof raw.src === 'string' ? raw.src : ''
+        if (!/^data:image\//i.test(src) || src.length > 3_000_000) continue
+        windows.push({ ...base, src, alt: clip(raw.alt, 300) })
+      }
+    }
+  }
+  return { notes, background: normalizeStrokes(canvas.background), drawings, edges: normalizeEdges(canvas.edges), texts, windows }
 }
 
 /** Clone one board state without sharing references. */
@@ -163,6 +193,10 @@ function cloneBoard(board) {
       ),
       edges: (board.canvas?.edges ?? []).map((edge) => ({ ...edge, from: { ...edge.from }, to: { ...edge.to } })),
       texts: (board.canvas?.texts ?? []).map((text) => ({ ...text })),
+      windows: (board.canvas?.windows ?? []).map((window) => ({
+        ...window,
+        ...(Array.isArray(window.rows) ? { rows: window.rows.map((row) => [...row]) } : {}),
+      })),
     },
   }
 }

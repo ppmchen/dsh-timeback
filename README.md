@@ -188,6 +188,10 @@ Clicking outside the note editor saves the draft automatically (the explicit
 
 - **Movable sticky notes** — every Markdown note is a card you can drag around the
   grid; positions and colours are remembered per board.
+- **Table and image windows** — the toolbar's **插入** menu opens a resizable,
+  draggable table window (cells are directly editable), imports CSV/TSV/Markdown
+  tables from a file, or imports an image (up to ~1.5 MB) as an image window.
+  Window positions/sizes/table rows/image data persist and roll back with rewind.
 - **Free text** — the board toolbar's **文本** button adds plain text anywhere on
   the canvas; double-click (or ✎) edits it, with font colour, custom colour and a
   8–72 px font-size control. Text moves by dragging and is stored/rewound with the

@@ -892,7 +892,7 @@ test('the global board page lists notes and creates a note', async () => {
   assert.ok(layoutSave, 'new sticky layout saved')
   assert.equal(layoutSave.canvas.notes['nt-new']?.color, '#7ad3ff', 'chosen colour becomes the sticky background')
 
-  assert.equal(runtime.hookCount, 39)
+  assert.equal(runtime.hookCount, 41)
 })
 
 test('cards show a Markdown note and the editor saves it', async () => {
@@ -1671,4 +1671,70 @@ test('the board adds free text with font colour and size', async () => {
     elementsOf(reopened).some((el) => el.type === 'textarea' && String(el.props?.className || '') === 'tb-text-input'),
     'double-click reopens the text editor',
   )
+})
+
+test('the board creates a table window and renders table/image windows', async () => {
+  const { runtime, BoardBoundary, requests, testApi } = loadPanel()
+  const parsed = JSON.parse(JSON.stringify(testApi.parseTableText('a\tb\n"c,d"\te')))
+  assert.deepEqual(parsed, [['a', 'b'], ['c,d', 'e']])
+  assert.deepEqual(JSON.parse(JSON.stringify(testApi.parseTableText('| a | b |\n| --- | --- |\n| 1 | 2 |'))), [['a', 'b'], ['1', '2']])
+  assert.equal(testApi.tableRowsToText([['a', 'b'], ['c']]), 'a\tb\nc')
+  assert.deepEqual(JSON.parse(JSON.stringify(testApi.parseTableText('\t\t\n\t\t\n\t\t'))), [['', '', ''], ['', '', ''], ['', '', '']])
+
+  const boundary = new BoardBoundary({ sessionId: 'session-board', t })
+  boundary.state = { error: null }
+  const Board = boundary.render().type
+  const first = renderComponent(runtime, Board, { t, sessionId: 'session-board' })
+  first.setters.get(0)({
+    loading: false,
+    board: { version: 1, entries: [], canvas: { notes: {}, background: [], drawings: {}, edges: [], texts: [], windows: [] } },
+    error: null,
+  })
+  const tree = renderComponent(runtime, Board, { t, sessionId: 'session-board' }).tree
+  const insert = elementsOf(tree).find((el) => el.type === 'button' && textOf(el).join(' ').includes('board.insert'))
+  assert.ok(insert, 'insert menu button rendered')
+  insert.props.onClick()
+  const menuTree = renderComponent(runtime, Board, { t, sessionId: 'session-board' }).tree
+  const tableButton = elementsOf(menuTree).find((el) => el.type === 'button' && textOf(el).join(' ').includes('board.table'))
+  assert.ok(tableButton, 'table menu item rendered')
+  tableButton.props.onClick()
+  const editorTree = renderComponent(runtime, Board, { t, sessionId: 'session-board' }).tree
+  const editorTextarea = elementsOf(editorTree).find((el) => el.type === 'textarea' && String(el.props?.className || '') === 'tb-text-input')
+  assert.ok(editorTextarea, 'table editor opened')
+  editorTextarea.props.onChange({ target: { value: '名称\t数量\n苹果\t3\n香蕉\t5' } })
+  const save = elementsOf(renderComponent(runtime, Board, { t, sessionId: 'session-board' }).tree).find(
+    (el) => el.type === 'button' && textOf(el).join(' ').includes('board.save'),
+  )
+  await save.props.onClick()
+  await new Promise((resolve) => setImmediate(resolve))
+  const bodies = requests.map((entry) => {
+    try {
+      return JSON.parse(entry.options.body)
+    } catch {
+      return null
+    }
+  })
+  const layout = bodies.find((body) => body?.action === 'board-canvas')
+  assert.ok(layout, 'table saved through board canvas')
+  const win = layout.canvas.windows[0]
+  assert.equal(win.kind, 'table')
+  assert.deepEqual(win.rows, [['名称', '数量'], ['苹果', '3'], ['香蕉', '5']])
+
+  const canvas = {
+    ...layout.canvas,
+    windows: [
+      win,
+      { id: 'win-img', kind: 'image', title: '图', x: 10, y: 10, width: 320, height: 220, src: 'data:image/png;base64,AAAA', alt: 'x' },
+    ],
+  }
+  const withWindows = renderComponent(runtime, Board, { t, sessionId: 'session-board' })
+  withWindows.setters.get(0)({ loading: false, board: { version: 2, entries: [], canvas }, error: null })
+  withWindows.setters.get(5)({ ...canvas })
+  const rendered = renderComponent(runtime, Board, { t, sessionId: 'session-board' }).tree
+  const windows = elementsOf(rendered).filter((el) => el.props?.['data-window-id'])
+  assert.equal(windows.length, 2)
+  assert.ok(elementsOf(rendered).some((el) => el.type === 'td' && textOf(el).join('').includes('苹果')), 'table cells render')
+  const image = elementsOf(rendered).find((el) => el.type === 'img')
+  assert.ok(image, 'image window renders an <img>')
+  assert.equal(image.props.src, 'data:image/png;base64,AAAA')
 })

@@ -123,7 +123,7 @@ test('sticky-note canvas layout and drawings version with the board', async () =
   const restored = await store.restore(versionBeforeCanvas)
   assert.equal(restored.restoredFrom, versionBeforeCanvas)
   const board = await store.board()
-  assert.deepEqual(board.canvas, { notes: {}, background: [], drawings: {}, edges: [], texts: [] })
+  assert.deepEqual(board.canvas, { notes: {}, background: [], drawings: {}, edges: [], texts: [], windows: [] })
 
   // Deleting a note drops its layout and drawings.
   const second = await store.create({ title: 'Delete me', body: 'x' })
@@ -191,4 +191,23 @@ test('free text elements keep their font colour and size in the canvas', async (
   assert.equal(clamped.board.canvas.texts[0].width, 1200)
   assert.equal(clamped.board.canvas.texts[0].color, '#e6e6e6')
   assert.equal(clamped.board.canvas.texts[0].fontSize, 96)
+})
+
+test('table and image windows are normalized and persist in the board canvas', async () => {
+  const store = new NotesStore({ dataDir: dataDir() })
+  const saved = await store.updateCanvas({
+    notes: {},
+    background: [],
+    drawings: {},
+    texts: [],
+    windows: [
+      { id: 'win-table', kind: 'table', title: 'Plan', x: 20, y: 30, width: 640, height: 320, rows: [['a', 'b'], ['c']] },
+      { id: 'win-image', kind: 'image', title: 'Shot', x: 40, y: 50, width: 380, height: 260, src: 'data:image/png;base64,AAAA', alt: 'shot' },
+      { id: 'win-bad', kind: 'image', src: 'https://example.com/x.png' },
+    ],
+  })
+  assert.equal(saved.board.canvas.windows.length, 2)
+  assert.deepEqual(saved.board.canvas.windows[0].rows, [['a', 'b'], ['c']])
+  assert.equal(saved.board.canvas.windows[1].kind, 'image')
+  assert.equal(saved.board.canvas.windows[1].src, 'data:image/png;base64,AAAA')
 })

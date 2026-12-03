@@ -129,6 +129,19 @@ window.__ModuleLoader__.load({
         'board.fontColor': '字体颜色',
         'board.fontSize': '字号',
         'board.deleteText': '删除文本',
+        'board.insert': '插入',
+        'board.insertHint': '添加表格、导入表格或导入图片窗口',
+        'board.table': '表格',
+        'board.importTable': '导入表格',
+        'board.importImage': '导入图片',
+        'board.tableHint': '窗口可拖动；右下角可缩放。表格内容每行一行、单元格用 Tab 分隔，也支持 CSV 和 Markdown 表格。',
+        'board.addRow': '加行',
+        'board.addCol': '加列',
+        'board.tableTitle': '表格标题',
+        'board.fromFile': '从文件导入',
+        'board.chooseImage': '选择图片',
+        'board.imageHint': '图片窗口可拖动，右下角可缩放；大小上限约 1.5MB。',
+        'board.windowTitle': '窗口标题',
         'board.docHint': '完整 Markdown 文档页：默认展开预览，可拖动右下角调整大小。',
         'board.stickyColor': '便签颜色',
         'board.stickyHint': '便签可拖动；画笔可在方格纸背景或便签上绘制，橡皮擦除笔画。',
@@ -392,6 +405,19 @@ window.__ModuleLoader__.load({
         'board.fontColor': 'Font colour',
         'board.fontSize': 'Font size',
         'board.deleteText': 'Delete text',
+        'board.insert': 'Insert',
+        'board.insertHint': 'Add a table, import a table, or import an image window',
+        'board.table': 'Table',
+        'board.importTable': 'Import table',
+        'board.importImage': 'Import image',
+        'board.tableHint': 'Windows can be dragged and resized from the bottom-right. Each table line is a row; separate cells with Tab. CSV and Markdown tables are accepted.',
+        'board.addRow': 'Add row',
+        'board.addCol': 'Add column',
+        'board.tableTitle': 'Table title',
+        'board.fromFile': 'Import from file',
+        'board.chooseImage': 'Choose image',
+        'board.imageHint': 'Image windows can be dragged and resized from the bottom-right; max about 1.5MB.',
+        'board.windowTitle': 'Window title',
         'board.docHint': 'Full Markdown document page: expanded preview by default, resize from the bottom-right corner.',
         'board.stickyColor': 'Sticky colour',
         'board.stickyHint': 'Sticky notes are draggable; draw on the grid or on a note, erase strokes with the eraser. Clicking outside the editor auto-saves.',
@@ -779,6 +805,27 @@ window.__ModuleLoader__.load({
 .tb-board-world{position:relative;flex:none;contain:layout paint}
 .tb-board-stage{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;backface-visibility:hidden;background-color:var(--dsw-alias-bg-base,#16181d);background-image:linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px);background-size:22px 22px,22px 22px,110px 110px,110px 110px}
 .tb-board-bgdraw{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
+.tb-window-insert{position:relative;display:inline-flex}
+.tb-insert-menu{left:0;top:calc(100% + 4px);min-width:180px}
+.tb-board-window{position:absolute;display:flex;flex-direction:column;box-sizing:border-box;border-radius:8px;overflow:hidden;background:var(--dsw-alias-bg-elevated,#22252b);border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.18));box-shadow:0 8px 24px rgba(0,0,0,.3);color:var(--dsw-alias-label-primary,#e6e6e6)}
+.tb-board-window.selected{outline:2px solid var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff);outline-offset:1px}
+.tb-board-window-head{display:flex;align-items:center;gap:6px;padding:4px 6px;background:rgba(255,255,255,.05);cursor:grab;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));flex:0 0 auto;user-select:none}
+.tb-board-window-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:600}
+.tb-board-window-actions{display:flex;gap:2px}
+.tb-board-window-actions button{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#c9ced6);border-radius:3px;font-size:10px;line-height:15px;padding:0 4px;cursor:pointer}
+.tb-board-window-actions button:hover{background:rgba(255,255,255,.12);color:#fff}
+.tb-board-window-body{flex:1;min-height:0;overflow:auto;position:relative}
+.tb-board-window-body table{border-collapse:collapse;width:100%;background:rgba(255,255,255,.02);font-size:12px;color:var(--dsw-alias-label-primary,#e6e6e6)}
+.tb-board-window-body th,.tb-board-window-body td{border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));padding:4px 6px;text-align:left;vertical-align:top;white-space:pre-wrap;word-break:break-word;min-width:48px}
+.tb-board-window-body th{background:rgba(255,255,255,.07);font-weight:600;position:sticky;top:0;z-index:1}
+.tb-board-window-body img{display:block;width:100%;height:100%;object-fit:contain;background:rgba(0,0,0,.14)}
+.tb-board-window-resize{position:absolute;right:0;bottom:0;width:14px;height:14px;cursor:nwse-resize;z-index:5;opacity:.55;background:linear-gradient(135deg,transparent 45%,rgba(255,255,255,.55) 45%,rgba(255,255,255,.55) 55%,transparent 55%)}
+.tb-window-editor-dialog{width:min(760px,94vw);height:auto;max-height:92vh;display:flex;flex-direction:column;gap:8px}
+.tb-window-editor-body{display:flex;flex-direction:column;gap:6px;min-height:0}
+.tb-table-editor-preview{max-height:150px;overflow:auto;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));border-radius:6px;background:rgba(255,255,255,.02)}
+.tb-table-editor-preview table{border-collapse:collapse;width:100%;font-size:12px}
+.tb-table-editor-preview td{border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));padding:3px 5px;white-space:pre-wrap}
+.tb-table-editor-preview img{display:block;max-width:100%;max-height:140px;object-fit:contain;margin:auto}
 .tb-board-text{position:absolute;box-sizing:border-box;padding:5px 7px;border-radius:6px;line-height:1.45;white-space:pre-wrap;word-break:break-word;cursor:grab;user-select:none;border:1px solid transparent;text-shadow:0 1px 0 rgba(0,0,0,.12)}
 .tb-board-text:hover{border-color:rgba(122,162,255,.5)}
 .tb-board-text.selected{outline:2px dashed var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff);outline-offset:2px}
@@ -4382,7 +4429,66 @@ window.__ModuleLoader__.load({
     const BOARD_ANCHORS = ['top', 'right', 'bottom', 'left']
 
     function emptyBoardCanvas() {
-      return { notes: {}, background: [], drawings: {}, edges: [], texts: [] }
+      return { notes: {}, background: [], drawings: {}, edges: [], texts: [], windows: [] }
+    }
+
+    /** Parse CSV/TSV/Markdown-table text into a rectangular cell grid. */
+    function parseTableText(text) {
+      const lines = String(text ?? '')
+        .replace(/\r\n?/g, '\n')
+        .split('\n')
+      while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+      if (lines.length === 0) return [['']]
+      if (lines.filter((line) => line.includes('|')).length >= 2) {
+        const rows = []
+        for (const line of lines) {
+          const trimmed = line.trim()
+          if (!trimmed.includes('|')) continue
+          if (/^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/.test(trimmed)) continue
+          let cells = trimmed.split('|').map((cell) => cell.trim())
+          if (cells.length > 0 && cells[0] === '') cells = cells.slice(1)
+          if (cells.length > 0 && cells[cells.length - 1] === '') cells = cells.slice(0, -1)
+          rows.push(cells)
+        }
+        if (rows.length > 0) return rows.slice(0, 50).map((row) => row.slice(0, 20))
+      }
+      const delimiter = lines.some((line) => line.includes('\t')) ? '\t' : ','
+      const rows = []
+      let row = []
+      let cell = ''
+      let quoted = false
+      const pushCell = () => {
+        row.push(cell)
+        cell = ''
+      }
+      const pushRow = () => {
+        pushCell()
+        rows.push(row)
+        row = []
+      }
+      for (let index = 0; index < text.length; index += 1) {
+        const char = text[index]
+        if (quoted) {
+          if (char === '"' && text[index + 1] === '"') {
+            cell += '"'
+            index += 1
+          } else if (char === '"') quoted = false
+          else cell += char
+          continue
+        }
+        if (char === '"') quoted = true
+        else if (char === delimiter) pushCell()
+        else if (char === '\n') pushRow()
+        else if (char !== '\r') cell += char
+      }
+      if (cell !== '' || row.length > 0) pushRow()
+      if (rows.length === 0) return [['']]
+      return rows.slice(0, 50).map((entry) => entry.slice(0, 20).map((value) => value.slice(0, 500)))
+    }
+
+    /** Serialize a table grid back to editable TSV text. */
+    function tableRowsToText(rows) {
+      return (Array.isArray(rows) ? rows : []).map((row) => (Array.isArray(row) ? row : []).join('\t')).join('\n')
     }
 
     /** Deep-copy the sticky canvas so React sees new references. */
@@ -4402,6 +4508,10 @@ window.__ModuleLoader__.load({
           Object.entries(canvas.drawings && typeof canvas.drawings === 'object' ? canvas.drawings : {}).map(([id, strokes]) => [id, copyStrokes(strokes)]),
         ),
         texts: (Array.isArray(canvas.texts) ? canvas.texts : []).map((text) => ({ ...text })),
+        windows: (Array.isArray(canvas.windows) ? canvas.windows : []).map((window) => ({
+          ...window,
+          ...(Array.isArray(window.rows) ? { rows: window.rows.map((row) => [...row]) } : {}),
+        })),
         edges: (Array.isArray(canvas.edges) ? canvas.edges : []).map((edge) => ({
           ...edge,
           from: { ...(edge.from ?? {}) },
@@ -5128,6 +5238,8 @@ window.__ModuleLoader__.load({
       selectedRef.current = selected
       const [readerId, setReaderId] = React.useState('')
       const [textEditor, setTextEditor] = React.useState(null)
+      const [windowEditor, setWindowEditor] = React.useState(null)
+      const [insertMenu, setInsertMenu] = React.useState(false)
       const [linkPreview, setLinkPreview] = React.useState(null)
       const [zoom, setZoom] = React.useState(1)
       const zoomRef = React.useRef(zoom)
@@ -5275,6 +5387,10 @@ window.__ModuleLoader__.load({
         }
         addStrokes(canvasRef.current.background)
         for (const strokes of Object.values(canvasRef.current.drawings ?? {})) addStrokes(strokes)
+        for (const item of canvasRef.current.windows ?? []) {
+          include(Number(item.x) || 0, Number(item.y) || 0)
+          include((Number(item.x) || 0) + (Number(item.width) || 480), (Number(item.y) || 0) + (Number(item.height) || 260))
+        }
         for (const item of canvasRef.current.texts ?? []) {
           const width = Math.min(1200, Math.max(80, Number(item.width) || 320))
           const lines = String(item.text || '').split(String.fromCharCode(10)).length
@@ -5600,6 +5716,165 @@ window.__ModuleLoader__.load({
         setTextEditor(null)
       }
 
+      const emptyTableRows = (rows = 3, cols = 3) =>
+        Array.from({ length: Math.max(1, rows) }, () => Array.from({ length: Math.max(1, cols) }, () => ''))
+
+      const startAddTable = (rows = 3, cols = 3) => {
+        const [cx, cy] = viewportStageCenter()
+        setInsertMenu(false)
+        setWindowEditor({
+          id: '',
+          kind: 'table',
+          title: '表格',
+          rows: emptyTableRows(rows, cols),
+          width: 500,
+          height: 300,
+          x: Math.max(0, cx - 250),
+          y: Math.max(0, cy - 150),
+          busy: false,
+          error: null,
+        })
+      }
+
+      const pickFile = (accept, onFile) => {
+        try {
+          const input = document.createElement('input')
+          input.type = 'file'
+          input.accept = accept
+          input.style.display = 'none'
+          input.addEventListener('change', () => {
+            const file = input.files?.[0]
+            if (file) onFile(file)
+          })
+          input.click()
+        } catch (error) {
+          setState((previous) => ({ ...previous, error: error?.message || String(error) }))
+        }
+      }
+
+      const startImportTable = () => {
+        setInsertMenu(false)
+        pickFile('.csv,.tsv,.txt,.md,text/csv,text/tab-separated-values,text/plain,text/markdown', (file) => {
+          if (file.size > 2_000_000) {
+            setState((previous) => ({ ...previous, error: '表格文件过大' }))
+            return
+          }
+          const reader = new FileReader()
+          reader.onload = () => {
+            const rows = parseTableText(String(reader.result ?? ''))
+            const [cx, cy] = viewportStageCenter()
+            setWindowEditor({
+              id: '',
+              kind: 'table',
+              title: file.name.replace(/\.[^.]+$/, '') || '导入表格',
+              rows,
+              width: Math.min(900, Math.max(420, (rows[0]?.length ?? 3) * 120)),
+              height: Math.min(700, Math.max(220, rows.length * 34 + 44)),
+              x: Math.max(0, cx - 250),
+              y: Math.max(0, cy - 150),
+              busy: false,
+              error: null,
+            })
+          }
+          reader.onerror = () => setState((previous) => ({ ...previous, error: '表格读取失败' }))
+          reader.readAsText(file)
+        })
+      }
+
+      const startImportImage = () => {
+        setInsertMenu(false)
+        pickFile('image/*', (file) => {
+          if (!/^image\//i.test(file.type)) {
+            setState((previous) => ({ ...previous, error: '请选择图片文件' }))
+            return
+          }
+          if (file.size > 1_500_000) {
+            setState((previous) => ({ ...previous, error: '图片过大（上限约 1.5MB）' }))
+            return
+          }
+          const reader = new FileReader()
+          reader.onload = () => {
+            const [cx, cy] = viewportStageCenter()
+            setWindowEditor({
+              id: '',
+              kind: 'image',
+              title: file.name.replace(/\.[^.]+$/, '') || '图片',
+              src: String(reader.result ?? ''),
+              alt: file.name,
+              width: 380,
+              height: 280,
+              x: Math.max(0, cx - 190),
+              y: Math.max(0, cy - 140),
+              busy: false,
+              error: null,
+            })
+          }
+          reader.onerror = () => setState((previous) => ({ ...previous, error: '图片读取失败' }))
+          reader.readAsDataURL(file)
+        })
+      }
+
+      const startEditWindow = (item) => {
+        if (!item) return
+        setWindowEditor({
+          ...item,
+          rows: Array.isArray(item.rows) ? item.rows.map((row) => [...row]) : item.rows,
+          busy: false,
+          error: null,
+        })
+      }
+
+      const saveWindow = async () => {
+        const editor = windowEditor
+        if (!editor) return
+        const title = String(editor.title ?? '').trim() || (editor.kind === 'table' ? '表格' : '图片')
+        if (editor.kind === 'image' && !editor.src) {
+          setWindowEditor({ ...editor, error: '请先选择图片' })
+          return
+        }
+        let rows = editor.rows
+        if (editor.kind === 'table') {
+          rows = (Array.isArray(editor.rows) ? editor.rows : [[]]).slice(0, 50).map((row) =>
+            (Array.isArray(row) ? row : []).slice(0, 20).map((cell) => String(cell ?? '').slice(0, 500)),
+          )
+          if (rows.length === 0) rows = [['']]
+        }
+        const id = editor.id || `win-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
+        const item = {
+          id,
+          kind: editor.kind,
+          title,
+          x: Math.max(0, Number(editor.x) || 0),
+          y: Math.max(0, Number(editor.y) || 0),
+          width: Math.min(1600, Math.max(160, Number(editor.width) || (editor.kind === 'image' ? 380 : 500))),
+          height: Math.min(1200, Math.max(120, Number(editor.height) || 280)),
+          ...(editor.kind === 'table' ? { rows } : { src: editor.src, alt: editor.alt || title }),
+        }
+        const next = cloneBoardCanvas(canvasRef.current)
+        next.windows = [...(next.windows ?? []).filter((entry) => entry.id !== id), item]
+        try {
+          await saveCanvasNow(next)
+        } catch (error) {
+          setWindowEditor({ ...editor, busy: false, error: error?.message || String(error) })
+          return
+        }
+        setSelected(id)
+        setWindowEditor(null)
+      }
+
+      const deleteWindow = async (id) => {
+        if (!id) return
+        const next = cloneBoardCanvas(canvasRef.current)
+        next.windows = (next.windows ?? []).filter((entry) => entry.id !== id)
+        try {
+          await saveCanvasNow(next)
+        } catch {
+          return
+        }
+        if (selectedRef.current === id) setSelected('')
+        setWindowEditor(null)
+      }
+
       const removeEntry = async (id) => {
         if (!id || busy !== '') return
         let confirmed = true
@@ -5712,6 +5987,32 @@ window.__ModuleLoader__.load({
             if (viewport) {
               viewport.scrollLeft = current.scrollLeft - (event.clientX - current.startX)
               viewport.scrollTop = current.scrollTop - (event.clientY - current.startY)
+            }
+            return
+          }
+          if (current.type === 'window-drag') {
+            const scale = zoomScale()
+            const next = cloneBoardCanvas(canvasRef.current)
+            const item = (next.windows ?? []).find((entry) => entry.id === current.windowId)
+            if (item) {
+              item.x = Math.max(0, Math.min(BOARD_STAGE_W - (Number(item.width) || 480), current.originX + (event.clientX - current.startX) / scale))
+              item.y = Math.max(0, Math.min(BOARD_STAGE_H - 80, current.originY + (event.clientY - current.startY) / scale))
+              next.windows = (next.windows ?? []).map((entry) => (entry.id === item.id ? item : entry))
+              canvasRef.current = next
+              setCanvas(next)
+            }
+            return
+          }
+          if (current.type === 'window-resize') {
+            const scale = zoomScale()
+            const next = cloneBoardCanvas(canvasRef.current)
+            const item = (next.windows ?? []).find((entry) => entry.id === current.windowId)
+            if (item) {
+              item.width = Math.min(1600, Math.max(160, Math.round(current.startW + (event.clientX - current.startX) / scale)))
+              item.height = Math.min(1200, Math.max(120, Math.round(current.startH + (event.clientY - current.startY) / scale)))
+              next.windows = (next.windows ?? []).map((entry) => (entry.id === item.id ? item : entry))
+              canvasRef.current = next
+              setCanvas(next)
             }
             return
           }
@@ -5940,6 +6241,40 @@ window.__ModuleLoader__.load({
         if (event.target?.closest?.('button') || event.target?.closest?.('.tb-sticky-linkline') || event.target?.closest?.('.tb-sticky-actions')) return
         const stage = stageRef.current
         if (!stage) return
+        const windowElement = event.target?.closest?.('.tb-board-window')
+        const windowId = windowElement?.getAttribute?.('data-window-id') || ''
+        if (windowId) {
+          if (toolRef.current !== 'select') return
+          if (event.target?.closest?.('.tb-board-window-body')) {
+            setSelected(windowId)
+            return
+          }
+          event.preventDefault()
+          setSelected(windowId)
+          const item = (canvasRef.current.windows ?? []).find((entry) => entry.id === windowId)
+          if (item) {
+            if (event.target?.closest?.('.tb-board-window-resize')) {
+              setGesture({
+                type: 'window-resize',
+                windowId,
+                startX: event.clientX,
+                startY: event.clientY,
+                startW: Number(item.width) || 480,
+                startH: Number(item.height) || 260,
+              })
+            } else {
+              setGesture({
+                type: 'window-drag',
+                windowId,
+                startX: event.clientX,
+                startY: event.clientY,
+                originX: Number(item.x) || 0,
+                originY: Number(item.y) || 0,
+              })
+            }
+          }
+          return
+        }
         const textElement = event.target?.closest?.('.tb-board-text')
         const textId = textElement?.getAttribute?.('data-text-id') || ''
         if (textId && toolRef.current === 'select') {
@@ -6354,6 +6689,29 @@ window.__ModuleLoader__.load({
           { type: 'button', className: 'tb-tool', title: t('board.newText'), onClick: startAddText },
           `T ${t('board.addText')}`,
         ),
+        h(
+          'div',
+          { className: 'tb-window-insert' },
+          h(
+            'button',
+            {
+              type: 'button',
+              className: `tb-tool${insertMenu ? ' on' : ''}`,
+              title: t('board.insertHint'),
+              onClick: () => setInsertMenu((value) => !value),
+            },
+            `＋ ${t('board.insert')}`,
+          ),
+          insertMenu
+            ? h(
+                'div',
+                { className: 'tb-shape-menu tb-insert-menu', role: 'menu' },
+                h('button', { type: 'button', role: 'menuitem', onClick: () => startAddTable(3, 3) }, `▦ ${t('board.table')}`),
+                h('button', { type: 'button', role: 'menuitem', onClick: startImportTable }, `⇥ ${t('board.importTable')}`),
+                h('button', { type: 'button', role: 'menuitem', onClick: startImportImage }, `🖼 ${t('board.importImage')}`),
+              )
+            : null,
+        ),
         h('span', { className: 'tb-board-meta' }, t('board.brushSize')),
         h('input', {
           type: 'range',
@@ -6553,7 +6911,7 @@ window.__ModuleLoader__.load({
                       left: Number(item.x) || 0,
                       top: Number(item.y) || 0,
                       width: Math.min(1200, Math.max(80, Number(item.width) || 320)),
-                      color: item.color || '#2a2418',
+                      color: item.color || '#e6e6e6',
                       fontSize: Math.min(96, Math.max(8, Number(item.fontSize) || 18)),
                       zIndex: 260,
                     },
@@ -6593,10 +6951,109 @@ window.__ModuleLoader__.load({
                   ),
                 ),
               ),
+              ...(canvas.windows ?? []).map((item) =>
+                h(
+                  'div',
+                  {
+                    key: item.id,
+                    className: `tb-board-window${selected === item.id ? ' selected' : ''}`,
+                    'data-window-id': item.id,
+                    style: {
+                      left: Number(item.x) || 0,
+                      top: Number(item.y) || 0,
+                      width: Math.min(1600, Math.max(160, Number(item.width) || 480)),
+                      height: Math.min(1200, Math.max(120, Number(item.height) || 260)),
+                      zIndex: 280,
+                    },
+                    onDoubleClick: (event) => {
+                      if (event.target?.closest?.('.tb-board-window-body')) return
+                      event.stopPropagation()
+                      startEditWindow(item)
+                    },
+                  },
+                  h(
+                    'div',
+                    { className: 'tb-board-window-head' },
+                    h('span', { className: 'tb-board-window-title', title: item.title }, item.title || (item.kind === 'table' ? t('board.table') : t('board.importImage'))),
+                    h(
+                      'div',
+                      { className: 'tb-board-window-actions' },
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          title: t('board.edit'),
+                          onClick: (event) => {
+                            event.stopPropagation()
+                            startEditWindow(item)
+                          },
+                        },
+                        '✎',
+                      ),
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          title: t('board.delete'),
+                          onClick: (event) => {
+                            event.stopPropagation()
+                            deleteWindow(item.id)
+                          },
+                        },
+                        '✕',
+                      ),
+                    ),
+                  ),
+                  h(
+                    'div',
+                    { className: 'tb-board-window-body' },
+                    item.kind === 'table'
+                      ? h(
+                          'table',
+                          null,
+                          ...(item.rows ?? [['']]).map((row, rowIndex) =>
+                            h(
+                              'tr',
+                              { key: `row-${rowIndex}` },
+                              ...(row ?? []).map((cell, cellIndex) =>
+                                h(
+                                  'td',
+                                  {
+                                    key: `cell-${rowIndex}-${cellIndex}`,
+                                    contentEditable: true,
+                                    suppressContentEditableWarning: true,
+                                    onBlur: (event) => {
+                                      const text = String(event.currentTarget?.textContent ?? '').replace(/\u00a0/g, '')
+                                      const next = cloneBoardCanvas(canvasRef.current)
+                                      const target = (next.windows ?? []).find((entry) => entry.id === item.id)
+                                      if (!target || !Array.isArray(target.rows)) return
+                                      target.rows[rowIndex] = [...(target.rows[rowIndex] ?? [])]
+                                      target.rows[rowIndex][cellIndex] = text
+                                      next.windows = (next.windows ?? []).map((entry) => (entry.id === item.id ? target : entry))
+                                      saveCanvasSoon(next)
+                                    },
+                                  },
+                                  String(cell ?? '') === '' ? '\u00a0' : String(cell),
+                                ),
+                              ),
+                            ),
+                          ),
+                        )
+                      : h('img', { src: item.src, alt: item.alt || item.title || '', draggable: false }),
+                  ),
+                  h('div', { className: 'tb-board-window-resize', title: t('board.resizeNote') }),
+                ),
+              ),
             ),
           ),
           state.loading && !state.board ? h('p', { className: 'tb-board-md-empty' }, t('panel.loading')) : null,
-          !state.loading && entries.length === 0 ? h('p', { className: 'tb-board-md-empty' }, t('board.empty')) : null,
+          !state.loading &&
+          entries.length === 0 &&
+          (canvas.texts ?? []).length === 0 &&
+          (canvas.windows ?? []).length === 0 &&
+          (canvas.background ?? []).length === 0
+            ? h('p', { className: 'tb-board-md-empty' }, t('board.empty'))
+            : null,
         ),
         h(
           'div',
@@ -6830,10 +7287,175 @@ window.__ModuleLoader__.load({
               ),
             )
           : null,
+        windowEditor
+          ? h(
+              'div',
+              { className: 'tb-overlay center', onClick: () => setWindowEditor(null) },
+              h(
+                'div',
+                {
+                  className: 'tb-board-dialog tb-window-editor-dialog',
+                  role: 'dialog',
+                  'aria-modal': true,
+                  onClick: (event) => event.stopPropagation(),
+                },
+                h(
+                  'div',
+                  { className: 'tb-detail-head' },
+                  h(
+                    'span',
+                    { className: 'tb-detail-title' },
+                    `${windowEditor.kind === 'table' ? '▦' : '🖼'} ${
+                      windowEditor.id ? t('board.edit') : windowEditor.kind === 'table' ? t('board.table') : t('board.importImage')
+                    }`,
+                  ),
+                  h('span', { style: { flex: 1 } }),
+                  windowEditor.id
+                    ? h(
+                        'button',
+                        { type: 'button', className: 'tb-btn danger', onClick: () => deleteWindow(windowEditor.id) },
+                        t('board.delete'),
+                      )
+                    : null,
+                ),
+                h('input', {
+                  value: windowEditor.title ?? '',
+                  placeholder: t('board.windowTitle'),
+                  onChange: (event) => setWindowEditor((current) => (current ? { ...current, title: event.target.value } : current)),
+                }),
+                windowEditor.kind === 'table'
+                  ? h(
+                      'div',
+                      { className: 'tb-window-editor-body' },
+                      h(
+                        'div',
+                        { className: 'tb-text-row' },
+                        h('button', {
+                          type: 'button',
+                          className: 'tb-btn',
+                          onClick: () =>
+                            setWindowEditor((current) => {
+                              if (!current) return current
+                              const rows = (current.rows ?? [[]]).map((row) => [...row])
+                              const cols = Math.max(1, ...rows.map((row) => row.length))
+                              rows.push(Array.from({ length: cols }, () => ''))
+                              return { ...current, rows }
+                            }),
+                        }, `+ ${t('board.addRow')}`),
+                        h('button', {
+                          type: 'button',
+                          className: 'tb-btn',
+                          onClick: () =>
+                            setWindowEditor((current) => {
+                              if (!current) return current
+                              const rows = (current.rows ?? [[]]).map((row) => [...row, ''])
+                              return { ...current, rows }
+                            }),
+                        }, `+ ${t('board.addCol')}`),
+                        h('button', {
+                          type: 'button',
+                          className: 'tb-btn',
+                          onClick: () => {
+                            const applyRows = (text, name) => {
+                              const rows = parseTableText(text)
+                              setWindowEditor((current) =>
+                                current
+                                  ? {
+                                      ...current,
+                                      rows,
+                                      ...(name ? { title: name.replace(/\.[^.]+$/, '') || current.title } : {}),
+                                      width: Math.min(900, Math.max(420, (rows[0]?.length ?? 3) * 120)),
+                                      height: Math.min(700, Math.max(220, rows.length * 34 + 44)),
+                                    }
+                                  : current,
+                              )
+                            }
+                            pickFile('.csv,.tsv,.txt,.md,text/csv,text/tab-separated-values,text/plain,text/markdown', (file) => {
+                              if (file.size > 2_000_000) {
+                                setWindowEditor((current) => (current ? { ...current, error: '表格文件过大' } : current))
+                                return
+                              }
+                              const reader = new FileReader()
+                              reader.onload = () => applyRows(String(reader.result ?? ''), file.name)
+                              reader.onerror = () => setWindowEditor((current) => (current ? { ...current, error: '表格读取失败' } : current))
+                              reader.readAsText(file)
+                            })
+                          },
+                        }, `⇥ ${t('board.fromFile')}`),
+                      ),
+                      h('textarea', {
+                        className: 'tb-text-input',
+                        value: tableRowsToText(windowEditor.rows),
+                        placeholder: t('board.tableHint'),
+                        onChange: (event) => {
+                          const rows = parseTableText(event.target.value)
+                          setWindowEditor((current) => (current ? { ...current, rows } : current))
+                        },
+                      }),
+                      h(
+                        'div',
+                        { className: 'tb-table-editor-preview' },
+                        h(
+                          'table',
+                          null,
+                          ...(windowEditor.rows ?? [['']]).slice(0, 10).map((row, rowIndex) =>
+                            h(
+                              'tr',
+                              { key: `preview-row-${rowIndex}` },
+                              ...(row ?? []).slice(0, 8).map((cell, cellIndex) =>
+                                h('td', { key: `preview-cell-${rowIndex}-${cellIndex}` }, String(cell ?? '') === '' ? '\u00a0' : String(cell)),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  : h(
+                      'div',
+                      { className: 'tb-window-editor-body' },
+                      h('div', { className: 'tb-table-editor-preview' }, h('img', { src: windowEditor.src, alt: windowEditor.alt || '' })),
+                      h(
+                        'div',
+                        { className: 'tb-text-row' },
+                        h('button', {
+                          type: 'button',
+                          className: 'tb-btn',
+                          onClick: () => {
+                            pickFile('image/*', (file) => {
+                              if (!/^image\//i.test(file.type) || file.size > 1_500_000) {
+                                setWindowEditor((current) => (current ? { ...current, error: '请选择 1.5MB 以内的图片' } : current))
+                                return
+                              }
+                              const reader = new FileReader()
+                              reader.onload = () =>
+                                setWindowEditor((current) =>
+                                  current ? { ...current, src: String(reader.result ?? ''), alt: file.name } : current,
+                                )
+                              reader.onerror = () => setWindowEditor((current) => (current ? { ...current, error: '图片读取失败' } : current))
+                              reader.readAsDataURL(file)
+                            })
+                          },
+                        }, `🖼 ${t('board.chooseImage')}`),
+                      ),
+                      h('div', { className: 'tb-ws-hint' }, t('board.imageHint')),
+                    ),
+                h('div', { className: 'tb-ws-hint' }, windowEditor.kind === 'table' ? t('board.tableHint') : t('board.imageHint')),
+                windowEditor.error ? h('div', { className: 'tb-feedback err' }, windowEditor.error) : null,
+                h(
+                  'div',
+                  { className: 'tb-note-actions' },
+                  h('button', { type: 'button', className: 'tb-btn', onClick: () => setWindowEditor(null) }, t('board.cancel')),
+                  h('button', { type: 'button', className: 'tb-btn primary', onClick: saveWindow }, t('board.save')),
+                ),
+              ),
+            )
+          : null,
       )
     }
 
     if (typeof window !== 'undefined' && window.__TIMEBACK_TEST__) {
+      window.__TIMEBACK_TEST__.parseTableText = parseTableText
+      window.__TIMEBACK_TEST__.tableRowsToText = tableRowsToText
       window.__TIMEBACK_TEST__.edgePanVector = edgePanVector
       window.__TIMEBACK_TEST__.renderMarkdown = renderMarkdown
       window.__TIMEBACK_TEST__.stripMarkdown = stripMarkdown
