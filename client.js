@@ -122,6 +122,13 @@ window.__ModuleLoader__.load({
         'md.hint': '直接打字即可：选中文字后点工具栏按钮会立即格式化（例如选中“你好”按 B 立即加粗）；也可切换源码/预览。',
         'board.newSticky': '新建便签',
         'board.newDoc': '新建完整 md',
+        'board.addText': '文本',
+        'board.newText': '添加文本',
+        'board.editText': '编辑文本',
+        'board.textPlaceholder': '输入文本…',
+        'board.fontColor': '字体颜色',
+        'board.fontSize': '字号',
+        'board.deleteText': '删除文本',
         'board.docHint': '完整 Markdown 文档页：默认展开预览，可拖动右下角调整大小。',
         'board.stickyColor': '便签颜色',
         'board.stickyHint': '便签可拖动；画笔可在方格纸背景或便签上绘制，橡皮擦除笔画。',
@@ -378,6 +385,13 @@ window.__ModuleLoader__.load({
         'md.hint': 'Type directly: select text and press a toolbar button to format it immediately (e.g. select 你好 and press B). Source and preview tabs are still available.',
         'board.newSticky': 'New sticky',
         'board.newDoc': 'New full MD',
+        'board.addText': 'Text',
+        'board.newText': 'Add text',
+        'board.editText': 'Edit text',
+        'board.textPlaceholder': 'Type text…',
+        'board.fontColor': 'Font colour',
+        'board.fontSize': 'Font size',
+        'board.deleteText': 'Delete text',
         'board.docHint': 'Full Markdown document page: expanded preview by default, resize from the bottom-right corner.',
         'board.stickyColor': 'Sticky colour',
         'board.stickyHint': 'Sticky notes are draggable; draw on the grid or on a note, erase strokes with the eraser. Clicking outside the editor auto-saves.',
@@ -765,6 +779,23 @@ window.__ModuleLoader__.load({
 .tb-board-world{position:relative;flex:none;contain:layout paint}
 .tb-board-stage{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;backface-visibility:hidden;background-color:var(--dsw-alias-bg-base,#16181d);background-image:linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.07)) 1px,transparent 1px),linear-gradient(to right,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px),linear-gradient(to bottom,var(--dsw-alias-border-l2,rgba(255,255,255,.12)) 1px,transparent 1px);background-size:22px 22px,22px 22px,110px 110px,110px 110px}
 .tb-board-bgdraw{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
+.tb-board-text{position:absolute;box-sizing:border-box;padding:5px 7px;border-radius:6px;line-height:1.45;white-space:pre-wrap;word-break:break-word;cursor:grab;user-select:none;border:1px solid transparent;text-shadow:0 1px 0 rgba(0,0,0,.12)}
+.tb-board-text:hover{border-color:rgba(122,162,255,.5)}
+.tb-board-text.selected{outline:2px dashed var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff);outline-offset:2px}
+.tb-board-text:active{cursor:grabbing}
+.tb-board-text-content{white-space:pre-wrap;word-break:break-word;pointer-events:none}
+.tb-board-text-actions{position:absolute;right:-1px;top:-24px;display:none;gap:2px;padding:1px;border-radius:5px;background:var(--dsw-alias-bg-elevated,#2a2d34);border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));z-index:4}
+.tb-board-text:hover .tb-board-text-actions,.tb-board-text.selected .tb-board-text-actions{display:flex}
+.tb-board-text-actions button{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#c9ced6);border-radius:3px;font-size:11px;line-height:16px;padding:0 4px;cursor:pointer}
+.tb-board-text-actions button:hover{background:rgba(255,255,255,.12);color:#fff}
+.tb-text-dialog{width:min(700px,94vw);height:auto;max-height:90vh;display:flex;flex-direction:column;gap:8px}
+.tb-text-input{box-sizing:border-box;width:100%;min-height:110px;resize:vertical;background:var(--dsw-alias-bg-base,#16181d);color:var(--dsw-alias-label-primary,#e6e6e6);border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));border-radius:6px;padding:8px;font:inherit;font-size:14px;line-height:1.55;outline:none}
+.tb-text-input:focus{border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff)}
+.tb-text-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tb-text-swatches{display:flex;gap:4px;flex-wrap:wrap}
+.tb-text-swatch{width:24px;height:24px;border-radius:5px;border:2px solid transparent;box-shadow:inset 0 0 0 1px rgba(0,0,0,.2);cursor:pointer;padding:0}
+.tb-text-swatch.on{border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff)}
+.tb-text-preview{flex:1;min-height:64px;max-height:140px;overflow:auto;padding:8px;border:1px dashed var(--dsw-alias-border-l2,rgba(255,255,255,.2));border-radius:6px;background:var(--dsw-alias-bg-base,#16181d);white-space:pre-wrap;word-break:break-word}
 .tb-sticky{position:absolute;width:232px;height:176px;min-width:160px;min-height:120px;box-sizing:border-box;border-radius:5px;padding:8px 9px;display:flex;flex-direction:column;gap:5px;color:#2a2418;box-shadow:0 6px 16px rgba(0,0,0,.28);border:1px solid rgba(0,0,0,.18);overflow:hidden;cursor:grab;user-select:none}
 .tb-sticky:active{cursor:grabbing}
 .tb-sticky.selected{outline:2px solid var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);outline-offset:1px}
@@ -4351,7 +4382,7 @@ window.__ModuleLoader__.load({
     const BOARD_ANCHORS = ['top', 'right', 'bottom', 'left']
 
     function emptyBoardCanvas() {
-      return { notes: {}, background: [], drawings: {}, edges: [] }
+      return { notes: {}, background: [], drawings: {}, edges: [], texts: [] }
     }
 
     /** Deep-copy the sticky canvas so React sees new references. */
@@ -4370,6 +4401,7 @@ window.__ModuleLoader__.load({
         drawings: Object.fromEntries(
           Object.entries(canvas.drawings && typeof canvas.drawings === 'object' ? canvas.drawings : {}).map(([id, strokes]) => [id, copyStrokes(strokes)]),
         ),
+        texts: (Array.isArray(canvas.texts) ? canvas.texts : []).map((text) => ({ ...text })),
         edges: (Array.isArray(canvas.edges) ? canvas.edges : []).map((edge) => ({
           ...edge,
           from: { ...(edge.from ?? {}) },
@@ -5095,6 +5127,7 @@ window.__ModuleLoader__.load({
       const selectedRef = React.useRef(selected)
       selectedRef.current = selected
       const [readerId, setReaderId] = React.useState('')
+      const [textEditor, setTextEditor] = React.useState(null)
       const [linkPreview, setLinkPreview] = React.useState(null)
       const [zoom, setZoom] = React.useState(1)
       const zoomRef = React.useRef(zoom)
@@ -5242,6 +5275,13 @@ window.__ModuleLoader__.load({
         }
         addStrokes(canvasRef.current.background)
         for (const strokes of Object.values(canvasRef.current.drawings ?? {})) addStrokes(strokes)
+        for (const item of canvasRef.current.texts ?? []) {
+          const width = Math.min(1200, Math.max(80, Number(item.width) || 320))
+          const lines = String(item.text || '').split(String.fromCharCode(10)).length
+          const height = Math.max(24, lines * (Number(item.fontSize) || 18) * 1.45)
+          include(Number(item.x) || 0, Number(item.y) || 0)
+          include((Number(item.x) || 0) + width, (Number(item.y) || 0) + height)
+        }
         if (!Number.isFinite(minX)) {
           minX = BOARD_STAGE_W / 2 - 300
           maxX = BOARD_STAGE_W / 2 + 300
@@ -5492,6 +5532,74 @@ window.__ModuleLoader__.load({
           setDraft({ ...draft, busy: false, error: error?.message || String(error) })
         }
       }
+      /** Stage point at the centre of the current viewport (used for new text). */
+      const viewportStageCenter = () => {
+        const viewport = viewportRef.current
+        const stage = stageRef.current
+        if (!viewport || !stage) return [180, 160]
+        const rect = stage.getBoundingClientRect()
+        return [
+          Math.round((viewport.scrollLeft + viewport.clientWidth / 2 - rect.left) / zoomScale()),
+          Math.round((viewport.scrollTop + viewport.clientHeight / 2 - rect.top) / zoomScale()),
+        ]
+      }
+
+      const startAddText = () => {
+        const [cx, cy] = viewportStageCenter()
+        setTextEditor({ id: '', text: '', color: '#e6e6e6', fontSize: 18, x: Math.max(0, cx - 160), y: Math.max(0, cy - 24), width: 320 })
+      }
+
+      const startEditText = (item) => {
+        if (!item) return
+        setTextEditor({ ...item })
+      }
+
+      const saveText = async () => {
+        const editor = textEditor
+        if (!editor) return
+        const text = String(editor.text ?? '').trim()
+        if (text === '') {
+          if (editor.id) await deleteText(editor.id)
+          else setTextEditor(null)
+          return
+        }
+        const next = cloneBoardCanvas(canvasRef.current)
+        let id = editor.id
+        if (!id) id = `tx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
+        const item = {
+          id,
+          text,
+          x: Math.max(0, Number(editor.x) || 0),
+          y: Math.max(0, Number(editor.y) || 0),
+          width: Math.min(1200, Math.max(80, Number(editor.width) || 320)),
+          color: /^#[0-9a-f]{6}$/i.test(String(editor.color || '')) ? String(editor.color).toLowerCase() : '#e6e6e6',
+          fontSize: Math.min(96, Math.max(8, Number(editor.fontSize) || 18)),
+        }
+        next.texts = [...(next.texts ?? []).filter((entry) => entry.id !== id), item]
+        try {
+          await saveCanvasNow(next)
+        } catch (error) {
+          setTextEditor({ ...editor, error: error?.message || String(error) })
+          return
+        }
+        setSelected(id)
+        setTextEditor(null)
+      }
+
+      const deleteText = async (id) => {
+        if (!id) return
+        const next = cloneBoardCanvas(canvasRef.current)
+        next.texts = (next.texts ?? []).filter((entry) => entry.id !== id)
+        try {
+          await saveCanvasNow(next)
+        } catch {
+          // The text stays visible if the save fails.
+          return
+        }
+        if (selectedRef.current === id) setSelected('')
+        setTextEditor(null)
+      }
+
       const removeEntry = async (id) => {
         if (!id || busy !== '') return
         let confirmed = true
@@ -5604,6 +5712,19 @@ window.__ModuleLoader__.load({
             if (viewport) {
               viewport.scrollLeft = current.scrollLeft - (event.clientX - current.startX)
               viewport.scrollTop = current.scrollTop - (event.clientY - current.startY)
+            }
+            return
+          }
+          if (current.type === 'text-drag') {
+            const scale = zoomScale()
+            const next = cloneBoardCanvas(canvasRef.current)
+            const item = (next.texts ?? []).find((entry) => entry.id === current.textId)
+            if (item) {
+              item.x = Math.max(0, Math.min(BOARD_STAGE_W - (Number(item.width) || 320), current.originX + (event.clientX - current.startX) / scale))
+              item.y = Math.max(0, Math.min(BOARD_STAGE_H - 40, current.originY + (event.clientY - current.startY) / scale))
+              next.texts = (next.texts ?? []).map((entry) => (entry.id === item.id ? item : entry))
+              canvasRef.current = next
+              setCanvas(next)
             }
             return
           }
@@ -5819,6 +5940,24 @@ window.__ModuleLoader__.load({
         if (event.target?.closest?.('button') || event.target?.closest?.('.tb-sticky-linkline') || event.target?.closest?.('.tb-sticky-actions')) return
         const stage = stageRef.current
         if (!stage) return
+        const textElement = event.target?.closest?.('.tb-board-text')
+        const textId = textElement?.getAttribute?.('data-text-id') || ''
+        if (textId && toolRef.current === 'select') {
+          event.preventDefault()
+          setSelected(textId)
+          const item = (canvasRef.current.texts ?? []).find((entry) => entry.id === textId)
+          if (item) {
+            setGesture({
+              type: 'text-drag',
+              textId,
+              startX: event.clientX,
+              startY: event.clientY,
+              originX: Number(item.x) || 0,
+              originY: Number(item.y) || 0,
+            })
+          }
+          return
+        }
         if (event.target?.closest?.('.tb-doc-body') && toolRef.current === 'select') return
         const noteElement = event.target?.closest?.('.tb-sticky')
         const noteId = noteElement?.getAttribute?.('data-note-id') || ''
@@ -6210,6 +6349,11 @@ window.__ModuleLoader__.load({
               )
             : null,
         ),
+        h(
+          'button',
+          { type: 'button', className: 'tb-tool', title: t('board.newText'), onClick: startAddText },
+          `T ${t('board.addText')}`,
+        ),
         h('span', { className: 'tb-board-meta' }, t('board.brushSize')),
         h('input', {
           type: 'range',
@@ -6398,6 +6542,57 @@ window.__ModuleLoader__.load({
               drawingLayer(canvas.background, 'bg'),
               edgeLayer(),
               ...entries.map((entry, index) => stickyFor(entry, index)),
+              ...(canvas.texts ?? []).map((item) =>
+                h(
+                  'div',
+                  {
+                    key: item.id,
+                    className: `tb-board-text${selected === item.id ? ' selected' : ''}`,
+                    'data-text-id': item.id,
+                    style: {
+                      left: Number(item.x) || 0,
+                      top: Number(item.y) || 0,
+                      width: Math.min(1200, Math.max(80, Number(item.width) || 320)),
+                      color: item.color || '#2a2418',
+                      fontSize: Math.min(96, Math.max(8, Number(item.fontSize) || 18)),
+                      zIndex: 260,
+                    },
+                    onDoubleClick: (event) => {
+                      event.stopPropagation()
+                      startEditText(item)
+                    },
+                  },
+                  h('div', { className: 'tb-board-text-content' }, item.text || ''),
+                  h(
+                    'div',
+                    { className: 'tb-board-text-actions' },
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        title: t('board.editText'),
+                        onClick: (event) => {
+                          event.stopPropagation()
+                          startEditText(item)
+                        },
+                      },
+                      '✎',
+                    ),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        title: t('board.deleteText'),
+                        onClick: (event) => {
+                          event.stopPropagation()
+                          deleteText(item.id)
+                        },
+                      },
+                      '✕',
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
           state.loading && !state.board ? h('p', { className: 'tb-board-md-empty' }, t('panel.loading')) : null,
@@ -6540,6 +6735,98 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'tb-resize-handle e', onPointerDown: (event) => beginDialogResize(event, 'e') }),
                 h('div', { className: 'tb-resize-handle s', onPointerDown: (event) => beginDialogResize(event, 's') }),
                 h('div', { className: 'tb-resize-handle se', onPointerDown: (event) => beginDialogResize(event, 'se') }),
+              ),
+            )
+          : null,
+        textEditor
+          ? h(
+              'div',
+              { className: 'tb-overlay center', onClick: () => setTextEditor(null) },
+              h(
+                'div',
+                {
+                  className: 'tb-board-dialog tb-text-dialog',
+                  role: 'dialog',
+                  'aria-modal': true,
+                  onClick: (event) => event.stopPropagation(),
+                },
+                h(
+                  'div',
+                  { className: 'tb-detail-head' },
+                  h('span', { className: 'tb-detail-title' }, textEditor.id ? t('board.editText') : t('board.newText')),
+                  h('span', { style: { flex: 1 } }),
+                  textEditor.id
+                    ? h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'tb-btn danger',
+                          onClick: () => deleteText(textEditor.id),
+                        },
+                        t('board.deleteText'),
+                      )
+                    : null,
+                ),
+                h('textarea', {
+                  className: 'tb-text-input',
+                  value: textEditor.text ?? '',
+                  placeholder: t('board.textPlaceholder'),
+                  autoFocus: true,
+                  onChange: (event) => setTextEditor((current) => (current ? { ...current, text: event.target.value } : current)),
+                }),
+                h(
+                  'div',
+                  { className: 'tb-text-row' },
+                  h('span', { className: 'tb-color-label' }, t('board.fontColor')),
+                  ...['#e6e6e6', '#2a2418', '#ffffff', '#ff5f56', '#f0b23e', '#3ecf8e', '#38bdf8', '#c084fc', '#f472b6', '#1c4d8f'].map((value) =>
+                    h('button', {
+                      key: `text-${value}`,
+                      type: 'button',
+                      className: `tb-text-swatch${String(textEditor.color || '').toLowerCase() === value ? ' on' : ''}`,
+                      style: { background: value },
+                      title: value,
+                      'aria-label': value,
+                      onClick: () => setTextEditor((current) => (current ? { ...current, color: value } : current)),
+                    }),
+                  ),
+                  h('input', {
+                    type: 'color',
+                    value: textEditor.color || '#e6e6e6',
+                    title: t('md.customColor'),
+                    style: { width: 30, height: 24, padding: 0, border: 0, background: 'transparent' },
+                    onChange: (event) => setTextEditor((current) => (current ? { ...current, color: event.target.value } : current)),
+                  }),
+                ),
+                h(
+                  'div',
+                  { className: 'tb-text-row' },
+                  h('span', { className: 'tb-color-label' }, t('board.fontSize')),
+                  h('input', {
+                    type: 'range',
+                    min: 8,
+                    max: 72,
+                    step: 1,
+                    value: Number(textEditor.fontSize) || 18,
+                    style: { width: 220 },
+                    onChange: (event) => setTextEditor((current) => (current ? { ...current, fontSize: Number(event.target.value) || 18 } : current)),
+                  }),
+                  h('span', { className: 'tb-board-meta' }, `${Number(textEditor.fontSize) || 18}px`),
+                ),
+                h(
+                  'div',
+                  {
+                    className: 'tb-text-preview',
+                    style: { color: textEditor.color || '#e6e6e6', fontSize: Number(textEditor.fontSize) || 18 },
+                  },
+                  textEditor.text || t('board.textPlaceholder'),
+                ),
+                textEditor.error ? h('div', { className: 'tb-feedback err' }, textEditor.error) : null,
+                h(
+                  'div',
+                  { className: 'tb-note-actions' },
+                  h('button', { type: 'button', className: 'tb-btn', onClick: () => setTextEditor(null) }, t('board.cancel')),
+                  h('button', { type: 'button', className: 'tb-btn primary', onClick: saveText }, t('board.save')),
+                ),
               ),
             )
           : null,

@@ -123,7 +123,7 @@ test('sticky-note canvas layout and drawings version with the board', async () =
   const restored = await store.restore(versionBeforeCanvas)
   assert.equal(restored.restoredFrom, versionBeforeCanvas)
   const board = await store.board()
-  assert.deepEqual(board.canvas, { notes: {}, background: [], drawings: {}, edges: [] })
+  assert.deepEqual(board.canvas, { notes: {}, background: [], drawings: {}, edges: [], texts: [] })
 
   // Deleting a note drops its layout and drawings.
   const second = await store.create({ title: 'Delete me', body: 'x' })
@@ -162,4 +162,33 @@ test('full Markdown document notes keep their kind and large document sizes', as
   assert.equal(saved.board.canvas.notes[id].height, 720)
   const updated = await store.update(id, { title: 'Design doc v2', body: '# Updated', kind: 'doc' })
   assert.equal(updated.entry.kind, 'doc')
+})
+
+
+test('free text elements keep their font colour and size in the canvas', async () => {
+  const store = new NotesStore({ dataDir: dataDir() })
+  const saved = await store.updateCanvas({
+    notes: {},
+    background: [],
+    drawings: {},
+    texts: [{ id: 'tx-1', text: 'Hello\nworld', x: 30, y: 40, width: 280, color: '#ff5f56', fontSize: 26 }],
+  })
+  assert.deepEqual(saved.board.canvas.texts[0], {
+    id: 'tx-1',
+    text: 'Hello\nworld',
+    x: 30,
+    y: 40,
+    width: 280,
+    color: '#ff5f56',
+    fontSize: 26,
+  })
+  const clamped = await store.updateCanvas({
+    notes: {},
+    background: [],
+    drawings: {},
+    texts: [{ id: 'tx-2', text: 'size', x: 0, y: 0, width: 5000, color: 'not-a-color', fontSize: 999 }],
+  })
+  assert.equal(clamped.board.canvas.texts[0].width, 1200)
+  assert.equal(clamped.board.canvas.texts[0].color, '#e6e6e6')
+  assert.equal(clamped.board.canvas.texts[0].fontSize, 96)
 })

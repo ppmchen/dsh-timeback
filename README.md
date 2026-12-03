@@ -188,6 +188,10 @@ Clicking outside the note editor saves the draft automatically (the explicit
 
 - **Movable sticky notes** — every Markdown note is a card you can drag around the
   grid; positions and colours are remembered per board.
+- **Free text** — the board toolbar's **文本** button adds plain text anywhere on
+  the canvas; double-click (or ✎) edits it, with font colour, custom colour and a
+  8–72 px font-size control. Text moves by dragging and is stored/rewound with the
+  board.
 - **Full Markdown document pages** — **新建完整 md** creates a larger document card
   that always shows the rendered Markdown (expanded preview by default). Drag its
   header to move it and its bottom-right corner to resize; sizes are persisted and

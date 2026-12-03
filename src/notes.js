@@ -52,7 +52,7 @@ const BOARD_ANCHORS = new Set(['top', 'right', 'bottom', 'left'])
 const MAX_EDGES = 200
 
 function emptyCanvas() {
-  return { notes: {}, background: [], drawings: {}, edges: [] }
+  return { notes: {}, background: [], drawings: {}, edges: [], texts: [] }
 }
 
 /** Clamp note-to-note connector edges. */
@@ -129,7 +129,24 @@ function normalizeCanvas(value) {
       if (normalized.length > 0) drawings[id] = normalized
     }
   }
-  return { notes, background: normalizeStrokes(canvas.background), drawings, edges: normalizeEdges(canvas.edges) }
+  const texts = []
+  if (Array.isArray(canvas.texts)) {
+    for (const [index, raw] of canvas.texts.slice(0, 200).entries()) {
+      if (!raw || typeof raw !== 'object') continue
+      const text = clip(raw.text, 4000)
+      if (text === '') continue
+      texts.push({
+        id: typeof raw.id === 'string' && raw.id !== '' ? raw.id : `tx-${index}`,
+        text,
+        x: Math.round(Number(raw.x) || 0),
+        y: Math.round(Number(raw.y) || 0),
+        width: Math.min(1200, Math.max(80, Math.round(Number(raw.width) || 320))),
+        color: /^#[0-9a-f]{6}$/i.test(String(raw.color || '')) ? String(raw.color).toLowerCase() : '#e6e6e6',
+        fontSize: Math.min(96, Math.max(8, Math.round(Number(raw.fontSize) || 18))),
+      })
+    }
+  }
+  return { notes, background: normalizeStrokes(canvas.background), drawings, edges: normalizeEdges(canvas.edges), texts }
 }
 
 /** Clone one board state without sharing references. */
@@ -145,6 +162,7 @@ function cloneBoard(board) {
         Object.entries(board.canvas?.drawings ?? {}).map(([id, strokes]) => [id, strokes.map((stroke) => ({ ...stroke, points: stroke.points.map((point) => [...point]) }))]),
       ),
       edges: (board.canvas?.edges ?? []).map((edge) => ({ ...edge, from: { ...edge.from }, to: { ...edge.to } })),
+      texts: (board.canvas?.texts ?? []).map((text) => ({ ...text })),
     },
   }
 }

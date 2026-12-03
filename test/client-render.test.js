@@ -892,7 +892,7 @@ test('the global board page lists notes and creates a note', async () => {
   assert.ok(layoutSave, 'new sticky layout saved')
   assert.equal(layoutSave.canvas.notes['nt-new']?.color, '#7ad3ff', 'chosen colour becomes the sticky background')
 
-  assert.equal(runtime.hookCount, 38)
+  assert.equal(runtime.hookCount, 39)
 })
 
 test('cards show a Markdown note and the editor saves it', async () => {
@@ -1604,4 +1604,71 @@ test('sending from a non-tail card creates a branch named after the message', as
   assert.equal(prompts[0].content[0].text, '从这里开新分支')
   assert.deepEqual(opened, ['child-session'])
   assert.ok(testApi.turnConversation)
+})
+
+test('the board adds free text with font colour and size', async () => {
+  const { runtime, BoardBoundary, requests } = loadPanel()
+  const boundary = new BoardBoundary({ sessionId: 'session-board', t })
+  boundary.state = { error: null }
+  const Board = boundary.render().type
+  const first = renderComponent(runtime, Board, { t, sessionId: 'session-board' })
+  first.setters.get(0)({
+    loading: false,
+    board: { version: 1, entries: [], canvas: { notes: {}, background: [], drawings: {}, edges: [], texts: [] } },
+    error: null,
+  })
+  const tree = renderComponent(runtime, Board, { t, sessionId: 'session-board' }).tree
+  const addText = elementsOf(tree).find((el) => el.type === 'button' && textOf(el).join(' ').includes('board.addText'))
+  assert.ok(addText, 'add-text toolbar button rendered')
+  addText.props.onClick()
+  const editing = renderComponent(runtime, Board, { t, sessionId: 'session-board' }).tree
+  const textarea = elementsOf(editing).find((el) => el.type === 'textarea' && String(el.props?.className || '') === 'tb-text-input')
+  assert.ok(textarea, 'text dialog opened')
+  textarea.props.onChange({ target: { value: '自由文本\n第二行' } })
+  const redSwatch = elementsOf(editing).find((el) => el.type === 'button' && String(el.props?.className || '').includes('tb-text-swatch') && el.props?.style?.background === '#ff5f56')
+  assert.ok(redSwatch, 'font colour swatch rendered')
+  redSwatch.props.onClick()
+  const sizeRange = elementsOf(editing)
+    .filter((el) => el.type === 'input' && el.props?.type === 'range')
+    .find((el) => Number(el.props?.max) === 72)
+  assert.ok(sizeRange, 'font size control rendered')
+  sizeRange.props.onChange({ target: { value: '32' } })
+  const save = elementsOf(renderComponent(runtime, Board, { t, sessionId: 'session-board' }).tree).find(
+    (el) => el.type === 'button' && textOf(el).join(' ').includes('board.save'),
+  )
+  await save.props.onClick()
+  await new Promise((resolve) => setImmediate(resolve))
+  const bodies = requests.map((entry) => {
+    try {
+      return JSON.parse(entry.options.body)
+    } catch {
+      return null
+    }
+  })
+  const layout = bodies.find((body) => body?.action === 'board-canvas')
+  assert.ok(layout, 'text saved through the board canvas')
+  const item = layout.canvas.texts[0]
+  assert.equal(item.text, '自由文本\n第二行')
+  assert.equal(item.color, '#ff5f56')
+  assert.equal(item.fontSize, 32)
+  assert.equal(item.width, 320)
+
+  const withText = renderComponent(runtime, Board, { t, sessionId: 'session-board' })
+  withText.setters.get(0)({
+    loading: false,
+    board: { version: 2, entries: [], canvas: layout.canvas, error: null },
+    error: null,
+  })
+  withText.setters.get(5)({ ...layout.canvas })
+  const rendered = renderComponent(runtime, Board, { t, sessionId: 'session-board' }).tree
+  const textElement = elementsOf(rendered).find((el) => String(el.props?.className || '').includes('tb-board-text'))
+  assert.ok(textElement, 'text element rendered on the canvas')
+  assert.equal(textElement.props.style.color, '#ff5f56')
+  assert.equal(textElement.props.style.fontSize, 32)
+  textElement.props.onDoubleClick({ stopPropagation() {} })
+  const reopened = renderComponent(runtime, Board, { t, sessionId: 'session-board' }).tree
+  assert.ok(
+    elementsOf(reopened).some((el) => el.type === 'textarea' && String(el.props?.className || '') === 'tb-text-input'),
+    'double-click reopens the text editor',
+  )
 })
