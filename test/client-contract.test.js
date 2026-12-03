@@ -118,6 +118,7 @@ test('client module registers its id, tab type and entry points', () => {
   assert.deepEqual([...plugin.inject].sort(), [
     'contextMenus',
     'locale',
+    'sessions',
     'sidebarRight',
     'sidebarRightTabs',
     'slots',

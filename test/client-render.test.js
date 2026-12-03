@@ -108,6 +108,7 @@ function loadPanel() {
   const runtime = hookRuntime()
   const opened = []
   const requests = []
+  const prompts = []
   let reloads = 0
   const storage = new Map()
   const windowListeners = new Map()
@@ -209,6 +210,23 @@ function loadPanel() {
       },
     },
     contextMenus: { register: () => () => {}, notify() {} },
+    sessions: {
+      async using(_target, _options, operation) {
+        const binding = {
+          session: {
+            async loadThrough() {},
+            async prompt(content, mode) {
+              prompts.push({ content, mode })
+              return { ok: true, value: { accepted: true } }
+            },
+          },
+          eventSource: { snapshot: { entries: [] } },
+        }
+        const reference = { ready: Promise.resolve(binding), binding, release() {} }
+        return operation(reference)
+      },
+      async refresh() {},
+    },
   })
   const paneSlots = slots.filter((entry) => entry.options.name === 'sidebar.right.pane.tab')
   const panelSlot = paneSlots.find((entry) => entry.options.key === 'dsh-timeback') ?? paneSlots[0]
@@ -219,6 +237,7 @@ function loadPanel() {
     BoardBoundary: boardSlot?.component,
     opened,
     requests,
+    prompts,
     storage,
     windowListeners,
     reloads: () => reloads,
@@ -336,7 +355,7 @@ test('panel renders the loading state, empty checkpoints, and a populated tree',
   assert.ok(!loadedText.includes('Panel render failed'))
 
   // 4. Hook order stays stable across renders (React would throw otherwise).
-  assert.equal(runtime.hookCount, 46)
+  assert.equal(runtime.hookCount, 47)
 })
 
 test('branch structure renders as a node-link tree with lanes and fork edges', () => {
@@ -1463,4 +1482,126 @@ test('the board creates full Markdown document pages with expanded preview', asy
   assert.equal(docCard.props.style.height, 500)
   assert.ok(elementsOf(docCard).some((el) => String(el.props?.className || '') === 'tb-doc-body'), 'document body uses the expanded preview')
   assert.ok(textOf(docCard).join(' ').includes('Full document'), 'document Markdown preview rendered')
+})
+
+test('clicking a card shows its turn conversation and can continue the tail session', async () => {
+  const { runtime, Boundary, testApi, prompts } = loadPanel()
+  const boundary = new Boundary({ sessionId: 'session-chat', t })
+  boundary.state = { error: null }
+  const Panel = boundary.render().type
+  const turn = {
+    id: 'cp-chat',
+    turn: 1,
+    phase: 'after',
+    seq: 20,
+    createdAt: 20,
+    label: null,
+    prompt: '第一轮提问',
+    hasSnapshot: true,
+    snapshotCwd: '/home/kali/project',
+    files: null,
+    error: null,
+  }
+  const data = fixture({
+    currentSessionId: 'session-chat',
+    workspace: { ...fixture().workspace, enabled: true },
+    sessions: [baseSession({ sessionId: 'session-chat', title: 'chat', isCurrent: true, recording: true, checkpoints: [turn] })],
+  })
+  const first = renderComponent(runtime, Panel, { sessionId: 'session-chat', t })
+  first.setters.get(0)({ loading: false, data, error: null })
+  const tree = renderComponent(runtime, Panel, { sessionId: 'session-chat', t }).tree
+  const card = elementsOf(tree).find((el) => el.props?.['data-card-key'])
+  assert.ok(card, 'card rendered')
+  card.props.onClick({ stopPropagation() {} })
+  await new Promise((resolve) => setImmediate(resolve))
+  const chatTree = renderComponent(runtime, Panel, { sessionId: 'session-chat', t }).tree
+  const dialog = elementsOf(chatTree).find((el) => String(el.props?.className || '').includes('tb-chat-dialog'))
+  assert.ok(dialog, 'conversation drawer opens')
+  assert.ok(textOf(chatTree).join(' ').includes('第一轮提问'), 'the card prompt is shown when the event window is empty')
+  assert.ok(textOf(chatTree).join(' ').includes('chat.tailHint'), 'tail node explains it will continue the session')
+  const textarea = elementsOf(dialog).find((el) => el.type === 'textarea')
+  textarea.props.onChange({ target: { value: '继续这个会话' } })
+  const send = elementsOf(renderComponent(runtime, Panel, { sessionId: 'session-chat', t }).tree).find(
+    (el) => el.type === 'button' && textOf(el).join(' ').includes('chat.send'),
+  )
+  await send.props.onClick()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(prompts.length, 1)
+  assert.equal(prompts[0].content[0].text, '继续这个会话')
+  assert.equal(prompts[0].mode, 'queue')
+
+  // The helper filters one turn of durable events.
+  const events = [
+    { type: 'turn/start', seq: 1, data: { turn: 1 } },
+    { type: 'user/message', seq: 2, data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }] } },
+    { type: 'assistant/message', seq: 3, data: { message: { content: [{ type: 'text', text: 'hi' }] } } },
+    { type: 'turn/start', seq: 4, data: { turn: 2 } },
+  ]
+  assert.deepEqual(JSON.parse(JSON.stringify(testApi.turnConversation(events, 1))), [
+    { role: 'user', text: 'hello', seq: 2 },
+    { role: 'assistant', text: 'hi', seq: 3 },
+  ])
+})
+
+test('sending from a non-tail card creates a branch named after the message', async () => {
+  const { runtime, Boundary, testApi, prompts, requests, opened } = loadPanel()
+  const boundary = new Boundary({ sessionId: 'session-branch-chat', t })
+  boundary.state = { error: null }
+  const Panel = boundary.render().type
+  const turn = (id, number, prompt) => ({
+    id,
+    turn: number,
+    phase: 'after',
+    seq: number * 10,
+    createdAt: number * 10,
+    label: null,
+    prompt,
+    hasSnapshot: true,
+    snapshotCwd: '/home/kali/project',
+    files: null,
+    error: null,
+  })
+  const data = fixture({
+    currentSessionId: 'session-branch-chat',
+    workspace: { ...fixture().workspace, enabled: true },
+    sessions: [
+      baseSession({
+        sessionId: 'session-branch-chat',
+        title: 'branch chat',
+        isCurrent: true,
+        recording: true,
+        checkpoints: [turn('cp-b1', 1, '旧的一轮'), turn('cp-b2', 2, '最新一轮')],
+      }),
+    ],
+  })
+  const first = renderComponent(runtime, Panel, { sessionId: 'session-branch-chat', t })
+  first.setters.get(0)({ loading: false, data, error: null })
+  const tree = renderComponent(runtime, Panel, { sessionId: 'session-branch-chat', t }).tree
+  const firstCard = elementsOf(tree).find((el) => el.props?.['data-card-key'] && textOf(el).join(' ').includes('T1'))
+  assert.ok(firstCard, 'first turn card rendered')
+  firstCard.props.onClick({ stopPropagation() {} })
+  await new Promise((resolve) => setImmediate(resolve))
+  const dialog = elementsOf(renderComponent(runtime, Panel, { sessionId: 'session-branch-chat', t }).tree).find(
+    (el) => String(el.props?.className || '').includes('tb-chat-dialog'),
+  )
+  assert.ok(dialog, 'conversation drawer opens')
+  assert.ok(textOf(dialog).join(' ').includes('chat.branchHint'), 'non-tail card explains branching')
+  const textarea = elementsOf(dialog).find((el) => el.type === 'textarea')
+  textarea.props.onChange({ target: { value: '从这里开新分支' } })
+  const send = elementsOf(renderComponent(runtime, Panel, { sessionId: 'session-branch-chat', t }).tree).find(
+    (el) => el.type === 'button' && textOf(el).join(' ').includes('chat.send'),
+  )
+  await send.props.onClick()
+  await new Promise((resolve) => setImmediate(resolve))
+  const action = requests
+    .filter((entry) => String(entry.url).includes('/api/action'))
+    .map((entry) => JSON.parse(entry.options.body))
+    .find((body) => body.action === 'rewind')
+  assert.ok(action, 'branch request posted')
+  assert.equal(action.mode, 'branch-only')
+  assert.equal(action.name, '从这里开新分支')
+  assert.equal(prompts.length, 1)
+  assert.equal(prompts[0].content[0].text, '从这里开新分支')
+  assert.deepEqual(opened, ['child-session'])
+  assert.ok(testApi.turnConversation)
 })

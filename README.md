@@ -59,6 +59,10 @@ files:        s0  s1  s2  s3     │          └─ C′   (new branch, context
   session through `timeback_note`.
 - **Card notes** — every canvas card has a 📝 button; the Markdown note shows on
   the card and in the detail pane.
+- **Card conversation** — clicking a checkpoint card opens that turn's user
+  prompt and assistant reply with a composer underneath. Sending from the tail
+  card continues the current session; sending from any earlier card creates a
+  new branch (named after the message by default) and sends there.
 - **Canvas doodles** — the conversation card canvas has a ✏️ doodle mode for
   freehand annotations over branches/cards, with a clear action. Doodles are kept
   per branch family in local storage and scale/pan together with the canvas.

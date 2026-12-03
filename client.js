@@ -29,6 +29,7 @@ window.__ModuleLoader__.load({
     /** Set by apply(): opens the Timeback tab in the right sidebar. */
     let openPanelBridge = null
     let openBoardBridge = null
+    let sessionApi = null
 
     const DICT = {
       zh: {
@@ -702,6 +703,17 @@ window.__ModuleLoader__.load({
 .tb-card-editnote.has{color:var(--tb-color,#4d7cfe);border-color:color-mix(in srgb, var(--tb-color,#4d7cfe) 50%, transparent)}
 .tb-overlay{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.35);display:flex;justify-content:flex-end;align-items:stretch}
 .tb-overlay.center{justify-content:center;align-items:center;padding:16px}
+.tb-chat-dialog{width:min(640px,94vw);height:min(680px,88vh);display:flex;flex-direction:column;gap:8px}
+.tb-chat-messages{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:2px 2px 4px}
+.tb-chat-msg{border-radius:8px;padding:7px 9px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));background:var(--dsw-alias-bg-base,#1b1d22)}
+.tb-chat-msg.user{background:rgba(77,124,254,.13);border-color:rgba(77,124,254,.4)}
+.tb-chat-msg.assistant{background:rgba(62,207,142,.1);border-color:rgba(62,207,142,.3)}
+.tb-chat-role{font-size:10px;font-weight:700;opacity:.65;margin-bottom:4px}
+.tb-chat-text{white-space:pre-wrap;word-break:break-word;font-size:13px;line-height:1.55}
+.tb-chat-composer{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));padding-top:8px}
+.tb-chat-composer textarea{box-sizing:border-box;width:100%;min-height:64px;max-height:180px;resize:vertical;background:var(--dsw-alias-bg-base,#16181d);color:var(--dsw-alias-label-primary,#e6e6e6);border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));border-radius:6px;padding:7px 8px;font:inherit;font-size:13px;line-height:1.5;outline:none}
+.tb-chat-composer textarea:focus{border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff)}
+.tb-chat-actions{display:flex;align-items:center;gap:8px}
 .tb-note-dialog{width:min(520px,92vw);height:100%;background:var(--dsw-alias-bg-base,#16181d);border-left:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));padding:12px;display:flex;flex-direction:column;gap:8px;overflow:auto;box-shadow:-8px 0 24px rgba(0,0,0,.28)}
 .tb-note-dialog textarea,.tb-board-dialog textarea,.tb-board-dialog input{width:100%;box-sizing:border-box;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.04));color:var(--dsw-alias-label-primary,#e6e6e6);border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));border-radius:7px;padding:7px 9px;font-size:12px;line-height:1.5;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical}
 .tb-note-dialog textarea{min-height:180px}
@@ -1656,7 +1668,7 @@ window.__ModuleLoader__.load({
     }
 
     /** One card of the conversation canvas. */
-    function CanvasCard({ card, t, selectedKey, onSelect, onOpen, onBranch, onPrune, onNote, onDragStart, suppressClickRef, dropTargetKey, folding, onRewind }) {
+    function CanvasCard({ card, t, selectedKey, onSelect, onChat, onOpen, onBranch, onPrune, onNote, onDragStart, suppressClickRef, dropTargetKey, folding, onRewind }) {
       const files = (card.checkpoints ?? []).reduce(
         (total, checkpoint) => ({
           added: total.added + (checkpoint.files?.added ?? 0),
@@ -1698,6 +1710,7 @@ window.__ModuleLoader__.load({
             event.stopPropagation()
             if (consumeClick()) return
             onSelect(card.key)
+            if (typeof onChat === 'function') onChat(card)
           },
           onDoubleClick: (event) => {
             event.stopPropagation()
@@ -1711,6 +1724,7 @@ window.__ModuleLoader__.load({
             if (event.key === 'Enter' || event.key === ' ') {
               event.preventDefault()
               onSelect(card.key)
+              if (typeof onChat === 'function') onChat(card)
             }
           },
         },
@@ -1960,6 +1974,7 @@ window.__ModuleLoader__.load({
       t,
       selectedKey,
       onSelect,
+      onChat,
       onOpen,
       onBranch,
       onNote,
@@ -2132,7 +2147,7 @@ window.__ModuleLoader__.load({
                   onRenameCommit,
                   onRenameCancel,
                 })
-              : CanvasCard({ card, t, selectedKey, onSelect, onOpen, onBranch, onPrune, onNote, onDragStart, suppressClickRef, dropTargetKey, folding, onRewind }),
+              : CanvasCard({ card, t, selectedKey, onSelect, onChat, onOpen, onBranch, onPrune, onNote, onDragStart, suppressClickRef, dropTargetKey, folding, onRewind }),
           ),
         ),
       )
@@ -2275,6 +2290,69 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** Extract text from one model/user message's content blocks. */
+    function messageTextOf(message) {
+      const blocks = Array.isArray(message?.content) ? message.content : []
+      const parts = []
+      for (const block of blocks) {
+        if (!block || typeof block !== 'object') continue
+        if (block.type === 'text' && typeof block.text === 'string') parts.push(block.text)
+        else if (block.type === 'image') parts.push('[image]')
+        else if (block.type === 'file') parts.push('[file]')
+      }
+      return parts.join('\n\n').trim()
+    }
+
+    /** Durable Session events from an event-window snapshot. */
+    function durableSessionEvents(entries) {
+      return (Array.isArray(entries) ? entries : [])
+        .map((entry) => (entry?.type === 'event' ? entry.event : null))
+        .filter(Boolean)
+    }
+
+    /** Messages belonging to one turn number, in conversation order. */
+    function turnConversation(events, turn) {
+      if (!Number.isInteger(turn)) return []
+      const start = events.find((event) => event.type === 'turn/start' && event.data?.turn === turn)
+      if (!start) return []
+      const later = events.find((event) => event.type === 'turn/start' && event.seq > start.seq)
+      const endSeq = later?.seq ?? Infinity
+      const messages = []
+      for (const event of events) {
+        if (!Number.isInteger(event.seq) || event.seq < start.seq || event.seq >= endSeq) continue
+        if (event.type === 'user/message' && event.data?.source?.kind === 'user') {
+          const text = messageTextOf(event.data)
+          if (text !== '') messages.push({ role: 'user', text, seq: event.seq })
+        } else if (event.type === 'assistant/message') {
+          const text = messageTextOf(event.data?.message)
+          if (text !== '') messages.push({ role: 'assistant', text, seq: event.seq })
+        }
+      }
+      return messages
+    }
+
+    /** Best turn number for a card without an explicit turn (manual/start cards). */
+    function turnForCheckpoint(events, checkpoint) {
+      if (!checkpoint) return null
+      const seq = Number.isInteger(checkpoint.seq) ? checkpoint.seq : Infinity
+      let best = null
+      for (const event of events) {
+        if (event.type !== 'turn/start' || !Number.isInteger(event.data?.turn)) continue
+        if (event.seq <= seq) best = event.data.turn
+        else break
+      }
+      return best
+    }
+
+    /** Whether a card is the last card of the current session's branch. */
+    function cardIsTail(card, layout, data) {
+      if (!card || card.kind === 'folder' || !layout || !data) return false
+      if (String(card.sessionId) !== String(data.currentSessionId)) return false
+      const cards = (layout.cards ?? []).filter((entry) => entry.kind !== 'folder' && String(entry.sessionId) === String(card.sessionId))
+      const last = cards[cards.length - 1]
+      return Boolean(last && last.key === card.key)
+    }
+
     /* ---------------------------------------------------------------- */
     /* panel                                                             */
     /* ---------------------------------------------------------------- */
@@ -2329,6 +2407,7 @@ window.__ModuleLoader__.load({
       const panSpeedRef = React.useRef(panSpeed)
       panSpeedRef.current = panSpeed
       const [noteEditor, setNoteEditor] = React.useState(null)
+      const [chat, setChat] = React.useState(null)
       const viewportRef = React.useRef(null)
       const worldRef = React.useRef(null)
       const cameraRef = React.useRef({ x: 0, y: 0, scale: 1 })
@@ -3132,6 +3211,115 @@ window.__ModuleLoader__.load({
         })
       }
 
+      /** Read the turn behind one card and open its conversation/composer. */
+      const openCardConversation = async (card) => {
+        if (!card || card.kind === 'folder') return
+        const base = { card, loading: true, messages: [], error: null, input: '', sending: false }
+        setChat(base)
+        if (!sessionApi) {
+          setChat({ ...base, loading: false, error: t('chat.unavailable') })
+          return
+        }
+        try {
+          const checkpoint = [...(card.checkpoints ?? [])].reverse().find((entry) => Number.isInteger(entry.seq))
+          const entries = await sessionApi.using(card.sessionId, { source: 'gateway' }, async (reference) => {
+            const binding = await reference.ready
+            if (checkpoint) {
+              try {
+                await binding.session.loadThrough(checkpoint.seq)
+              } catch {
+                // The visible window may already cover the turn.
+              }
+            }
+            const source = binding.eventSource
+            const window = typeof source?.getSnapshot === 'function' ? source.getSnapshot() : source?.snapshot
+            return window?.entries ?? []
+          })
+          const events = durableSessionEvents(entries)
+          const turn = Number.isInteger(card.turn) ? card.turn : turnForCheckpoint(events, checkpoint)
+          let messages = turnConversation(events, turn)
+          if (messages.length === 0 && card.prompt) messages = [{ role: 'user', text: card.prompt }]
+          setChat((current) =>
+            current && current.card.key === card.key
+              ? { ...current, loading: false, messages, error: null }
+              : current,
+          )
+        } catch (error) {
+          setChat((current) =>
+            current && current.card.key === card.key
+              ? { ...current, loading: false, error: error?.message || String(error) }
+              : current,
+          )
+        }
+      }
+
+      /** Send the composer text: continue the tail session or branch then send. */
+      const sendChatMessage = async () => {
+        const current = chat
+        if (!current || current.sending) return
+        const text = String(current.input ?? '').trim()
+        if (text === '') return
+        if (!sessionApi) {
+          setChat({ ...current, error: t('chat.unavailable') })
+          return
+        }
+        setChat({ ...current, sending: true, error: null })
+        try {
+          const data = state.data
+          const layout = data ? layoutTree(data.sessions ?? [], data.currentSessionId, positionsRef.current, foldersRef.current) : null
+          const tail = cardIsTail(current.card, layout, data)
+          let targetSessionId = current.card.sessionId
+          let branched = false
+          if (!tail) {
+            const checkpoints = current.card.checkpoints ?? []
+            const checkpoint =
+              [...checkpoints].reverse().find((entry) => Number.isInteger(entry.seq) && entry.phase !== 'before') ??
+              [...checkpoints].reverse().find((entry) => Number.isInteger(entry.seq))
+            if (!checkpoint) throw new Error(t('chat.noCheckpoint'))
+            const result = await request('action', {
+              method: 'POST',
+              body: {
+                action: 'rewind',
+                sessionId: current.card.sessionId,
+                checkpointId: checkpoint.id,
+                mode: 'branch-only',
+                name: text.slice(0, 120),
+              },
+            })
+            if (!result?.childSessionId) throw new Error(t('chat.noCheckpoint'))
+            targetSessionId = result.childSessionId
+            branched = true
+            // Open the replacement session before prompting so its Client
+            // session object is materialized and ready for the composer.
+            openChild(targetSessionId)
+          }
+          const promptOnce = () =>
+            sessionApi.using(targetSessionId, { source: 'gateway' }, async (reference) => {
+              const binding = await reference.ready
+              return binding.session.prompt([{ type: 'text', text }], 'queue')
+            })
+          let result
+          try {
+            result = await promptOnce()
+          } catch (error) {
+            await sessionApi.refresh().catch(() => {})
+            result = await promptOnce()
+          }
+          if (result && result.ok === false) {
+            throw new Error(result.error?.message ? String(result.error.message) : JSON.stringify(result.error))
+          }
+          setChat(null)
+          setFeedback({ tone: 'ok', text: branched ? t('chat.branched') : t('chat.sent') })
+          setTick((value) => value + 1)
+        } catch (error) {
+          setChat((previous) =>
+            previous
+              ? { ...previous, sending: false, error: format(t('chat.failed'), { error: error?.message || String(error) }) }
+              : previous,
+          )
+        }
+      }
+
       /** Saving close for the card-note sheet: outside clicks never discard text. */
       const dismissCardNoteSaving = async () => {
         const editor = noteEditor
@@ -3336,6 +3524,7 @@ window.__ModuleLoader__.load({
                     t,
                     selectedKey: effectiveSelectedKey,
                     onSelect: setSelectedKey,
+                    onChat: openCardConversation,
                     onOpen: openSessionByCard,
                     onBranch: branchFromCard,
                     onPrune: pruneFromCard,
@@ -3434,6 +3623,106 @@ window.__ModuleLoader__.load({
                     ? h('button', { type: 'button', className: 'tb-btn danger', disabled: noteEditor.busy, onClick: () => saveCardNote(true) }, t('note.delete'))
                     : null,
                   h('button', { type: 'button', className: 'tb-btn primary', disabled: noteEditor.busy, onClick: () => saveCardNote(false) }, t('note.save')),
+                ),
+              ),
+            )
+          : null,
+        chat
+          ? h(
+              'div',
+              { className: 'tb-overlay', onClick: () => { if (!chat.sending) setChat(null) } },
+              h(
+                'div',
+                {
+                  className: 'tb-note-dialog tb-chat-dialog',
+                  role: 'dialog',
+                  'aria-modal': true,
+                  onClick: (event) => event.stopPropagation(),
+                },
+                h(
+                  'div',
+                  { className: 'tb-detail-head' },
+                  h(
+                    'span',
+                    { className: 'tb-detail-title' },
+                    `${t('chat.title')} · ${chat.card.label}${chat.card.sessionTitle ? ` · ${chat.card.sessionTitle}` : ''}`,
+                  ),
+                  h('span', { style: { flex: 1 } }),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'tb-btn',
+                      onClick: () => setChat(null),
+                    },
+                    t('chat.close'),
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'tb-ws-hint' },
+                  cardIsTail(chat.card, layout, state.data) ? t('chat.tailHint') : t('chat.branchHint'),
+                ),
+                h(
+                  'div',
+                  { className: 'tb-chat-messages' },
+                  chat.loading
+                    ? h('div', { className: 'tb-empty tb-small' }, t('chat.loading'))
+                    : chat.messages.length > 0
+                      ? chat.messages.map((message, index) =>
+                          h(
+                            'div',
+                            { key: `msg-${index}`, className: `tb-chat-msg ${message.role}` },
+                            h('div', { className: 'tb-chat-role' }, message.role === 'user' ? t('chat.user') : t('chat.assistant')),
+                            message.role === 'assistant'
+                              ? h('div', { className: 'tb-md' }, ...renderMarkdown(message.text, `chat-${index}`))
+                              : h('div', { className: 'tb-chat-text' }, message.text),
+                          ),
+                        )
+                      : h('div', { className: 'tb-empty tb-small' }, chat.error || t('chat.empty')),
+                ),
+                chat.error && !chat.loading
+                  ? h('div', { className: 'tb-feedback err' }, chat.error)
+                  : null,
+                h(
+                  'div',
+                  { className: 'tb-chat-composer' },
+                  h('textarea', {
+                    value: chat.input,
+                    placeholder: t('chat.placeholder'),
+                    disabled: chat.sending,
+                    onChange: (event) => setChat((current) => (current ? { ...current, input: event.target.value } : current)),
+                    onKeyDown: (event) => {
+                      if (event.key === 'Enter' && !event.shiftKey) {
+                        event.preventDefault()
+                        sendChatMessage()
+                      }
+                    },
+                  }),
+                  h(
+                    'div',
+                    { className: 'tb-chat-actions' },
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'tb-btn',
+                        onClick: () => openSessionByCard(chat.card.sessionId),
+                      },
+                      t('chat.openSession'),
+                    ),
+                    h('span', { style: { flex: 1 } }),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'tb-btn primary',
+                        disabled: chat.sending || String(chat.input ?? '').trim() === '',
+                        onClick: sendChatMessage,
+                      },
+                      chat.sending ? t('panel.acting') : t('chat.send'),
+                    ),
+                  ),
                 ),
               ),
             )
@@ -6270,14 +6559,17 @@ window.__ModuleLoader__.load({
       window.__TIMEBACK_TEST__.removeFolderMember = removeFolderMember
       window.__TIMEBACK_TEST__.renameCardFolder = renameCardFolder
       window.__TIMEBACK_TEST__.layoutTree = layoutTree
+      window.__TIMEBACK_TEST__.turnConversation = turnConversation
+      window.__TIMEBACK_TEST__.messageTextOf = messageTextOf
       window.__TIMEBACK_TEST__.CanvasFolderCard = CanvasFolderCard
       window.__TIMEBACK_TEST__.TreeCanvas = TreeCanvas
     }
 
     return {
-      inject: ['slots', 'locale', 'sidebarRight', 'sidebarRightTabs', 'uiWorkspace', 'uiSession', 'contextMenus'],
+      inject: ['slots', 'locale', 'sidebarRight', 'sidebarRightTabs', 'uiWorkspace', 'uiSession', 'sessions', 'contextMenus'],
       apply(ctx) {
         const t = ctx.locale.bind(NS)
+        sessionApi = ctx.sessions ?? null
         console.log(`[timeback] client ${BUILD} loaded`)
         openSessionBridge = (sessionId) => {
           try {
