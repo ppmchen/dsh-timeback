@@ -739,7 +739,16 @@ export class TimebackService {
         forkAtSeq: checkpoint.seq,
         forkCheckpointId: checkpoint.id,
       })
-      this.nameBranch(childSessionId, sessionId, checkpoint)
+      const customName = typeof input.name === 'string' && input.name.trim() !== '' ? input.name.trim().slice(0, 120) : ''
+      if (customName) {
+        await this.registry.updateSession(childSessionId, { title: customName })
+        const childLive = this.liveSession(childSessionId)
+        if (childLive && this.sessionTitle?.rename) {
+          await this.sessionTitle.rename(childLive, customName).catch(() => {})
+        }
+      } else {
+        this.nameBranch(childSessionId, sessionId, checkpoint)
+      }
       const inherited = await this.registry.addCheckpoint(childSessionId, {
         turn: checkpoint.turn,
         phase: 'inherited',

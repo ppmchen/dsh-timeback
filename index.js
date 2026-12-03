@@ -495,7 +495,17 @@ export function apply(ctx, rawConfig) {
         return
       }
       const mode = action === 'restore-files' ? 'files-only' : body.mode === 'branch-only' ? 'branch-only' : 'branch-and-files'
-      writeJson(res, 200, await service.rewind({ sessionId: sessionId || undefined, checkpointId, mode }), req)
+      writeJson(
+        res,
+        200,
+        await service.rewind({
+          sessionId: sessionId || undefined,
+          checkpointId,
+          mode,
+          ...(typeof body.name === 'string' && body.name.trim() !== '' ? { name: body.name.trim().slice(0, 120) } : {}),
+        }),
+        req,
+      )
     } catch (error) {
       const status = error instanceof TimebackError ? 400 : 500
       const payload = {
@@ -590,6 +600,7 @@ export function apply(ctx, rawConfig) {
             enum: ['branch-and-files', 'branch-only', 'files-only'],
             description: 'branch-and-files：分支并恢复文件（默认）；branch-only：只分支；files-only：只恢复文件、不新建会话',
           },
+          name: { type: 'string', description: '分支会话的名称；省略时使用自动生成的名称' },
           sessionId: sessionIdParam,
         },
         ['checkpointId'],
@@ -598,6 +609,7 @@ export function apply(ctx, rawConfig) {
             sessionId: resolveSessionId(args, exec),
             checkpointId: String(args.checkpointId),
             mode: args.mode,
+            ...(typeof args.name === 'string' && args.name.trim() !== '' ? { name: args.name.trim().slice(0, 120) } : {}),
           }),
       ),
     ),

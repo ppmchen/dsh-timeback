@@ -146,6 +146,7 @@ function loadPanel() {
         },
       },
       confirm: () => true,
+      prompt: () => '测试分支名',
       addEventListener(type, handler) {
         if (!windowListeners.has(type)) windowListeners.set(type, [])
         windowListeners.get(type).push(handler)
@@ -553,6 +554,7 @@ test('cards support double-click jump and a quick branch action', async () => {
   assert.equal(body.mode, 'branch-only')
   assert.equal(body.sessionId, 'session-x')
   assert.equal(typeof body.checkpointId, 'string')
+  assert.equal(body.name, '测试分支名')
 
   // Cards also expose the destructive "delete after" action.
   assert.ok(cardText.includes('tree.prune'), 'cards expose the delete-after action')

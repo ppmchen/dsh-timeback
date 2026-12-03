@@ -60,6 +60,7 @@ window.__ModuleLoader__.load({
         'panel.warning': '回退会按快照覆盖工作区文件，并删除快照之后新增的文件；回退前会自动保存安全快照。',
         'panel.confirmRewind': '将创建新分支并恢复工作区到：{who}\n\n{warning}\n\n确定继续？',
         'panel.confirmFiles': '将把工作区文件恢复为：{who}\n\n{warning}\n\n确定继续？',
+        'panel.branchNamePrompt': '输入新分支会话的名称：',
         'panel.confirmBranchOnly': '将在该检查点创建新分支，不修改工作区文件：{who}\n\n确定继续？',
         'panel.confirmCheckpoint': '将记录当前对话位置与工作区快照。确定继续？',
         'panel.deleteWarning': '快照之后新增的文件会被删除，之后修改的文件会被覆盖。回退前会自动保存安全快照，可用它撤销本次恢复。',
@@ -315,6 +316,7 @@ window.__ModuleLoader__.load({
         'panel.warning': 'Rewinding overwrites workspace files from the snapshot and deletes files created after it. A safety snapshot is taken first.',
         'panel.confirmRewind': 'Create a new branch and restore the workspace to: {who}\n\n{warning}\n\nContinue?',
         'panel.confirmFiles': 'Restore workspace files to: {who}\n\n{warning}\n\nContinue?',
+        'panel.branchNamePrompt': 'Name for the new branch session:',
         'panel.confirmBranchOnly': 'Create a new branch at this checkpoint without touching files: {who}\n\nContinue?',
         'panel.confirmCheckpoint': 'Record the current conversation position and a workspace snapshot?',
         'panel.deleteWarning': 'Files created after the snapshot are deleted and files changed later are overwritten. A safety snapshot is taken first; it can undo this restore.',
@@ -2430,6 +2432,15 @@ window.__ModuleLoader__.load({
         else if (action === 'restore-files') message = format(t('panel.confirmFiles'), { who, warning: t('panel.deleteWarning') })
         else message = format(t('panel.confirmRewind'), { who, warning: t('panel.deleteWarning') })
         if (!window.confirm(message)) return
+        let branchName = ''
+        if (action === 'rewind' && mode !== 'files-only') {
+          const source = (data.sessions ?? []).find((entry) => entry.sessionId === actionSessionId)
+          const suffix = Number.isInteger(checkpoint?.turn) ? ` · T${checkpoint.turn}` : ''
+          const fallbackName = `${source?.title || t('panel.branch')} · ${t('panel.branch')}${suffix}`
+          const entered = window.prompt(t('panel.branchNamePrompt'), fallbackName)
+          if (entered === null) return
+          branchName = (entered || '').trim() || fallbackName
+        }
         const busyKey = checkpoint ? checkpoint.id : action
         setBusy(busyKey)
         busyRef.current = busyKey
@@ -2452,6 +2463,7 @@ window.__ModuleLoader__.load({
               const isFileAction = action === 'restore-files' || mode === 'files-only'
               body = { action: isFileAction ? 'restore-files' : 'rewind', sessionId: actionSessionId, checkpointId: checkpoint.id }
               if (mode) body.mode = mode
+              if (branchName) body.name = branchName
             }
             const result = await request('action', { method: 'POST', body })
             let tone = 'ok'
