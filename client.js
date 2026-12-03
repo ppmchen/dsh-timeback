@@ -971,7 +971,7 @@ window.__ModuleLoader__.load({
     /** Parse inline Markdown (bold/italic/code/link) into React children. */
     function inlineMarkdown(text, keyPrefix) {
       const nodes = []
-      const pattern = /(<span style="color:\s*#[0-9a-f]{3,8}\s*">[\s\S]*?<\/span>|\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*[^*\n]+\*|_[^\n_]+_)/g
+      const pattern = /(<span style="[^"]*color:\s*(?:#[0-9a-f]{3,8}|rgba?\([^)]*\))[^"]*">[\s\S]*?<\/span>|\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*[^*\n]+\*|_[^\n_]+_)/gi
       let last = 0
       let match
       let index = 0
@@ -980,8 +980,9 @@ window.__ModuleLoader__.load({
         const token = match[0]
         const key = `${keyPrefix}-i${index++}`
         if (token.startsWith('<span')) {
-          const match = /^<span style="color:\s*(#[0-9a-f]{3,8})\s*">([\s\S]*?)<\/span>$/i.exec(token)
-          if (match) nodes.push(h('span', { key, style: { color: match[1] } }, ...inlineMarkdown(match[2], `${keyPrefix}-c${index}`)))
+          const match = /^<span style="[^"]*color:\s*([^";]+)[^"]*">([\s\S]*?)<\/span>$/i.exec(token)
+          const color = match ? normalizeCssColor(match[1]) : ''
+          if (color) nodes.push(h('span', { key, style: { color } }, ...inlineMarkdown(match[2], `${keyPrefix}-c${index}`)))
           else nodes.push(token)
         } else if (token.startsWith('`')) nodes.push(h('code', { key }, token.slice(1, -1)))
         else if (token.startsWith('**') || token.startsWith('__')) nodes.push(h('strong', { key }, token.slice(2, -2)))
@@ -3781,6 +3782,22 @@ window.__ModuleLoader__.load({
       return `#${rgb.map((value) => Math.min(255, Math.max(0, Math.round(Number(value) || 0))).toString(16).padStart(2, '0')).join('')}`
     }
 
+    /** Normalize any CSS color string (#rgb, #rrggbbaa, rgb()/rgba()) to #rrggbb. */
+    function normalizeCssColor(value) {
+      const raw = String(value || '').trim().toLowerCase()
+      if (raw === '') return ''
+      const short = /^#([0-9a-f]{3})$/.exec(raw)
+      if (short) return `#${[...short[1]].map((char) => char + char).join('')}`
+      const hex = /^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/.exec(raw)
+      if (hex) return `#${hex[1]}`
+      const rgb = /^rgba?\(\s*([0-9.]+%?)[\s,]+([0-9.]+%?)[\s,]+([0-9.]+%?)/.exec(raw)
+      if (rgb) {
+        const channel = (part) => (part.endsWith('%') ? Math.round((parseFloat(part) * 255) / 100) : Math.round(parseFloat(part)))
+        return rgbToHex([channel(rgb[1]), channel(rgb[2]), channel(rgb[3])])
+      }
+      return ''
+    }
+
     const BOARD_ANCHORS = ['top', 'right', 'bottom', 'left']
 
     function emptyBoardCanvas() {
@@ -3970,7 +3987,7 @@ window.__ModuleLoader__.load({
 
     /** Inline Markdown -> HTML for the rich editor. */
     function inlineMarkdownToHtml(text) {
-      const pattern = /(<span style="color:\s*#[0-9a-f]{3,8}\s*">[\s\S]*?<\/span>|\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|~~[^~]+~~|\*[^*\n]+\*|_[^_\n]+_)/g
+      const pattern = /(<span style="[^"]*color:\s*(?:#[0-9a-f]{3,8}|rgba?\([^)]*\))[^"]*">[\s\S]*?<\/span>|\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|~~[^~]+~~|\*[^*\n]+\*|_[^_\n]+_)/gi
       let html = ''
       let last = 0
       let match
@@ -3978,9 +3995,10 @@ window.__ModuleLoader__.load({
         html += escapeHtmlText(text.slice(last, match.index))
         const token = match[0]
         if (token.startsWith('<span')) {
-          const span = /^<span style="color:\s*(#[0-9a-f]{3,8})\s*">([\s\S]*?)<\/span>$/i.exec(token)
-          html += span
-            ? `<span style="color:${span[1].toLowerCase()}">${inlineMarkdownToHtml(span[2])}</span>`
+          const span = /^<span style="[^"]*color:\s*([^";]+)[^"]*">([\s\S]*?)<\/span>$/i.exec(token)
+          const color = span ? normalizeCssColor(span[1]) : ''
+          html += color
+            ? `<span style="color:${color}">${inlineMarkdownToHtml(span[2])}</span>`
             : escapeHtmlText(token)
         } else if (token.startsWith('**') || token.startsWith('__')) {
           html += `<strong>${inlineMarkdownToHtml(token.slice(2, -2))}</strong>`
@@ -4078,14 +4096,15 @@ window.__ModuleLoader__.load({
         const style = node.style
         if (style) {
           if (typeof style === 'string') {
-            const match = /color:\s*(#[0-9a-f]{3,8})/i.exec(style)
-            if (match) return match[1].toLowerCase()
+            const match = /color:\s*([^;]+)/i.exec(style)
+            if (match && normalizeCssColor(match[1])) return normalizeCssColor(match[1])
           } else if (typeof style.color === 'string') {
-            return /^#[0-9a-f]{3,8}$/i.test(style.color) ? style.color.toLowerCase() : ''
+            const normalized = normalizeCssColor(style.color)
+            if (normalized) return normalized
           }
         }
         const attr = node.getAttribute ? node.getAttribute('color') : ''
-        return /^#[0-9a-f]{3,8}$/i.test(String(attr || '')) ? String(attr).toLowerCase() : ''
+        return normalizeCssColor(attr)
       }
       const inline = (node) => {
         if (!node) return ''
@@ -4158,6 +4177,7 @@ window.__ModuleLoader__.load({
       const [mode, setMode] = React.useState('rich')
       const sourceRef = React.useRef(null)
       const richRef = React.useRef(null)
+      const richRangeRef = React.useRef(null)
       const lastMarkdownRef = React.useRef(null)
       const valueRef = React.useRef(value)
       valueRef.current = value
@@ -4172,7 +4192,21 @@ window.__ModuleLoader__.load({
         lastMarkdownRef.current = valueRef.current
       }, [])
 
+      const rememberRichSelection = () => {
+        const element = richRef.current
+        if (!element) return
+        try {
+          const selection = window.getSelection()
+          if (!selection || selection.rangeCount === 0) return
+          const range = selection.getRangeAt(0)
+          if (element.contains(range.commonAncestorContainer)) richRangeRef.current = range.cloneRange()
+        } catch {
+          // Selection APIs can be unavailable in tests.
+        }
+      }
+
       const syncRich = () => {
+        rememberRichSelection()
         if (composingRef.current) return
         const element = richRef.current
         if (!element) return
@@ -4191,11 +4225,18 @@ window.__ModuleLoader__.load({
         const element = richRef.current
         if (!element) return
         try {
-          element.focus()
+          element.focus({ preventScroll: true })
+          const range = richRangeRef.current
+          if (range) {
+            const selection = window.getSelection()
+            selection.removeAllRanges()
+            selection.addRange(range)
+          }
           document.execCommand(command, false, argument)
         } catch {
           // execCommand can be unavailable; the source tab still works.
         }
+        rememberRichSelection()
         syncRich()
       }
 
@@ -4306,7 +4347,19 @@ window.__ModuleLoader__.load({
             'div',
             { className: 'tb-md-tools' },
             ...tools.map((tool) =>
-              h('button', { key: tool.key, type: 'button', className: 'tb-md-tool', title: tool.title, disabled, onClick: tool.run }, tool.label),
+              h(
+                'button',
+                {
+                  key: tool.key,
+                  type: 'button',
+                  className: 'tb-md-tool',
+                  title: tool.title,
+                  disabled,
+                  onMouseDown: (event) => event.preventDefault(),
+                  onClick: tool.run,
+                },
+                tool.label,
+              ),
             ),
           ),
           h(
@@ -4333,6 +4386,7 @@ window.__ModuleLoader__.load({
               title: color,
               style: { background: color },
               disabled,
+              onMouseDown: (event) => event.preventDefault(),
               onClick: () => applyColor(color),
             }),
           ),
@@ -4364,8 +4418,12 @@ window.__ModuleLoader__.load({
                 'aria-multiline': 'true',
                 'data-placeholder': props?.placeholder || '',
                 onInput: syncRich,
+                onMouseUp: rememberRichSelection,
                 onBlur: syncRich,
-                onKeyUp: syncRich,
+                onKeyUp: () => {
+                  rememberRichSelection()
+                  syncRich()
+                },
                 onCompositionStart: () => {
                   composingRef.current = true
                 },

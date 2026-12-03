@@ -974,7 +974,7 @@ test('Markdown editor is WYSIWYG with a formatting toolbar, colour and preview',
   assert.ok(previewText.includes('标题') && previewText.includes('你好') && previewText.includes('彩色'), 'preview renders the document')
   assert.ok(!previewText.includes('L1'), 'continuous preview has no line labels')
   assert.ok(elementsOf(tree).some((el) => el.props?.style?.color === '#ff6600'), 'coloured Markdown text is rendered')
-  assert.equal(runtime.hookCount, 7)
+  assert.equal(runtime.hookCount, 8)
 })
 
 test('Markdown <-> editor HTML conversions keep formatting and colours', () => {
@@ -1001,6 +1001,15 @@ test('Markdown <-> editor HTML conversions keep formatting and colours', () => {
   const markdown = testApi.domToMarkdown(root)
   assert.ok(markdown.includes('**世界**'), 'bold serialized back to Markdown')
   assert.ok(markdown.includes('<span style="color:#ff6600">彩色</span>'), 'colour serialized back to Markdown')
+
+  // Browsers sometimes emit rgb()/rgba() from execCommand/foreColor; normalize it.
+  const rgbRoot = element('DIV', {}, [element('P', {}, [element('SPAN', { style: { color: 'rgb(255, 0, 0)' } }, [text('红色')])])])
+  assert.ok(testApi.domToMarkdown(rgbRoot).includes('<span style="color:#ff0000">红色</span>'), 'rgb() colour serialized to hex')
+  const rgbHtml = testApi.markdownToEditorHtml('<span style="color: rgb(0, 128, 255)">蓝色</span>')
+  assert.ok(rgbHtml.includes('color:#0080ff'), 'rgb() in stored Markdown becomes a safe hex span')
+  const rgbNodes = testApi.renderMarkdown('<span style="color: rgb(255, 0, 0)">红色</span>', 'rgb')
+  const coloredSpan = JSON.stringify(rgbNodes)
+  assert.ok(coloredSpan.includes('"#ff0000"'), 'stored rgb colour renders as a coloured span')
   assert.ok(markdown.includes('- 一') && markdown.includes('- 二'), 'list serialized back to Markdown')
   assert.equal(testApi.domToMarkdown(element('DIV', {}, [element('P', {}, [text('你好')])])), '你好', 'a single typed line serializes exactly once')
 })
