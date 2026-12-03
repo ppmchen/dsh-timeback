@@ -335,7 +335,7 @@ test('panel renders the loading state, empty checkpoints, and a populated tree',
   assert.ok(!loadedText.includes('Panel render failed'))
 
   // 4. Hook order stays stable across renders (React would throw otherwise).
-  assert.equal(runtime.hookCount, 41)
+  assert.equal(runtime.hookCount, 43)
 })
 
 test('branch structure renders as a node-link tree with lanes and fork edges', () => {
@@ -1123,10 +1123,12 @@ test('dragging cards together files them into a folder and layout collapses them
     ],
   })
   const layout = testApi.layoutTree([session], 'session-x', {}, [
-    { id: 'fold-1', members: ['session-x:turn:1', 'session-x:turn:2'], x: 40, y: 50 },
+    { id: 'fold-1', name: '登录重构', members: ['session-x:turn:1', 'session-x:turn:2'], x: 40, y: 50 },
   ])
   const folder = layout.cards.find((item) => item.kind === 'folder')
   assert.ok(folder, 'folder card replaces its members')
+  assert.equal(folder.folderName, '登录重构')
+  assert.equal(folder.label, '登录重构')
   assert.equal(folder.members.length, 2)
   assert.equal(folder.x, 40)
   assert.equal(layout.cards.some((item) => item.key === 'session-x:turn:1'), false)
@@ -1173,6 +1175,44 @@ test('dragging cards together files them into a folder and layout collapses them
   rows[0].props.onPointerDown({ button: 0, preventDefault() {}, stopPropagation() {} })
   assert.equal(dragged?.memberKey, folder.members[0].key, 'dragging a row starts a member detach gesture')
 
+  let renameStarted = null
+  const renamedTree = renderComponent(runtime, testApi.CanvasFolderCard, {
+    card: folder,
+    t,
+    onRenameStart: (folderId) => {
+      renameStarted = folderId
+    },
+  }).tree
+  assert.ok(textOf(renamedTree).join(' ').includes('登录重构'), 'custom folder name is displayed')
+  const renameButton = elementsOf(renamedTree).find((el) => String(el.props?.className || '') === 'tb-folder-rename')
+  assert.ok(renameButton, 'rename button rendered')
+  renameButton.props.onClick({ stopPropagation() {} })
+  assert.equal(renameStarted, 'fold-1')
+  let committed = ''
+  const renamingTree = renderComponent(runtime, testApi.CanvasFolderCard, {
+    card: folder,
+    t,
+    renaming: true,
+    renameDraft: '临时名',
+    onRenameChange: () => {},
+    onRenameCommit: () => {
+      committed = 'yes'
+    },
+    onRenameCancel: () => {},
+  }).tree
+  const nameInput = elementsOf(renamingTree).find((el) => el.type === 'input' && String(el.props?.className || '') === 'tb-folder-name-input')
+  assert.ok(nameInput, 'inline rename input rendered')
+  nameInput.props.onKeyDown({ key: 'Enter', stopPropagation() {} })
+  assert.equal(committed, 'yes')
+
+  const mergedNames = testApi.mergeCardFolder(
+    [],
+    { key: 'c', kind: 'turn', sessionId: 's', x: 1, y: 2 },
+    { key: 'd', kind: 'turn', sessionId: 's', x: 3, y: 4 },
+  )
+  assert.equal(mergedNames[0].name, '卡片夹', 'new folders get a default name')
+  assert.equal(testApi.renameCardFolder([{ id: 'n1', members: ['a', 'b'] }], 'n1', '新名字')[0].name, '新名字')
+  assert.equal(testApi.renameCardFolder([{ id: 'n1', name: '旧名', members: ['a', 'b'] }], 'n1', '   ')[0].name, '卡片夹')
   const many = [
     { id: 'f1', members: ['a', 'b', 'c'] },
     { id: 'f2', members: ['x', 'y'] },

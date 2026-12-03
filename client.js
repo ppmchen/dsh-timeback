@@ -671,6 +671,10 @@ window.__ModuleLoader__.load({
 .tb-folder-row:active{cursor:grabbing}
 .tb-folder-row-label{flex:0 0 auto;font-size:10.5px;font-weight:600;color:var(--dsw-alias-label-primary,#e6e6e6);line-height:1.45}
 .tb-folder-row-prompt{flex:1;min-width:0;font-size:10.5px;line-height:1.45;color:var(--dsw-alias-label-secondary,#9aa0a6);white-space:normal;word-break:break-word}
+.tb-folder-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+.tb-folder-name-input{flex:1;min-width:0;box-sizing:border-box;background:var(--dsw-alias-bg-base,#16181d);color:var(--dsw-alias-label-primary,#e6e6e6);border:1px solid var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);border-radius:4px;padding:1px 5px;font:inherit;outline:none}
+.tb-folder-rename{appearance:none;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));background:transparent;color:var(--dsw-alias-label-secondary,#9aa0a6);border-radius:4px;padding:0 5px;line-height:15px;font-size:10px;cursor:pointer;flex:0 0 auto}
+.tb-folder-rename:hover{color:var(--dsw-alias-label-primary,#e6e6e6);border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6)}
 .tb-folder-ghost{position:fixed;z-index:10000;pointer-events:none;max-width:320px;padding:5px 8px;border-radius:8px;border:1px solid var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);background:var(--dsw-alias-bg-layer-2,rgba(28,32,40,.98));box-shadow:0 10px 26px rgba(0,0,0,.4);display:flex;gap:6px;font-size:11px}
 .tb-folder-ghost-label{font-weight:700;color:var(--dsw-alias-label-primary,#e6e6e6);white-space:nowrap}
 .tb-folder-ghost-prompt{color:var(--dsw-alias-label-secondary,#9aa0a6);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1244,6 +1248,19 @@ window.__ModuleLoader__.load({
       return changed ? next : folders
     }
 
+    /** Rename one folder; empty names fall back to the default label. */
+    function renameCardFolder(folders, folderId, name) {
+      if (!Array.isArray(folders)) return folders
+      const nextName = String(name ?? '').trim().slice(0, 40) || '卡片夹'
+      let changed = false
+      const next = folders.map((folder) => {
+        if (folder.id !== folderId || folder.name === nextName) return folder
+        changed = true
+        return { ...folder, name: nextName }
+      })
+      return changed ? next : folders
+    }
+
     /** Unique keys in order. */
     function uniqueKeys(values) {
       const seen = new Set()
@@ -1273,6 +1290,7 @@ window.__ModuleLoader__.load({
       let host = null
       if (sourceFolder && targetFolder) {
         targetFolder.members = uniqueKeys([...targetFolder.members, ...sourceFolder.members])
+        if (!targetFolder.name || targetFolder.name === '卡片夹') targetFolder.name = sourceFolder.name || targetFolder.name
         host = targetFolder
         const index = list.indexOf(sourceFolder)
         if (index !== -1) list.splice(index, 1)
@@ -1285,6 +1303,7 @@ window.__ModuleLoader__.load({
       } else {
         host = {
           id: `fold-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+          name: '卡片夹',
           members: uniqueKeys([target.key, source.key]),
           x: Number.isFinite(target.x) ? target.x : 0,
           y: Number.isFinite(target.y) ? target.y : 0,
@@ -1522,8 +1541,9 @@ window.__ModuleLoader__.load({
                 color: firstMember.color,
                 x: override?.x ?? (Number.isFinite(folder.x) ? folder.x : firstMember.x),
                 y: override?.y ?? (Number.isFinite(folder.y) ? folder.y : firstMember.y),
-                label: '卡片夹',
-                title: `${session.title || session.sessionId.slice(0, 8)} · 卡片夹（${members.length} 张）`,
+                label: folder.name || '卡片夹',
+                folderName: folder.name || '卡片夹',
+                title: `${session.title || session.sessionId.slice(0, 8)} · ${folder.name || '卡片夹'}（${members.length} 张）`,
                 prompt: null,
                 note: null,
                 checkpoints: [],
@@ -1772,7 +1792,24 @@ window.__ModuleLoader__.load({
     }
 
     /** One collapsed card folder: compact, with member labels and an unpack action. */
-    function CanvasFolderCard({ card, t, onDragStart, onUnpackFolder, dropTargetKey, folding, expanded, onToggleFolder, onMemberDragStart, suppressClickRef }) {
+    function CanvasFolderCard({
+      card,
+      t,
+      onDragStart,
+      onUnpackFolder,
+      dropTargetKey,
+      folding,
+      expanded,
+      onToggleFolder,
+      onMemberDragStart,
+      suppressClickRef,
+      renaming,
+      renameDraft,
+      onRenameStart,
+      onRenameChange,
+      onRenameCommit,
+      onRenameCancel,
+    }) {
       const members = card.members ?? []
       return h(
         'article',
@@ -1799,8 +1836,40 @@ window.__ModuleLoader__.load({
           'div',
           { className: 'tb-card-head' },
           h('span', { className: 'tb-card-badge' }, '📁'),
-          h('span', { className: 'tb-card-branch', title: card.sessionTitle, style: { color: card.color } }, card.sessionTitle),
+          renaming
+            ? h('input', {
+                className: 'tb-folder-name-input',
+                value: renameDraft ?? '',
+                placeholder: t('tree.folderNamePlaceholder'),
+                autoFocus: true,
+                'aria-label': t('tree.folderRename'),
+                onPointerDown: (event) => event.stopPropagation(),
+                onChange: (event) => onRenameChange?.(event.target.value),
+                onKeyDown: (event) => {
+                  event.stopPropagation()
+                  if (event.key === 'Enter') onRenameCommit?.()
+                  else if (event.key === 'Escape') onRenameCancel?.()
+                },
+                onBlur: () => onRenameCommit?.(),
+              })
+            : h('span', { className: 'tb-folder-name', title: card.folderName || '卡片夹' }, card.folderName || '卡片夹'),
           h('span', { className: 'tb-card-spacer' }),
+          !renaming && typeof onRenameStart === 'function'
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'tb-folder-rename',
+                  title: t('tree.folderRename'),
+                  onPointerDown: (event) => event.stopPropagation(),
+                  onClick: (event) => {
+                    event.stopPropagation()
+                    onRenameStart(card.folderId)
+                  },
+                },
+                '✎',
+              )
+            : null,
           card.createdAt ? h('span', { className: 'tb-card-time' }, clock(card.createdAt)) : null,
         ),
         expanded
@@ -1887,6 +1956,12 @@ window.__ModuleLoader__.load({
       expandedFolderId,
       onToggleFolder,
       onMemberDragStart,
+      renamingFolderId,
+      folderNameDraft,
+      onRenameStart,
+      onRenameChange,
+      onRenameCommit,
+      onRenameCancel,
       onResetLayout,
       autoPan,
       panSpeed,
@@ -1992,6 +2067,12 @@ window.__ModuleLoader__.load({
                   onToggleFolder,
                   onMemberDragStart,
                   suppressClickRef,
+                  renaming: renamingFolderId === card.folderId,
+                  renameDraft: folderNameDraft,
+                  onRenameStart,
+                  onRenameChange,
+                  onRenameCommit,
+                  onRenameCancel,
                 })
               : CanvasCard({ card, t, selectedKey, onSelect, onOpen, onBranch, onPrune, onNote, onDragStart, suppressClickRef, dropTargetKey, folding, onRewind }),
           ),
@@ -2161,6 +2242,8 @@ window.__ModuleLoader__.load({
       }, [feedback])
       const [view, setView] = React.useState('tree')
       const [workspaceOpen, setWorkspaceOpen] = React.useState(false)
+      const [renamingFolderId, setRenamingFolderId] = React.useState(null)
+      const [folderNameDraft, setFolderNameDraft] = React.useState('')
       const [selectedKey, setSelectedKey] = React.useState(null)
       const [zoom, setZoom] = React.useState(1)
       const [canvasExpanded, setCanvasExpanded] = React.useState(false)
@@ -2616,11 +2699,36 @@ window.__ModuleLoader__.load({
       const unpackFolder = (folderId) => {
         const next = foldersRef.current.filter((folder) => folder.id !== folderId)
         storeFolders(next, true)
+        if (renamingFolderId === folderId) {
+          setRenamingFolderId(null)
+          setFolderNameDraft('')
+        }
       }
 
       /** Expand/collapse one folder's full member list. */
       const toggleFolder = (folderId) => {
         setExpandedFolderId((current) => (current === folderId ? null : folderId))
+      }
+
+      /** Start inline renaming for one folder card. */
+      const startFolderRename = (folderId) => {
+        const folder = foldersRef.current.find((entry) => entry.id === folderId)
+        if (!folder) return
+        setRenamingFolderId(folderId)
+        setFolderNameDraft(folder.name || '卡片夹')
+      }
+
+      const commitFolderRename = () => {
+        if (!renamingFolderId) return
+        const next = renameCardFolder(foldersRef.current, renamingFolderId, folderNameDraft)
+        storeFolders(next, true)
+        setRenamingFolderId(null)
+        setFolderNameDraft('')
+      }
+
+      const cancelFolderRename = () => {
+        setRenamingFolderId(null)
+        setFolderNameDraft('')
       }
 
       /** Remove one card from a folder; a folder with <2 members dissolves. */
@@ -3100,6 +3208,12 @@ window.__ModuleLoader__.load({
                 expandedFolderId,
                 onToggleFolder: toggleFolder,
                 onMemberDragStart: startFolderMemberDrag,
+                renamingFolderId,
+                folderNameDraft,
+                onRenameStart: startFolderRename,
+                onRenameChange: setFolderNameDraft,
+                onRenameCommit: commitFolderRename,
+                onRenameCancel: cancelFolderRename,
                     onResetLayout: resetCardPositions,
                     autoPan,
                     panSpeed,
@@ -5976,6 +6090,7 @@ window.__ModuleLoader__.load({
       window.__TIMEBACK_TEST__.mergeCardFolder = mergeCardFolder
       window.__TIMEBACK_TEST__.stableSessionColor = stableSessionColor
       window.__TIMEBACK_TEST__.removeFolderMember = removeFolderMember
+      window.__TIMEBACK_TEST__.renameCardFolder = renameCardFolder
       window.__TIMEBACK_TEST__.layoutTree = layoutTree
       window.__TIMEBACK_TEST__.CanvasFolderCard = CanvasFolderCard
       window.__TIMEBACK_TEST__.TreeCanvas = TreeCanvas
