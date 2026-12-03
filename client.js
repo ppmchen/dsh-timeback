@@ -5642,8 +5642,7 @@ window.__ModuleLoader__.load({
               const under = layerAt(event)
               const changed =
                 under &&
-                (under.layer !== current.layer || (under.layer === 'note' && under.noteId !== current.noteId)) &&
-                !(under.layer === 'note' && !drawOnStickyRef.current)
+                (under.layer !== current.layer || (under.layer === 'note' && under.noteId !== current.noteId))
               if (changed) {
                 const previous = current.lastWorld ?? [event.clientX, event.clientY]
                 const crossScale = zoomScale()
@@ -5703,8 +5702,7 @@ window.__ModuleLoader__.load({
               const underShape = layerAt(event)
               const shapeChanged =
                 underShape &&
-                (underShape.layer !== current.layer || (underShape.layer === 'note' && underShape.noteId !== current.noteId)) &&
-                !(underShape.layer === 'note' && !drawOnStickyRef.current)
+                (underShape.layer !== current.layer || (underShape.layer === 'note' && underShape.noteId !== current.noteId))
               if (shapeChanged) {
                 const startWorld = current.startWorld ?? [event.clientX, event.clientY]
                 const next = cloneBoardCanvas(canvasRef.current)
@@ -5821,7 +5819,7 @@ window.__ModuleLoader__.load({
         if (event.target?.closest?.('button') || event.target?.closest?.('.tb-sticky-linkline') || event.target?.closest?.('.tb-sticky-actions')) return
         const stage = stageRef.current
         if (!stage) return
-        if (event.target?.closest?.('.tb-doc-body') && toolRef.current !== 'link') return
+        if (event.target?.closest?.('.tb-doc-body') && toolRef.current === 'select') return
         const noteElement = event.target?.closest?.('.tb-sticky')
         const noteId = noteElement?.getAttribute?.('data-note-id') || ''
         if (toolRef.current === 'link') {
@@ -5879,11 +5877,15 @@ window.__ModuleLoader__.load({
           return
         }
         if (noteId && !drawOnStickyRef.current) {
-          // Drawing on sticky notes is switched off: keep the note selected but
-          // do not start a stroke there.
-          event.preventDefault()
-          setSelected(noteId)
-          return
+          // Drawing on a sticky should never silently do nothing: turn the
+          // sticky-drawing option back on and start the stroke.
+          drawOnStickyRef.current = true
+          setDrawOnSticky(true)
+          try {
+            window.localStorage.setItem('dsh-timeback:board-draw-on-sticky', '1')
+          } catch {
+            // Storage can be disabled.
+          }
         }
         event.preventDefault()
         const rect = (noteElement ?? stage).getBoundingClientRect()
@@ -6145,7 +6147,7 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'tb-sticky-md' }, ...(entry.body.trim() ? renderMarkdown(entry.body, `sticky-${entry.id}`) : [h('span', { key: 'empty' }, t('board.empty'))])),
               )
             : h('div', { className: 'tb-sticky-body' }, h('div', { className: 'tb-sticky-md' }, ...(entry.body.trim() ? renderMarkdown(entry.body, `sticky-${entry.id}`) : [h('span', { key: 'empty' }, t('board.empty'))]))),
-          isDoc ? null : drawingLayer(canvas.drawings[entry.id] ?? [], `d-${entry.id}`),
+          drawingLayer(canvas.drawings[entry.id] ?? [], `d-${entry.id}`),
           ...BOARD_ANCHORS.map((anchor) =>
             h('div', {
               key: anchor,
