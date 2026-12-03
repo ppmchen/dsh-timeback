@@ -675,6 +675,7 @@ window.__ModuleLoader__.load({
 .tb-card:active{cursor:grabbing}
 .tb-card-note{font-size:11px;line-height:1.35;color:var(--dsw-alias-label-primary,#d7dbe2);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word;border-left:2px solid color-mix(in srgb, var(--tb-color,#4d7cfe) 65%, transparent);padding-left:6px}
 .tb-card-prompt.withnote{-webkit-line-clamp:1;font-size:11px}
+.tb-card-rewind{margin-left:auto;appearance:none;border:1px solid color-mix(in srgb, var(--tb-color,#4d7cfe) 55%, transparent);background:color-mix(in srgb, var(--tb-color,#4d7cfe) 14%, transparent);color:var(--tb-color,#4d7cfe);border-radius:4px;padding:0 5px;line-height:15px;font-size:10px;cursor:pointer;white-space:nowrap}
 .tb-card-editnote{margin-left:auto;appearance:none;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.05));color:var(--dsw-alias-label-secondary,#9aa0a6);border-radius:4px;padding:0 5px;line-height:15px;font-size:10px;cursor:pointer;white-space:nowrap}
 .tb-card-editnote:hover{color:var(--dsw-alias-label-primary,#e6e6e6)}
 .tb-card-editnote.has{color:var(--tb-color,#4d7cfe);border-color:color-mix(in srgb, var(--tb-color,#4d7cfe) 50%, transparent)}
@@ -1599,7 +1600,7 @@ window.__ModuleLoader__.load({
     }
 
     /** One card of the conversation canvas. */
-    function CanvasCard({ card, t, selectedKey, onSelect, onOpen, onBranch, onPrune, onNote, onDragStart, suppressClickRef, dropTargetKey, folding }) {
+    function CanvasCard({ card, t, selectedKey, onSelect, onOpen, onBranch, onPrune, onNote, onDragStart, suppressClickRef, dropTargetKey, folding, onRewind }) {
       const files = (card.checkpoints ?? []).reduce(
         (total, checkpoint) => ({
           added: total.added + (checkpoint.files?.added ?? 0),
@@ -1677,6 +1678,22 @@ window.__ModuleLoader__.load({
                   },
                 },
                 '📝',
+              )
+            : null,
+          branchTarget && typeof onRewind === 'function'
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'tb-card-rewind',
+                  title: t('panel.rewind'),
+                  'aria-label': t('panel.rewind'),
+                  onClick: (event) => {
+                    event.stopPropagation()
+                    onRewind(card, branchTarget)
+                  },
+                },
+                '⏪',
               )
             : null,
           card.createdAt ? h('span', { className: 'tb-card-time' }, clock(card.createdAt)) : null,
@@ -1845,6 +1862,7 @@ window.__ModuleLoader__.load({
       onUnpackFolder,
       dropTargetKey,
       folding,
+      onRewind,
       expandedFolderId,
       onToggleFolder,
       onMemberDragStart,
@@ -1954,7 +1972,7 @@ window.__ModuleLoader__.load({
                   onMemberDragStart,
                   suppressClickRef,
                 })
-              : CanvasCard({ card, t, selectedKey, onSelect, onOpen, onBranch, onPrune, onNote, onDragStart, suppressClickRef, dropTargetKey, folding }),
+              : CanvasCard({ card, t, selectedKey, onSelect, onOpen, onBranch, onPrune, onNote, onDragStart, suppressClickRef, dropTargetKey, folding, onRewind }),
           ),
         ),
       )
@@ -2481,8 +2499,13 @@ window.__ModuleLoader__.load({
       const clientVersion = BUILD.split('+')[0]
       const serverVersion = typeof data?.serverVersion === 'string' ? data.serverVersion : null
       const staleBundle = Boolean(serverVersion && clientVersion !== serverVersion)
-      const fallbackNode =
-        layout?.cards.filter((card) => card.sessionId === data?.currentSessionId).slice(-1)[0] ?? layout?.cards.slice(-1)[0] ?? null
+      const fallbackCard = (() => {
+        const candidates = layout?.cards.filter((card) => card.sessionId === data?.currentSessionId) ?? []
+        const latest = candidates[candidates.length - 1]
+        if (latest?.kind === 'folder') return latest.members?.[latest.members.length - 1] ?? candidates.filter((card) => card.kind !== 'folder').slice(-1)[0] ?? latest
+        return latest ?? candidates[candidates.length - 1] ?? layout?.cards.slice(-1)[0] ?? null
+      })()
+      const fallbackNode = fallbackCard && fallbackCard.kind !== 'folder' ? fallbackCard : null
       const selectedNode = (selectedKey ? layout?.cards.find((card) => card.key === selectedKey) : null) ?? fallbackNode
       const effectiveSelectedKey = selectedNode?.key ?? null
 
@@ -3025,6 +3048,7 @@ window.__ModuleLoader__.load({
               ? h(
                   'div',
                   { className: 'tb-tree-section' },
+                  renderCheckpointDetail({ node: selectedNode, layout, t, act, busy, gitOff, currentSessionId: data.currentSessionId, onNote: openCardNote }),
                   TreeCanvas({
                     layout,
                     t,
@@ -3033,6 +3057,7 @@ window.__ModuleLoader__.load({
                     onOpen: openSessionByCard,
                     onBranch: branchFromCard,
                     onPrune: pruneFromCard,
+                    onRewind: (card, checkpoint) => act('rewind', checkpoint, null, card.sessionId),
                     onNote: openCardNote,
                     expanded: canvasExpanded,
                     onToggleExpand: () => setCanvasExpanded((value) => !value),
@@ -3060,7 +3085,6 @@ window.__ModuleLoader__.load({
                   h('div', { className: 'tb-canvas-hint' }, t('tree.panHint')),
                   h('div', { className: 'tb-canvas-hint' }, t('tree.dragHint')),
                   layout.truncated ? h('div', { className: 'tb-ws-hint' }, format(t('tree.truncated'), { count: MAX_TREE_TURNS })) : null,
-                  renderCheckpointDetail({ node: selectedNode, layout, t, act, busy, gitOff, currentSessionId: data.currentSessionId, onNote: openCardNote }),
                 )
               : h(
                   'div',

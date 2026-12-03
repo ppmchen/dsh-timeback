@@ -1259,3 +1259,67 @@ test('sticky editors auto-save when clicking outside and scope requests by sessi
   assert.equal(saved.body, '# auto saved')
   assert.equal(saved.sessionId, 'session-board', 'the save is scoped to the workspace')
 })
+
+test('canvas cards expose a direct rewind action', () => {
+  const { runtime, testApi } = loadPanel()
+  const checkpoint = { id: 'cp-1', turn: 1, phase: 'after', seq: 9, createdAt: 1, hasSnapshot: true, prompt: 'one', files: null, error: null }
+  const card = {
+    key: 'session-x:turn:1',
+    kind: 'turn',
+    label: 'T1',
+    sessionId: 'session-x',
+    sessionTitle: 'main',
+    lane: 0,
+    color: '#4d7cfe',
+    x: 10,
+    y: 20,
+    turn: 1,
+    prompt: 'one',
+    note: null,
+    checkpoints: [checkpoint],
+    onPath: true,
+    createdAt: 1,
+  }
+  const layout = { cards: [card], links: [], width: 500, height: 300, lanes: [], byId: new Map([['session-x', { title: 'main' }]]), currentKey: card.key, truncated: false }
+  const noop = () => {}
+  let rewound = null
+  const tree = renderComponent(runtime, testApi.TreeCanvas, {
+    layout,
+    t,
+    selectedKey: card.key,
+    onSelect: noop,
+    onOpen: noop,
+    onBranch: noop,
+    onPrune: noop,
+    onNote: noop,
+    onDragStart: noop,
+    onUnpackFolder: noop,
+    onRewind: (targetCard, targetCheckpoint) => {
+      rewound = { card: targetCard.key, checkpoint: targetCheckpoint.id }
+    },
+    dropTargetKey: null,
+    folding: null,
+    expandedFolderId: null,
+    onToggleFolder: noop,
+    onMemberDragStart: noop,
+    onResetLayout: noop,
+    autoPan: true,
+    panSpeed: 'normal',
+    onToggleAutoPan: noop,
+    onCyclePanSpeed: noop,
+    expanded: false,
+    onToggleExpand: noop,
+    suppressClickRef: { current: false },
+    viewportRef: { current: null },
+    worldRef: { current: null },
+    onPointerDown: noop,
+    onZoomIn: noop,
+    onZoomOut: noop,
+    onFit: noop,
+    zoom: 1,
+  }).tree
+  const button = elementsOf(tree).find((el) => String(el.props?.className || '') === 'tb-card-rewind')
+  assert.ok(button, 'rewind button rendered on the card')
+  button.props.onClick({ stopPropagation() {} })
+  assert.deepEqual(rewound, { card: card.key, checkpoint: checkpoint.id })
+})
