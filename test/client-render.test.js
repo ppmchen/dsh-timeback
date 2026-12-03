@@ -892,7 +892,7 @@ test('the global board page lists notes and creates a note', async () => {
   assert.ok(layoutSave, 'new sticky layout saved')
   assert.equal(layoutSave.canvas.notes['nt-new']?.color, '#7ad3ff', 'chosen colour becomes the sticky background')
 
-  assert.equal(runtime.hookCount, 41)
+  assert.equal(runtime.hookCount, 42)
 })
 
 test('cards show a Markdown note and the editor saves it', async () => {

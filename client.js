@@ -150,6 +150,7 @@ window.__ModuleLoader__.load({
         'board.drawOnStickyOn': '便签可画：开',
         'board.drawOnStickyOff': '便签可画：关',
         'board.drawOnStickyHint': '开启后画笔/图形可直接画在便签上；关闭则只画在方格纸背景。',
+        'board.drawOnStickyNotice': '便签可画当前为关：先在工具栏打开「便签可画：开」才能在便签上绘制。',
         'board.center': '自动调整',
         'board.zoomIn': '放大画布',
         'board.zoomOut': '缩小画布',
@@ -426,6 +427,7 @@ window.__ModuleLoader__.load({
         'board.drawOnStickyOn': 'Sticky drawing: on',
         'board.drawOnStickyOff': 'Sticky drawing: off',
         'board.drawOnStickyHint': 'When on, pen/shape tools draw directly on sticky notes; when off they only draw on the grid.',
+        'board.drawOnStickyNotice': 'Sticky drawing is off: turn on “Sticky drawing: on” in the toolbar before drawing on a sticky.',
         'board.center': 'Auto fit',
         'board.zoomIn': 'Zoom in',
         'board.zoomOut': 'Zoom out',
@@ -767,6 +769,7 @@ window.__ModuleLoader__.load({
 .tb-resize-handle.se{right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize}
 .tb-resize-handle.se:after{content:"";position:absolute;right:3px;bottom:3px;width:8px;height:8px;border-right:2px solid var(--dsw-alias-label-secondary,#9aa0a6);border-bottom:2px solid var(--dsw-alias-label-secondary,#9aa0a6);opacity:.55}
 .tb-board-testid{display:none}
+.tb-board-toast{position:absolute;top:88px;left:50%;transform:translateX(-50%);z-index:60;max-width:min(520px,86vw);padding:8px 14px;border-radius:999px;background:#f7f3e8;color:#3a3326;border:1px solid rgba(0,0,0,.12);box-shadow:0 8px 22px rgba(0,0,0,.28);font-size:12px;line-height:1.45;text-align:center;pointer-events:none}
 .tb-board-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 12px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.08))}
 .tb-tool{appearance:none;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));background:transparent;color:var(--dsw-alias-label-secondary,#9aa0a6);border-radius:6px;padding:3px 8px;font-size:11.5px;cursor:pointer;line-height:1.4}
 .tb-shape-wrap{position:relative;display:inline-flex}
@@ -929,7 +932,7 @@ window.__ModuleLoader__.load({
 .tb-md-line{display:block;font-size:10px;line-height:1.4;color:var(--dsw-alias-label-tertiary,#8a919c);margin-bottom:1px}
 .tb-md-empty{padding:12px;text-align:center;color:var(--dsw-alias-label-secondary,#9aa0a6);font-size:13px}
 @media (max-width: 760px){.tb-md-body{flex-direction:column}}
-.tb-board-panel{display:flex;flex-direction:column;height:100%;min-height:100%;width:100%;font-size:12.5px;color:var(--dsw-alias-label-primary,#e6e6e6);background:var(--dsw-alias-bg-base,#16181d)}
+.tb-board-panel{position:relative;display:flex;flex-direction:column;height:100%;min-height:100%;width:100%;font-size:12.5px;color:var(--dsw-alias-label-primary,#e6e6e6);background:var(--dsw-alias-bg-base,#16181d)}
 .tb-board-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));flex-wrap:wrap}
 .tb-board-title{font-weight:600;font-size:13.5px}
 .tb-board-sub{font-size:11px;color:var(--dsw-alias-label-secondary,#9aa0a6)}
@@ -5240,6 +5243,7 @@ window.__ModuleLoader__.load({
       const [textEditor, setTextEditor] = React.useState(null)
       const [windowEditor, setWindowEditor] = React.useState(null)
       const [insertMenu, setInsertMenu] = React.useState(false)
+      const [notice, setNotice] = React.useState(null)
       const [linkPreview, setLinkPreview] = React.useState(null)
       const [zoom, setZoom] = React.useState(1)
       const zoomRef = React.useRef(zoom)
@@ -6351,15 +6355,14 @@ window.__ModuleLoader__.load({
           return
         }
         if (noteId && !drawOnStickyRef.current) {
-          // Drawing on a sticky should never silently do nothing: turn the
-          // sticky-drawing option back on and start the stroke.
-          drawOnStickyRef.current = true
-          setDrawOnSticky(true)
-          try {
-            window.localStorage.setItem('dsh-timeback:board-draw-on-sticky', '1')
-          } catch {
-            // Storage can be disabled.
-          }
+          // Keep the user's "draw on stickies" choice off; explain why the
+          // stroke did not start with a small light toast instead.
+          event.preventDefault()
+          setSelected(noteId)
+          const message = t('board.drawOnStickyNotice')
+          setNotice(message)
+          window.setTimeout(() => setNotice((current) => (current === message ? null : current)), 3600)
+          return
         }
         event.preventDefault()
         const rect = (noteElement ?? stage).getBoundingClientRect()
@@ -6882,6 +6885,7 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'tb-btn', onClick: () => startCreate('doc') }, `+ ${t('board.newDoc')}`),
         ),
         toolbar,
+        notice ? h('div', { className: 'tb-board-toast', role: 'status' }, notice) : null,
         h('div', { className: 'tb-board-hint-wrap' }, h('span', { className: 'tb-ws-hint' }, `${t('board.stickyHint')} · ${t('board.panHint')}`)),
         state.error ? h('div', { className: 'tb-feedback err' }, format(t('board.error'), { error: state.error })) : null,
         h(
