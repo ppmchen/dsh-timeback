@@ -1300,6 +1300,14 @@ window.__ModuleLoader__.load({
       return next.length === folders.length && next.every((folder, index) => folder === folders[index]) ? folders : next
     }
 
+    /** A stable lane colour for one Session (order-independent). */
+    function stableSessionColor(sessionId) {
+      const value = String(sessionId ?? '')
+      let hash = 0
+      for (let index = 0; index < value.length; index += 1) hash = (hash * 31 + value.charCodeAt(index)) >>> 0
+      return LANE_COLORS[hash % LANE_COLORS.length]
+    }
+
     /**
      * Lay out branch cards left-to-right (turn chain) with one horizontal lane
      * per branch Session, fork edges from the parent turn card to the child's
@@ -1339,7 +1347,7 @@ window.__ModuleLoader__.load({
       }
       for (const session of sessions) {
         const lane = laneOf.get(session.sessionId) ?? 0
-        const color = LANE_COLORS[lane % LANE_COLORS.length]
+        const color = stableSessionColor(session.sessionId)
         const y = CANVAS_PAD + lane * (CARD_HEIGHT + CARD_GAP_Y)
         const onPath = currentPath.has(session.sessionId)
         const parent = session.parentSessionId ? byId.get(session.parentSessionId) : null
@@ -1477,10 +1485,13 @@ window.__ModuleLoader__.load({
         })
         for (const ordered of orderedCards) {
           const card = ordered.card
-          card.x = x
+          const naturalX = x
+          card.x = naturalX
           card.y = y
           pushCard(card)
-          x += CARD_WIDTH + CARD_GAP_X
+          // If the user dragged the previous card, keep the next new card after
+          // where it actually is instead of the old automatic slot.
+          x = Math.max(naturalX + CARD_WIDTH + CARD_GAP_X, card.x + CARD_WIDTH + CARD_GAP_X)
         }
         // Folders collapse member cards into one compact card until unpacked.
         if (Array.isArray(folders) && folders.length > 0 && sessionCards.length > 0) {
@@ -2336,7 +2347,7 @@ window.__ModuleLoader__.load({
               pruneCandidate,
             })
             if (action === 'prune' && result.childSessionId) openChild(result.childSessionId)
-            if (action === 'rewind') {
+            if (action === 'rewind' || action === 'prune') {
               try {
                 window.dispatchEvent(new CustomEvent('dsh-timeback:board-changed'))
               } catch {
@@ -4509,7 +4520,7 @@ window.__ModuleLoader__.load({
         } catch (error) {
           setState((previous) => ({ ...previous, loading: false, error: error?.message || String(error) }))
         }
-      }, [])
+      }, [boardSessionId])
 
       React.useEffect(() => {
         refresh()
@@ -5905,6 +5916,7 @@ window.__ModuleLoader__.load({
       window.__TIMEBACK_TEST__.domToMarkdown = domToMarkdown
       window.__TIMEBACK_TEST__.turnRows = turnRows
       window.__TIMEBACK_TEST__.mergeCardFolder = mergeCardFolder
+      window.__TIMEBACK_TEST__.stableSessionColor = stableSessionColor
       window.__TIMEBACK_TEST__.removeFolderMember = removeFolderMember
       window.__TIMEBACK_TEST__.layoutTree = layoutTree
       window.__TIMEBACK_TEST__.CanvasFolderCard = CanvasFolderCard

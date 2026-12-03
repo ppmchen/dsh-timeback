@@ -218,6 +218,46 @@ export class CheckpointRegistry {
   }
 
   /**
+   * Insert historical checkpoints at a specific position (used when a pruned
+   * branch inherits the kept part of the original conversation).
+   * @param sessionId - target session.
+   * @param checkpoints - checkpoint data; ids are regenerated.
+   * @param beforeId - insert before this checkpoint id (or append).
+   * @returns {Promise<object[]>} stored checkpoints.
+   */
+  async insertCheckpoints(sessionId, checkpoints, beforeId = null) {
+    await this.open()
+    const session = this.state.sessions[sessionId]
+    if (!session) throw new RegistryError(`未知会话：${sessionId}`, 'registry/session-unknown')
+    const stored = []
+    for (const checkpoint of Array.isArray(checkpoints) ? checkpoints : []) {
+      stored.push({
+        id: checkpoint.id ?? `cp-${this.uuid()}`,
+        turn: checkpoint.turn ?? null,
+        phase: checkpoint.phase ?? 'manual',
+        seq: Number.isSafeInteger(checkpoint.seq) ? checkpoint.seq : null,
+        createdAt: checkpoint.createdAt ?? this.now(),
+        label: checkpoint.label ?? null,
+        prompt: checkpoint.prompt ?? null,
+        snapshot: checkpoint.snapshot ?? null,
+        files: checkpoint.files ?? null,
+        note: normalizeNote(checkpoint.note),
+        boardVersion: Number.isSafeInteger(checkpoint.boardVersion) ? checkpoint.boardVersion : null,
+        error: checkpoint.error ?? null,
+      })
+    }
+    if (stored.length === 0) return []
+    const index = beforeId ? session.checkpoints.findIndex((checkpoint) => checkpoint.id === beforeId) : -1
+    if (index >= 0) session.checkpoints.splice(index, 0, ...stored)
+    else session.checkpoints.push(...stored)
+    const excess = session.checkpoints.length - this.maxCheckpoints
+    if (excess > 0) session.checkpoints.splice(0, excess)
+    session.updatedAt = this.now()
+    await this.flush()
+    return stored
+  }
+
+  /**
    * Save the free-text note shown on one checkpoint card.
    * @returns {Promise<object|undefined>} the updated checkpoint.
    */

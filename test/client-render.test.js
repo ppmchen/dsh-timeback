@@ -1330,3 +1330,16 @@ test('canvas cards expose a direct rewind action', () => {
   button.props.onClick({ stopPropagation() {} })
   assert.deepEqual(rewound, { card: card.key, checkpoint: checkpoint.id })
 })
+
+test('branch colours are stable and new cards follow a dragged tail', () => {
+  const { testApi } = loadPanel()
+  assert.equal(testApi.stableSessionColor('session-a'), testApi.stableSessionColor('session-a'))
+  assert.notEqual(testApi.stableSessionColor('session-a'), testApi.stableSessionColor('session-b'))
+  const turn = (id, number) => ({ id, turn: number, phase: 'after', seq: number * 10, createdAt: number, hasSnapshot: true, prompt: `t${number}`, files: null, error: null })
+  const session = baseSession({ sessionId: 'session-tail', recording: true, checkpoints: [turn('cp-1', 1), turn('cp-2', 2)] })
+  const layout = testApi.layoutTree([session], 'session-tail', { 'session-tail:turn:1': { x: 900, y: 40 } })
+  const first = layout.cards.find((card) => card.key === 'session-tail:turn:1')
+  const second = layout.cards.find((card) => card.key === 'session-tail:turn:2')
+  assert.equal(first.x, 900)
+  assert.ok(second.x > 900, 'new turn card is placed after the dragged tail card')
+})

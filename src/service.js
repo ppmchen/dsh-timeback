@@ -740,7 +740,7 @@ export class TimebackService {
         forkCheckpointId: checkpoint.id,
       })
       this.nameBranch(childSessionId, sessionId, checkpoint)
-      await this.registry.addCheckpoint(childSessionId, {
+      const inherited = await this.registry.addCheckpoint(childSessionId, {
         turn: checkpoint.turn,
         phase: 'inherited',
         seq: checkpoint.seq,
@@ -750,6 +750,27 @@ export class TimebackService {
         files: null,
         boardVersion: checkpoint.boardVersion ?? null,
       })
+      // A prune archives the source session; copy the kept part of its history
+      // into the replacement branch so "delete after" does not erase earlier
+      // turns from the timeback tree.
+      if (input.copyHistory === true) {
+        const kept = (entry) => {
+          if (entry.id === checkpoint.id || entry.phase === 'inherited') return false
+          if (Number.isInteger(entry.seq) && Number.isInteger(checkpoint.seq) && entry.seq < checkpoint.seq) return true
+          if (Number.isInteger(entry.turn) && Number.isInteger(checkpoint.turn) && entry.turn < checkpoint.turn) return true
+          // The first turn's before-checkpoint has a null seq (no boundary yet).
+          if (entry.turn === checkpoint.turn && entry.phase === 'before') return true
+          return false
+        }
+        const history = this.registry.checkpoints(sessionId).filter(kept)
+        if (history.length > 0) {
+          await this.registry.insertCheckpoints(
+            childSessionId,
+            history.map((entry) => ({ ...entry, id: undefined, lastEndSeq: entry.seq })),
+            inherited?.id,
+          )
+        }
+      }
     }
     let safety = null
     let restore = null
@@ -1102,7 +1123,7 @@ export class TimebackService {
       registeredChild.forkAtSeq === checkpoint.seq
     let rewind = null
     if (!childUsable) {
-      rewind = await this.rewind({ sessionId, checkpointId: checkpoint.id, mode })
+      rewind = await this.rewind({ sessionId, checkpointId: checkpoint.id, mode, copyHistory: true })
       childSessionId = rewind.childSessionId
     }
     // The truncated branch replaces the old session, so it should look like the

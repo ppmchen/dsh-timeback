@@ -203,6 +203,12 @@ test('prune truncates via a branch and archives the discarded session', async ()
   const child = registry.sessions['session-prune-child']
   assert.equal(child.parentSessionId, 'session-prune')
   assert.equal(child.forkAtSeq, afterTurn.seq)
+  // The kept part of the original history travels into the replacement branch;
+  // only the discarded turn 2 disappears.
+  const childTurns = child.checkpoints.map((checkpoint) => `${checkpoint.turn}:${checkpoint.phase}`)
+  assert.ok(childTurns.includes('1:before'), childTurns.join(','))
+  assert.ok(childTurns.includes('1:inherited'), 'the cut point is still marked as the branch start')
+  assert.equal(child.checkpoints.some((checkpoint) => checkpoint.turn === 2), false)
 
   // The archived parent must not leak into the truncated branch's payload: the
   // replacement is rendered as a plain root (no "branch · seq" chip).
