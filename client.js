@@ -1600,9 +1600,10 @@ window.__ModuleLoader__.load({
           sessionCards.push(card)
           cards.push(card)
         }
+        let laneY = y
         if (startCheckpoints.length > 0) {
           const prompt = startCheckpoints.find((checkpoint) => checkpoint.prompt)?.prompt ?? null
-          pushCard({
+          const startCard = {
             key: `${session.sessionId}:start`,
             kind: 'start',
             sessionId: session.sessionId,
@@ -1618,8 +1619,11 @@ window.__ModuleLoader__.load({
             checkpoints: startCheckpoints,
             onPath,
             createdAt: startCheckpoints[0]?.createdAt ?? null,
-          })
-          x += CARD_WIDTH + CARD_GAP_X
+          }
+          pushCard(startCard)
+          startCard.x = Math.max(x, startCard.x)
+          laneY = startCard.y
+          x = startCard.x + CARD_WIDTH + CARD_GAP_X
         }
         // Turn cards and turn-less manual cards are placed chronologically by
         // createdAt. A manual checkpoint created between two turns used to be
@@ -1688,11 +1692,14 @@ window.__ModuleLoader__.load({
           const card = ordered.card
           const naturalX = x
           card.x = naturalX
-          card.y = y
+          card.y = laneY
           pushCard(card)
-          // If the user dragged the previous card, keep the next new card after
-          // where it actually is instead of the old automatic slot.
-          x = Math.max(naturalX + CARD_WIDTH + CARD_GAP_X, card.x + CARD_WIDTH + CARD_GAP_X)
+          // Keep cards from overlapping, but follow the dragged card's actual
+          // position in both directions; next cards are placed after it rather
+          // than at the pre-drag slot.
+          card.x = Math.max(naturalX, card.x)
+          x = card.x + CARD_WIDTH + CARD_GAP_X
+          laneY = card.y
         }
         // Folders collapse member cards into one compact card until unpacked.
         if (Array.isArray(folders) && folders.length > 0 && sessionCards.length > 0) {
@@ -1761,11 +1768,14 @@ window.__ModuleLoader__.load({
             // than the old member slot; otherwise the link spans back to where
             // the folder used to be.
             let cursorX = null
+            let cursorY = remaining[0]?.y ?? y
             for (const card of remaining) {
               const override = cardOverrides[card.key]
               const hasOverride = Boolean(override && Number.isFinite(override.x) && Number.isFinite(override.y))
-              if (cursorX !== null && !hasOverride) card.x = Math.max(card.x, cursorX)
-              cursorX = Math.max(cursorX ?? -Infinity, card.x + CARD_WIDTH + CARD_GAP_X)
+              if (cursorX !== null) card.x = Math.max(card.x, cursorX)
+              if (!hasOverride) card.y = cursorY
+              cursorX = card.x + CARD_WIDTH + CARD_GAP_X
+              cursorY = card.y
             }
           }
         }

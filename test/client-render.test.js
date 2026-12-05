@@ -1902,3 +1902,68 @@ test('new cards follow a dragged folder card at the session tail', () => {
   assert.equal(folder.x, 900)
   assert.ok(third.x > 900, 'the new turn card follows the dragged folder position')
 })
+
+test('a newly generated turn follows a dragged ordinary tail card through the panel', () => {
+  const { runtime, Boundary, windowListeners } = loadPanel()
+  const boundary = new Boundary({ sessionId: 'session-tail-normal', t })
+  boundary.state = { error: null }
+  const Panel = boundary.render().type
+  const turn = (id, number) => ({
+    id,
+    turn: number,
+    phase: 'after',
+    seq: number * 10,
+    createdAt: number * 10,
+    label: null,
+    prompt: `t${number}`,
+    hasSnapshot: true,
+    snapshotCwd: '/home/kali/project',
+    files: null,
+    error: null,
+  })
+  const session = (checkpoints) => baseSession({ sessionId: 'session-tail-normal', title: 'tail', isCurrent: true, recording: true, checkpoints })
+  const data = fixture({
+    currentSessionId: 'session-tail-normal',
+    workspace: { ...fixture().workspace, enabled: true },
+    sessions: [session([turn('cp-1', 1), turn('cp-2', 2)])],
+  })
+  const first = renderComponent(runtime, Panel, { sessionId: 'session-tail-normal', t })
+  first.setters.get(0)({ loading: false, data, error: null })
+  const tree = renderComponent(runtime, Panel, { sessionId: 'session-tail-normal', t }).tree
+  const cards = elementsOf(tree).filter((el) => el.props?.['data-card-key'])
+  const tail = cards.find((card) => textOf(card).join(' ').includes('T2'))
+  assert.ok(tail, 'T2 tail card rendered')
+  tail.props.onPointerDown({
+    button: 0,
+    clientX: 100,
+    clientY: 100,
+    target: { closest: () => null },
+    preventDefault() {},
+    stopPropagation() {},
+  })
+  for (const handler of windowListeners.get('pointermove') ?? []) handler({ clientX: 900, clientY: 500 })
+  for (const handler of windowListeners.get('pointerup') ?? []) handler({})
+  const afterDrag = renderComponent(runtime, Panel, { sessionId: 'session-tail-normal', t }).tree
+  const draggedTail = elementsOf(afterDrag).find((el) => el.props?.['data-card-key'] && textOf(el).join(' ').includes('T2'))
+  assert.ok(draggedTail.props.style.left > 500, 'T2 was dragged right')
+  assert.ok(draggedTail.props.style.top > 100, 'T2 was dragged down')
+
+  const grown = fixture({
+    currentSessionId: 'session-tail-normal',
+    workspace: { ...fixture().workspace, enabled: true },
+    sessions: [session([turn('cp-1', 1), turn('cp-2', 2), turn('cp-3', 3)])],
+  })
+  first.setters.get(0)({ loading: false, data: grown, error: null })
+  const afterTurn = renderComponent(runtime, Panel, { sessionId: 'session-tail-normal', t }).tree
+  const third = elementsOf(afterTurn).find((el) => el.props?.['data-card-key'] && textOf(el).join(' ').includes('T3'))
+  assert.ok(third, 'new T3 card rendered')
+  assert.ok(
+    third.props.style.left > draggedTail.props.style.left,
+    `T3 (${third.props.style.left}) must be right of dragged T2 (${draggedTail.props.style.left})`,
+  )
+  assert.equal(
+    third.props.style.top,
+    draggedTail.props.style.top,
+    'T3 follows the dragged tail vertically as well',
+  )
+})
