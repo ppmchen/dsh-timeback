@@ -701,7 +701,7 @@ window.__ModuleLoader__.load({
 .tb-canvas-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.1));color:var(--dsw-alias-label-primary,#e6e6e6)}
 .tb-world{position:absolute;left:0;top:0;transform-origin:0 0}
 .tb-tree-doodles{position:absolute;left:0;top:0;overflow:visible;z-index:50}
-.tb-tree-doodles polyline{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.tb-tree-doodles polyline,.tb-tree-doodles path{fill:none;stroke-linecap:round;stroke-linejoin:round}
 .tb-world-links{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
 .tb-link{fill:none;stroke-width:1.6;opacity:.55}
 .tb-link.fork{stroke-width:2;opacity:.75}
@@ -2236,11 +2236,14 @@ window.__ModuleLoader__.load({
               },
             },
             ...(doodles ?? []).map((stroke, index) =>
-              h('polyline', {
+              h('path', {
                 key: `doodle-${index}`,
-                points: (stroke.points ?? []).map((point) => `${point[0]},${point[1]}`).join(' '),
+                d: smoothStrokePath(stroke.points),
+                fill: 'none',
                 stroke: stroke.color || '#ff5f56',
                 strokeWidth: stroke.width || 3,
+                strokeLinecap: 'round',
+                strokeLinejoin: 'round',
                 opacity: 0.9,
               }),
             ),
@@ -3096,21 +3099,32 @@ window.__ModuleLoader__.load({
         }
         const startPoint = toWorld(event)
         const stroke = { color: '#ff5f56', width: 3, points: [startPoint] }
-        let strokes = [...doodlesRef.current, stroke]
-        setDoodles(strokes)
+        let frame = 0
+        setDoodles([...doodlesRef.current, stroke])
         const move = (next) => {
-          const point = toWorld(next)
-          const last = stroke.points[stroke.points.length - 1]
-          if (last && Math.abs(last[0] - point[0]) + Math.abs(last[1] - point[1]) < 2) return
-          if (stroke.points.length >= 2000) return
-          stroke.points = [...stroke.points, point]
-          strokes = [...doodlesRef.current, stroke]
-          setDoodles(strokes)
+          const samples = typeof next.getCoalescedEvents === 'function' ? next.getCoalescedEvents() : [next]
+          for (const sample of samples.length > 0 ? samples : [next]) {
+            if (stroke.points.length >= 2000) break
+            const point = toWorld(sample)
+            const last = stroke.points[stroke.points.length - 1]
+            if (last && last[0] === point[0] && last[1] === point[1]) continue
+            stroke.points.push(point)
+          }
+          if (!frame) {
+            frame = window.requestAnimationFrame(() => {
+              frame = 0
+              setDoodles([...doodlesRef.current, stroke])
+            })
+          }
         }
         const finish = () => {
           window.removeEventListener('pointermove', move)
           window.removeEventListener('pointerup', finish)
           window.removeEventListener('pointercancel', finish)
+          if (frame) {
+            window.cancelAnimationFrame(frame)
+            frame = 0
+          }
           doodlesRef.current = [...doodlesRef.current.filter((item) => item !== stroke), stroke].slice(-200)
           storeDoodles(doodlesRef.current, true)
         }
@@ -4719,6 +4733,27 @@ window.__ModuleLoader__.load({
     }
 
     /** Render pen strokes and common shapes for one stroke layer. */
+    /** Smooth a freehand point list with Catmull-Rom -> cubic Bezier. */
+    function smoothStrokePath(points) {
+      const list = Array.isArray(points) ? points : []
+      if (list.length === 0) return ''
+      if (list.length === 1) return `M ${list[0][0]} ${list[0][1]} L ${list[0][0] + 0.1} ${list[0][1] + 0.1}`
+      if (list.length === 2) return `M ${list[0][0]} ${list[0][1]} L ${list[1][0]} ${list[1][1]}`
+      let d = `M ${list[0][0]} ${list[0][1]}`
+      for (let index = 0; index < list.length - 1; index += 1) {
+        const p0 = list[index - 1] ?? list[index]
+        const p1 = list[index]
+        const p2 = list[index + 1]
+        const p3 = list[index + 2] ?? p2
+        const cp1x = p1[0] + (p2[0] - p0[0]) / 6
+        const cp1y = p1[1] + (p2[1] - p0[1]) / 6
+        const cp2x = p2[0] - (p3[0] - p1[0]) / 6
+        const cp2y = p2[1] - (p3[1] - p1[1]) / 6
+        d += ` C ${cp1x.toFixed(2)} ${cp1y.toFixed(2)} ${cp2x.toFixed(2)} ${cp2y.toFixed(2)} ${p2[0]} ${p2[1]}`
+      }
+      return d
+    }
+
     function boardStrokeElements(strokes, keyPrefix) {
       return (strokes ?? []).map((stroke, index) => {
         const key = `${keyPrefix}-${index}`
@@ -4727,9 +4762,9 @@ window.__ModuleLoader__.load({
         const color = stroke.color
         const width = stroke.width
         if (kind === 'pen' || points.length < 2) {
-          return h('polyline', {
+          return h('path', {
             key,
-            points: points.map((point) => `${point[0]},${point[1]}`).join(' '),
+            d: smoothStrokePath(points),
             fill: 'none',
             stroke: color,
             strokeWidth: width,
@@ -4770,13 +4805,14 @@ window.__ModuleLoader__.load({
             h('polygon', { points: boardArrowHead(a, b, width), fill: color, stroke: 'none' }),
           )
         }
-        return h('polyline', {
+        return h('path', {
           key,
-          points: points.map((point) => `${point[0]},${point[1]}`).join(' '),
+          d: smoothStrokePath(points),
           fill: 'none',
           stroke: color,
           strokeWidth: width,
           strokeLinecap: 'round',
+          strokeLinejoin: 'round',
         })
       })
     }
@@ -6409,11 +6445,30 @@ window.__ModuleLoader__.load({
                 stroke.points[1] = point
               }
             } else {
-              const last = stroke.points[stroke.points.length - 1]
-              if (last && Math.abs(last[0] - point[0]) + Math.abs(last[1] - point[1]) < 2) return
-              if (stroke.points.length >= 800) return
-              stroke.points.push(point)
+              // Use every coalesced pointer sample and render at most once per
+              // animation frame. Cloning the whole board on every pointermove
+              // made fast strokes visibly chunky.
+              const scale = zoomScale()
+              const samples =
+                typeof event.getCoalescedEvents === 'function' ? event.getCoalescedEvents() : [event]
+              for (const sample of samples.length > 0 ? samples : [event]) {
+                if (stroke.points.length >= 800) break
+                const samplePoint = [
+                  Math.round((sample.clientX - current.rect.left) / scale),
+                  Math.round((sample.clientY - current.rect.top) / scale),
+                ]
+                const last = stroke.points[stroke.points.length - 1]
+                if (last && last[0] === samplePoint[0] && last[1] === samplePoint[1]) continue
+                stroke.points.push(samplePoint)
+              }
               current.lastWorld = [event.clientX, event.clientY]
+              if (!current.renderFrame) {
+                current.renderFrame = window.requestAnimationFrame(() => {
+                  current.renderFrame = 0
+                  setCanvas({ ...canvasRef.current })
+                })
+              }
+              return
             }
             const next = cloneBoardCanvas(canvasRef.current)
             if (current.layer === 'background') {
@@ -6436,6 +6491,10 @@ window.__ModuleLoader__.load({
           window.removeEventListener('pointercancel', finish)
           const current = gestureRef.current
           gestureRef.current = null
+          if (current && current.renderFrame) {
+            window.cancelAnimationFrame(current.renderFrame)
+            current.renderFrame = 0
+          }
           if (current && current.type === 'link') {
             setLinkPreview(null)
             const under = event ? layerAt(event) : null
@@ -7754,6 +7813,7 @@ window.__ModuleLoader__.load({
       window.__TIMEBACK_TEST__.renderMarkdown = renderMarkdown
       window.__TIMEBACK_TEST__.stripMarkdown = stripMarkdown
       window.__TIMEBACK_TEST__.boardEdgePath = boardEdgePath
+      window.__TIMEBACK_TEST__.smoothStrokePath = smoothStrokePath
       window.__TIMEBACK_TEST__.MarkdownEditor = MarkdownEditor
       window.__TIMEBACK_TEST__.WorkspacePathSelector = WorkspacePathSelector
       window.__TIMEBACK_TEST__.markdownToEditorHtml = markdownToEditorHtml
