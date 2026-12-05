@@ -94,7 +94,7 @@ window.__ModuleLoader__.load({
         'panel.acting': '执行中…',
         'panel.doneCheckpoint': '检查点已创建',
         'panel.doneRestore': '文件恢复完成：+{restored} / -{deleted}',
-        'panel.doneBranch': '新分支已创建',
+        'panel.doneBranch': '新分支已创建并切换',
         'panel.openBranch': '打开新分支',
         'panel.safetySaved': '安全快照已保存，可用它撤销本次恢复',
         'panel.undoRestore': '用安全快照恢复',
@@ -404,7 +404,7 @@ window.__ModuleLoader__.load({
         'panel.acting': 'Working…',
         'panel.doneCheckpoint': 'Checkpoint created',
         'panel.doneRestore': 'Files restored: +{restored} / -{deleted}',
-        'panel.doneBranch': 'Branch created',
+        'panel.doneBranch': 'Branch created; switched to it',
         'panel.openBranch': 'Open new branch',
         'panel.safetySaved': 'Safety snapshot saved; it can undo this restore',
         'panel.undoRestore': 'Restore the safety snapshot',
@@ -2763,7 +2763,10 @@ window.__ModuleLoader__.load({
               safetyCheckpointId: result.safetyCheckpointId,
               pruneCandidate,
             })
-            if (action === 'prune' && result.childSessionId) openChild(result.childSessionId)
+            // Rewinding must actually take the user to the truncated conversation.
+            // Keeping the old source Session in the main chat made the model
+            // still see every later turn even though the branch was created.
+            if ((action === 'prune' || action === 'rewind') && result.childSessionId) openChild(result.childSessionId)
             if (action === 'rewind' || action === 'prune') {
               try {
                 window.dispatchEvent(new CustomEvent('dsh-timeback:board-changed'))

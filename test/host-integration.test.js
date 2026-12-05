@@ -22,6 +22,7 @@ let tools
 let routes
 let session
 let childSession
+let lastForkRequest
 
 /** Build a fake Session object with the fields timeback reads. */
 function makeSession(id, cwd) {
@@ -127,6 +128,7 @@ before(async () => {
     subprocess: new FakeSubprocess(),
     sessionController: {
       async fork(request) {
+        lastForkRequest = request
         return { sessionId: 'session-child' }
       },
       async list() {
@@ -275,6 +277,7 @@ test('branch-and-files rewind forks the Session at the after-turn checkpoint and
   const after = state.sessions['session-test'].checkpoints.find((checkpoint) => checkpoint.phase === 'after')
   const result = await tools.get('timeback_rewind').execute({ checkpointId: after.id, name: 'Named branch' }, { agent: { session } })
   assert.equal(result.ok, true, JSON.stringify(result))
+  assert.equal(lastForkRequest.atSeq, after.seq, 'the child Session is forked exactly at the selected checkpoint boundary')
   assert.equal(result.childSessionId, 'session-child')
   assert.equal(await fs.readFile(path.join(workspaceDir, 'src', 'app.js'), 'utf8'), 'v2\n')
   assert.equal(await fs.readFile(path.join(workspaceDir, 'src', 'new.js'), 'utf8'), 'new\n')

@@ -610,6 +610,7 @@ test('cards support double-click jump and a quick branch action', async () => {
   assert.equal(body.sessionId, 'session-x')
   assert.equal(typeof body.checkpointId, 'string')
   assert.equal(body.name, '测试分支名')
+  assert.ok(opened.includes('child-session'), 'the panel switches to the rewound branch after creating it')
 
   // Cards also expose the destructive "delete after" action.
   assert.ok(cardText.includes('tree.prune'), 'cards expose the delete-after action')
