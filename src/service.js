@@ -980,6 +980,43 @@ export class TimebackService {
   }
 
   /**
+   * Copy the checkpoints before a prune cut into its replacement branch. Used
+   * both by a fresh prune (right after the fork) and when a truncated branch
+   * created by an earlier branch-only rewind is reused.
+   * @param sourceSessionId - session whose history is kept.
+   * @param childSessionId - replacement branch.
+   * @param checkpoint - cut checkpoint.
+   * @param beforeId - child inherited checkpoint to insert after.
+   * @returns {Promise<number>} number of copied checkpoints.
+   */
+  async copyKeptHistory(sourceSessionId, childSessionId, checkpoint, beforeId = null) {
+    const kept = (entry) => {
+      if (entry.id === checkpoint.id || entry.phase === 'inherited') return false
+      if (Number.isInteger(entry.seq) && Number.isInteger(checkpoint.seq) && entry.seq < checkpoint.seq) return true
+      if (Number.isInteger(entry.turn) && Number.isInteger(checkpoint.turn) && entry.turn < checkpoint.turn) return true
+      // The first turn's before-checkpoint has a null seq (no boundary yet).
+      if (entry.turn === checkpoint.turn && entry.phase === 'before') return true
+      return false
+    }
+    const existing = new Set(
+      this.registry.checkpoints(childSessionId).map((entry) => `${entry.turn ?? ''}:${entry.phase ?? ''}:${entry.seq ?? ''}`),
+    )
+    const history = this.registry
+      .checkpoints(sourceSessionId)
+      .filter(kept)
+      .filter((entry) => !existing.has(`${entry.turn ?? ''}:${entry.phase ?? ''}:${entry.seq ?? ''}`))
+    if (history.length === 0) return 0
+    const child = this.registry.checkpoints(childSessionId)
+    const inherited = beforeId ?? child.find((entry) => entry.phase === 'inherited' && entry.seq === checkpoint.seq)?.id ?? null
+    await this.registry.insertCheckpoints(
+      childSessionId,
+      history.map((entry) => ({ ...entry, id: undefined, lastEndSeq: entry.seq })),
+      inherited,
+    )
+    return history.length
+  }
+
+  /**
    * Fork the conversation at one checkpoint and/or restore its file snapshot.
    * @param input - source session, checkpoint id, and requested mode.
    * @returns branch session identity and restore facts.
@@ -1056,22 +1093,7 @@ export class TimebackService {
       // into the replacement branch so "delete after" does not erase earlier
       // turns from the timeback tree.
       if (input.copyHistory === true) {
-        const kept = (entry) => {
-          if (entry.id === checkpoint.id || entry.phase === 'inherited') return false
-          if (Number.isInteger(entry.seq) && Number.isInteger(checkpoint.seq) && entry.seq < checkpoint.seq) return true
-          if (Number.isInteger(entry.turn) && Number.isInteger(checkpoint.turn) && entry.turn < checkpoint.turn) return true
-          // The first turn's before-checkpoint has a null seq (no boundary yet).
-          if (entry.turn === checkpoint.turn && entry.phase === 'before') return true
-          return false
-        }
-        const history = this.registry.checkpoints(sessionId).filter(kept)
-        if (history.length > 0) {
-          await this.registry.insertCheckpoints(
-            childSessionId,
-            history.map((entry) => ({ ...entry, id: undefined, lastEndSeq: entry.seq })),
-            inherited?.id,
-          )
-        }
+        await this.copyKeptHistory(sessionId, childSessionId, checkpoint, inherited?.id)
       }
     }
     let safety = null
@@ -1531,6 +1553,23 @@ export class TimebackService {
         ignoreBranchIds: targets,
       })
       childSessionId = rewind.childSessionId
+    } else if (mode === 'branch-and-files') {
+      // The truncated branch already exists (for example it was created by a
+      // branch-only rewind). Reusing it must still restore files and the board;
+      // otherwise delete-after silently archives the old conversation with the
+      // later work tree intact.
+      rewind = await this.rewind({
+        sessionId,
+        checkpointId: checkpoint.id,
+        mode: 'files-only',
+        ignoreBranchIds: [...targets, childSessionId],
+      })
+    }
+    if (childUsable) {
+      // A branch-only rewind created the replacement with only its inherited
+      // checkpoint. Copy the kept history so the reused delete-after branch has
+      // the same tree records as a fresh prune.
+      await this.copyKeptHistory(sessionId, childSessionId, checkpoint)
     }
     // The truncated branch replaces the old session, so it should look like the
     // same conversation cut short rather than a differently named new branch.

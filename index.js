@@ -711,7 +711,7 @@ export function apply(ctx, rawConfig) {
     ctx.tools.register(
       tool(
         'timeback_rewind',
-        '回到某个 timeback 检查点：在检查点的对话位置创建一个新分支会话，并把工作区文件恢复成该检查点的快照。原来的会话与历史不会被删除，随时可以切回。',
+        '回到某个 timeback 检查点：在检查点的对话位置创建一个新分支会话，并把工作区文件恢复到该检查点。原会话与历史不会被删除，必要时可用返回的 childSessionId 切到新分支；注意工具调用不会自动切换当前会话。',
         {
           checkpointId: { type: 'string', description: 'timeback_tree 返回的检查点 id（cp-…）' },
           mode: {

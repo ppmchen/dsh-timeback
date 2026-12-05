@@ -265,6 +265,7 @@ test('files-only rewind restores the before-turn snapshot', async () => {
   assert.equal(result.ok, true, JSON.stringify(result))
   assert.equal(result.mode, 'files-only')
   assert.equal(result.childSessionId, null)
+  assert.equal(lastForkRequest, undefined, 'files-only must not fork a conversation branch')
   assert.equal(await fs.readFile(path.join(workspaceDir, 'src', 'app.js'), 'utf8'), 'v1\n')
   assert.equal(await fs.readFile(path.join(workspaceDir, 'README.md'), 'utf8'), 'readme\n')
   await assert.rejects(fs.stat(path.join(workspaceDir, 'src', 'new.js')), { code: 'ENOENT' })

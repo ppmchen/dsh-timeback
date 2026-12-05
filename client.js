@@ -96,6 +96,7 @@ window.__ModuleLoader__.load({
         'panel.doneRestore': '文件恢复完成：+{restored} / -{deleted}',
         'panel.doneBranch': '新分支已创建并切换',
         'panel.openBranch': '打开新分支',
+        'panel.openChildFailed': '分支已创建，但自动切换失败；请点击“打开新分支”',
         'panel.safetySaved': '安全快照已保存，可用它撤销本次恢复',
         'panel.scopedRestore': '已按当前会话的修改选择性回退，未覆盖其他分支的文件',
         'panel.scopedProtected': '保留了其他分支改过的 {count} 个文件',
@@ -412,6 +413,7 @@ window.__ModuleLoader__.load({
         'panel.doneRestore': 'Files restored: +{restored} / -{deleted}',
         'panel.doneBranch': 'Branch created; switched to it',
         'panel.openBranch': 'Open new branch',
+        'panel.openChildFailed': 'Branch created, but automatic switching failed; use “Open new branch”',
         'panel.safetySaved': 'Safety snapshot saved; it can undo this restore',
         'panel.scopedRestore': 'Restored only this session’s changes; files from other branches were kept',
         'panel.scopedProtected': 'Kept {count} file(s) changed by other branches',
@@ -2794,7 +2796,14 @@ window.__ModuleLoader__.load({
             // Rewinding must actually take the user to the truncated conversation.
             // Keeping the old source Session in the main chat made the model
             // still see every later turn even though the branch was created.
-            if ((action === 'prune' || action === 'rewind') && result.childSessionId) openChild(result.childSessionId)
+            if ((action === 'prune' || action === 'rewind') && result.childSessionId) {
+              const opened = await openChild(result.childSessionId)
+              if (!opened) {
+                setFeedback((current) =>
+                  current ? { ...current, tone: 'warn', text: `${current.text} · ${t('panel.openChildFailed')}` } : current,
+                )
+              }
+            }
             if (action === 'rewind' || action === 'prune') {
               try {
                 window.dispatchEvent(new CustomEvent('dsh-timeback:board-changed'))
@@ -2886,12 +2895,20 @@ window.__ModuleLoader__.load({
         return null
       }
 
-      const openChild = (childSessionId) => {
+      const openChild = async (childSessionId) => {
+        // The child was created on the Host; refresh the client Session catalog
+        // before navigating so uiWorkspace can resolve it immediately.
         try {
-          if (typeof openSessionBridge === 'function') openSessionBridge(childSessionId)
+          if (typeof sessionApi?.refresh === 'function') await sessionApi.refresh()
+        } catch {
+          // The branch still exists; opening may work without the refresh.
+        }
+        try {
+          if (typeof openSessionBridge === 'function') return openSessionBridge(childSessionId) !== false
         } catch {
           // Navigation is a convenience; the branch already exists.
         }
+        return false
       }
 
       /** Apply the current camera to the world layer. */
@@ -3599,9 +3616,15 @@ window.__ModuleLoader__.load({
           if (result && result.ok === false) {
             throw new Error(result.error?.message ? String(result.error.message) : JSON.stringify(result.error))
           }
-          if (branched) openChild(targetSessionId)
+          const opened = branched ? await openChild(targetSessionId) : true
           setChat(null)
-          setFeedback({ tone: 'ok', text: branched ? t('chat.branched') : t('chat.sent') })
+          setFeedback({
+            tone: opened ? 'ok' : 'warn',
+            text: branched
+              ? `${t('chat.branched')}${opened ? '' : ` · ${t('panel.openChildFailed')}`}`
+              : t('chat.sent'),
+            ...(opened ? {} : { childSessionId: targetSessionId }),
+          })
           setTick((value) => value + 1)
         } catch (error) {
           setChat((previous) =>
@@ -8229,8 +8252,10 @@ window.__ModuleLoader__.load({
         openSessionBridge = (sessionId) => {
           try {
             ctx.uiWorkspace.openSession(sessionId)
+            return true
           } catch (error) {
             console.warn('[timeback] openSession failed', error)
+            return false
           }
         }
         openPanelBridge = () => {

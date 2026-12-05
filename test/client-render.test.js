@@ -118,6 +118,7 @@ function loadPanel() {
   const requests = []
   const prompts = []
   let reloads = 0
+  let refreshes = 0
   const storage = new Map()
   const windowListeners = new Map()
   const sandbox = {
@@ -249,7 +250,9 @@ function loadPanel() {
         const reference = { ready: Promise.resolve(binding), binding, release() {} }
         return operation(reference)
       },
-      async refresh() {},
+      async refresh() {
+        refreshes += 1
+      },
     },
   })
   const paneSlots = slots.filter((entry) => entry.options.name === 'sidebar.right.pane.tab')
@@ -265,6 +268,7 @@ function loadPanel() {
     storage,
     windowListeners,
     reloads: () => reloads,
+    refreshes: () => refreshes,
     testApi: sandbox.window.__TIMEBACK_TEST__,
   }
 }
@@ -533,7 +537,7 @@ test('manual checkpoints between turns keep chronological card order', () => {
 })
 
 test('cards support double-click jump and a quick branch action', async () => {
-  const { runtime, Boundary, opened, requests } = loadPanel()
+  const { runtime, Boundary, opened, requests, refreshes } = loadPanel()
   const boundary = new Boundary({ sessionId: 'session-y', t })
   boundary.state = { error: null }
   const Panel = boundary.render().type
@@ -611,6 +615,7 @@ test('cards support double-click jump and a quick branch action', async () => {
   assert.equal(typeof body.checkpointId, 'string')
   assert.equal(body.name, '测试分支名')
   assert.ok(opened.includes('child-session'), 'the panel switches to the rewound branch after creating it')
+  assert.ok(refreshes() > 0, 'the client Session catalog is refreshed before opening the new branch')
 
   // Cards also expose the destructive "delete after" action.
   assert.ok(cardText.includes('tree.prune'), 'cards expose the delete-after action')

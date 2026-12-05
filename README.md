@@ -149,7 +149,9 @@ result banner also offers **删除旧会话之后的记录**. Both perform the s
 transaction:
 
 1. fork a new branch at the selected checkpoint (and restore its file snapshot,
-   unless branch-only was requested);
+   unless branch-only was requested); if a truncated branch at that same cut
+   already exists, it is reused: files/board are still restored and the kept
+   history is copied into it, but no second fork is created;
 2. archive the old session, plus every branch that was forked *after* that
    checkpoint and all of their descendants;
 3. hide archived sessions from the map.
@@ -385,7 +387,7 @@ lock error after reloading, remove leftover `*.lock` files under
 
 ## Verification status
 
-- Host + client tests (89 cases, `npm test`) cover snapshot/restore semantics
+- Host + client tests (90 cases, `npm test`) cover snapshot/restore semantics
   (add/edit/delete/symlink/mode, delete-extra policy, nested repositories,
   file↔directory collisions, refusal to delete untracked content blocking a
   restore, excludes, missing trees), registry persistence/trimming, and a
