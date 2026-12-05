@@ -62,6 +62,11 @@ window.__ModuleLoader__.load({
         'panel.confirmRewind': '将创建新分支并恢复工作区到：{who}\n\n{warning}\n\n确定继续？',
         'panel.confirmFiles': '将把工作区文件恢复为：{who}\n\n{warning}\n\n确定继续？',
         'panel.branchNamePrompt': '输入新分支会话的名称：',
+        'panel.branchNameTitle': '新分支名称',
+        'panel.confirm': '确定',
+        'panel.cancel': '取消',
+        'panel.close': '关闭',
+        'panel.branchNameHint': '输入新分支会话的名称；留空则使用默认名称。',
         'panel.confirmBranchOnly': '将在该检查点创建新分支，不修改工作区文件：{who}\n\n确定继续？',
         'panel.confirmCheckpoint': '将记录当前对话位置与工作区快照。确定继续？',
         'panel.deleteWarning': '快照之后新增的文件会被删除，之后修改的文件会被覆盖。回退前会自动保存安全快照，可用它撤销本次恢复。',
@@ -339,6 +344,11 @@ window.__ModuleLoader__.load({
         'panel.confirmRewind': 'Create a new branch and restore the workspace to: {who}\n\n{warning}\n\nContinue?',
         'panel.confirmFiles': 'Restore workspace files to: {who}\n\n{warning}\n\nContinue?',
         'panel.branchNamePrompt': 'Name for the new branch session:',
+        'panel.branchNameTitle': 'New branch name',
+        'panel.confirm': 'Confirm',
+        'panel.cancel': 'Cancel',
+        'panel.close': 'Close',
+        'panel.branchNameHint': 'Name the new branch session; leave blank to use the default.',
         'panel.confirmBranchOnly': 'Create a new branch at this checkpoint without touching files: {who}\n\nContinue?',
         'panel.confirmCheckpoint': 'Record the current conversation position and a workspace snapshot?',
         'panel.deleteWarning': 'Files created after the snapshot are deleted and files changed later are overwritten. A safety snapshot is taken first; it can undo this restore.',
@@ -745,6 +755,7 @@ window.__ModuleLoader__.load({
 .tb-card-editnote.has{color:var(--tb-color,#4d7cfe);border-color:color-mix(in srgb, var(--tb-color,#4d7cfe) 50%, transparent)}
 .tb-overlay{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.35);display:flex;justify-content:flex-end;align-items:stretch}
 .tb-overlay.center{justify-content:center;align-items:center;padding:16px}
+.tb-branch-dialog{width:min(470px,92vw);height:auto;display:flex;flex-direction:column;gap:8px}
 .tb-chat-dialog{width:min(640px,94vw);height:min(680px,88vh);display:flex;flex-direction:column;gap:8px}
 .tb-chat-messages{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:2px 2px 4px}
 .tb-chat-msg{border-radius:8px;padding:7px 9px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));background:var(--dsw-alias-bg-base,#1b1d22)}
@@ -2489,6 +2500,7 @@ window.__ModuleLoader__.load({
       panSpeedRef.current = panSpeed
       const [noteEditor, setNoteEditor] = React.useState(null)
       const [chat, setChat] = React.useState(null)
+      const [branchPrompt, setBranchPrompt] = React.useState(null)
       const viewportRef = React.useRef(null)
       const worldRef = React.useRef(null)
       const cameraRef = React.useRef({ x: 0, y: 0, scale: 1 })
@@ -2580,27 +2592,10 @@ window.__ModuleLoader__.load({
         return ''
       }
 
-      const act = async (action, checkpoint, mode, targetSessionId, existingChildSessionId) => {
+      const runAct = async (action, checkpoint, mode, targetSessionId, existingChildSessionId, branchName = '') => {
         const data = state.data
         if (!data || data.currentSessionId !== sessionId) return
         const actionSessionId = targetSessionId || sessionId
-        const who = checkpoint ? checkpointName(checkpoint, t) : ''
-        let message
-        if (action === 'checkpoint') message = t('panel.confirmCheckpoint')
-        else if (action === 'prune') message = format(t('panel.confirmPrune'), { who })
-        else if (mode === 'branch-only') message = format(t('panel.confirmBranchOnly'), { who })
-        else if (action === 'restore-files') message = format(t('panel.confirmFiles'), { who, warning: t('panel.deleteWarning') })
-        else message = format(t('panel.confirmRewind'), { who, warning: t('panel.deleteWarning') })
-        if (!window.confirm(message)) return
-        let branchName = ''
-        if (action === 'rewind' && mode !== 'files-only') {
-          const source = (data.sessions ?? []).find((entry) => entry.sessionId === actionSessionId)
-          const suffix = Number.isInteger(checkpoint?.turn) ? ` · T${checkpoint.turn}` : ''
-          const fallbackName = `${source?.title || t('panel.branch')} · ${t('panel.branch')}${suffix}`
-          const entered = window.prompt(t('panel.branchNamePrompt'), fallbackName)
-          if (entered === null) return
-          branchName = (entered || '').trim() || fallbackName
-        }
         const busyKey = checkpoint ? checkpoint.id : action
         setBusy(busyKey)
         busyRef.current = busyKey
@@ -2677,6 +2672,44 @@ window.__ModuleLoader__.load({
           setBusy('')
           busyRef.current = ''
         }
+      }
+
+      const act = async (action, checkpoint, mode, targetSessionId, existingChildSessionId) => {
+        const data = state.data
+        if (!data || data.currentSessionId !== sessionId) return
+        const actionSessionId = targetSessionId || sessionId
+        const who = checkpoint ? checkpointName(checkpoint, t) : ''
+        let message
+        if (action === 'checkpoint') message = t('panel.confirmCheckpoint')
+        else if (action === 'prune') message = format(t('panel.confirmPrune'), { who })
+        else if (mode === 'branch-only') message = format(t('panel.confirmBranchOnly'), { who })
+        else if (action === 'restore-files') message = format(t('panel.confirmFiles'), { who, warning: t('panel.deleteWarning') })
+        else message = format(t('panel.confirmRewind'), { who, warning: t('panel.deleteWarning') })
+        if (!window.confirm(message)) return
+        if (action === 'rewind' && mode !== 'files-only') {
+          const source = (data.sessions ?? []).find((entry) => entry.sessionId === actionSessionId)
+          const suffix = Number.isInteger(checkpoint?.turn) ? ` · T${checkpoint.turn}` : ''
+          const fallbackName = `${source?.title || t('panel.branch')} · ${t('panel.branch')}${suffix}`
+          setBranchPrompt({
+            action,
+            checkpoint,
+            mode,
+            targetSessionId,
+            existingChildSessionId,
+            defaultName: fallbackName,
+            name: fallbackName,
+          })
+          return
+        }
+        await runAct(action, checkpoint, mode, targetSessionId, existingChildSessionId, '')
+      }
+
+      const confirmBranchPrompt = async () => {
+        const prompt = branchPrompt
+        if (!prompt) return
+        setBranchPrompt(null)
+        const name = String(prompt.name ?? '').trim() || prompt.defaultName
+        await runAct(prompt.action, prompt.checkpoint, prompt.mode, prompt.targetSessionId, prompt.existingChildSessionId, name)
       }
 
       const toggleWorkspace = async (enabled, explicitCwd) => {
@@ -3804,6 +3837,52 @@ window.__ModuleLoader__.load({
                       chat.sending ? t('panel.acting') : t('chat.send'),
                     ),
                   ),
+                ),
+              ),
+            )
+          : null,
+        branchPrompt
+          ? h(
+              'div',
+              { className: 'tb-overlay center', onClick: () => setBranchPrompt(null) },
+              h(
+                'div',
+                {
+                  className: 'tb-note-dialog tb-branch-dialog',
+                  role: 'dialog',
+                  'aria-modal': true,
+                  onClick: (event) => event.stopPropagation(),
+                },
+                h(
+                  'div',
+                  { className: 'tb-detail-head' },
+                  h('span', { className: 'tb-detail-title' }, t('panel.branchNameTitle')),
+                  h('span', { style: { flex: 1 } }),
+                  h('button', { type: 'button', className: 'tb-btn', onClick: () => setBranchPrompt(null) }, t('panel.close')),
+                ),
+                h('div', { className: 'tb-ws-hint' }, t('panel.branchNameHint')),
+                h('input', {
+                  value: branchPrompt.name ?? '',
+                  autoFocus: true,
+                  placeholder: branchPrompt.defaultName,
+                  onChange: (event) =>
+                    setBranchPrompt((current) => (current ? { ...current, name: event.target.value } : current)),
+                  onKeyDown: (event) => {
+                    event.stopPropagation()
+                    if (event.key === 'Enter') {
+                      event.preventDefault()
+                      confirmBranchPrompt()
+                    } else if (event.key === 'Escape') {
+                      event.preventDefault()
+                      setBranchPrompt(null)
+                    }
+                  },
+                }),
+                h(
+                  'div',
+                  { className: 'tb-note-actions' },
+                  h('button', { type: 'button', className: 'tb-btn', onClick: () => setBranchPrompt(null) }, t('panel.cancel')),
+                  h('button', { type: 'button', className: 'tb-btn primary', onClick: confirmBranchPrompt }, t('panel.confirm')),
                 ),
               ),
             )

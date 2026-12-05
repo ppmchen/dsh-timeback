@@ -355,7 +355,7 @@ test('panel renders the loading state, empty checkpoints, and a populated tree',
   assert.ok(!loadedText.includes('Panel render failed'))
 
   // 4. Hook order stays stable across renders (React would throw otherwise).
-  assert.equal(runtime.hookCount, 47)
+  assert.equal(runtime.hookCount, 48)
 })
 
 test('branch structure renders as a node-link tree with lanes and fork edges', () => {
@@ -565,6 +565,17 @@ test('cards support double-click jump and a quick branch action', async () => {
   branchButton.props.onClick({
     stopPropagation() {},
   })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(requests.filter((entry) => String(entry.url).includes('/api/action')).length, 0, 'no action before the branch name is confirmed')
+  const promptTree = renderComponent(runtime, Panel, { sessionId: 'session-y', t }).tree
+  const nameInput = elementsOf(promptTree).find((el) => el.type === 'input' && String(el.props?.value || '').includes('branch'))
+  assert.ok(nameInput, 'in-app branch name prompt rendered')
+  nameInput.props.onChange({ target: { value: '测试分支名' } })
+  const confirmButton = elementsOf(renderComponent(runtime, Panel, { sessionId: 'session-y', t }).tree).find(
+    (el) => el.type === 'button' && textOf(el).join(' ').includes('panel.confirm'),
+  )
+  assert.ok(confirmButton, 'branch name confirm button rendered')
+  await confirmButton.props.onClick()
   await new Promise((resolve) => setTimeout(resolve, 0))
   const actionRequest = requests.find((entry) => String(entry.url).includes('/api/action'))
   assert.ok(actionRequest, 'branch action posts to the Host route')
