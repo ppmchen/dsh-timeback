@@ -113,7 +113,7 @@ desktop app):
 ```bash
 # From npm (published: https://www.npmjs.com/package/dsh-timeback)
 dsh plugin --profile web add dsh-timeback
-dsh plugin --profile web add dsh-timeback@0.7.8   # pin a release
+dsh plugin --profile web add dsh-timeback@0.7.9   # pin a release
 
 # Straight from GitHub (no npm release needed)
 dsh plugin --profile web add github:<owner>/dsh-timeback
