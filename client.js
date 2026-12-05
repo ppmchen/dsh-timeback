@@ -5863,17 +5863,18 @@ window.__ModuleLoader__.load({
 
       const startAddText = () => {
         const [cx, cy] = viewportStageCenter()
-        setTextEditor({ id: '', text: '', color: '#e6e6e6', fontSize: 18, x: Math.max(0, cx - 160), y: Math.max(0, cy - 24), width: 320 })
+        setTextEditor({ id: '', text: '', color: '#e6e6e6', fontSize: 18, x: Math.max(0, cx - 160), y: Math.max(0, cy - 24), width: 320, busy: false, error: null })
       }
 
       const startEditText = (item) => {
         if (!item) return
-        setTextEditor({ ...item })
+        setTextEditor({ ...item, busy: false, error: null })
       }
 
       const saveText = async () => {
         const editor = textEditor
-        if (!editor) return
+        if (!editor || editor.busy) return
+        setTextEditor((current) => (current ? { ...current, busy: true, error: null } : current))
         const text = String(editor.text ?? '').trim()
         if (text === '') {
           if (editor.id) await deleteText(editor.id)
@@ -5896,7 +5897,7 @@ window.__ModuleLoader__.load({
         try {
           await saveCanvasNow(next)
         } catch (error) {
-          setTextEditor({ ...editor, error: error?.message || String(error) })
+          setTextEditor({ ...editor, busy: false, error: error?.message || String(error) })
           return
         }
         setSelected(id)
@@ -5906,7 +5907,7 @@ window.__ModuleLoader__.load({
       /** Outside-click close for the text editor: save non-empty text like stickies. */
       const dismissTextSaving = () => {
         const editor = textEditor
-        if (!editor) return
+        if (!editor || editor.busy) return
         if (String(editor.text ?? '').trim() === '') {
           setTextEditor(null)
           return
@@ -6051,10 +6052,11 @@ window.__ModuleLoader__.load({
 
       const saveWindow = async () => {
         const editor = windowEditor
-        if (!editor) return
+        if (!editor || editor.busy) return
+        setWindowEditor((current) => (current ? { ...current, busy: true, error: null } : current))
         const title = String(editor.title ?? '').trim() || (editor.kind === 'table' ? '表格' : '图片')
         if (editor.kind === 'image' && !editor.src) {
-          setWindowEditor({ ...editor, error: '请先选择图片' })
+          setWindowEditor({ ...editor, busy: false, error: '请先选择图片' })
           return
         }
         let rows = editor.rows
@@ -6090,7 +6092,7 @@ window.__ModuleLoader__.load({
       /** Outside-click close for the window editor: save valid content. */
       const dismissWindowSaving = () => {
         const editor = windowEditor
-        if (!editor) return
+        if (!editor || editor.busy) return
         if (editor.kind === 'image' && !editor.src) {
           setWindowEditor(null)
           return
@@ -7570,8 +7572,8 @@ window.__ModuleLoader__.load({
                 h(
                   'div',
                   { className: 'tb-note-actions' },
-                  h('button', { type: 'button', className: 'tb-btn', onClick: () => setTextEditor(null) }, t('board.cancel')),
-                  h('button', { type: 'button', className: 'tb-btn primary', onClick: saveText }, t('board.save')),
+                  h('button', { type: 'button', className: 'tb-btn', disabled: textEditor.busy === true, onClick: () => setTextEditor(null) }, t('board.cancel')),
+                  h('button', { type: 'button', className: 'tb-btn primary', disabled: textEditor.busy === true, onClick: saveText }, t('board.save')),
                 ),
               ),
             )
@@ -7736,8 +7738,8 @@ window.__ModuleLoader__.load({
                 h(
                   'div',
                   { className: 'tb-note-actions' },
-                  h('button', { type: 'button', className: 'tb-btn', onClick: () => setWindowEditor(null) }, t('board.cancel')),
-                  h('button', { type: 'button', className: 'tb-btn primary', onClick: saveWindow }, t('board.save')),
+                  h('button', { type: 'button', className: 'tb-btn', disabled: windowEditor.busy === true, onClick: () => setWindowEditor(null) }, t('board.cancel')),
+                  h('button', { type: 'button', className: 'tb-btn primary', disabled: windowEditor.busy === true, onClick: saveWindow }, t('board.save')),
                 ),
               ),
             )
