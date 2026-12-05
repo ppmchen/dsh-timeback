@@ -1849,7 +1849,7 @@ test('panel and board effects execute without out-of-scope references', () => {
   assert.doesNotThrow(() => boardRuntime.runEffects(), 'board effects must not reference out-of-scope state')
 })
 
-test('the workspace constraints section lists and adds constraints', async () => {
+test('the constraints section lists workspace and session constraints and adds both', async () => {
   const { runtime, Boundary, requests } = loadPanel()
   const boundary = new Boundary({ sessionId: 'session-x', t })
   boundary.state = { error: null }
@@ -1858,13 +1858,15 @@ test('the workspace constraints section lists and adds constraints', async () =>
     currentSessionId: 'session-x',
     workspace: { ...fixture().workspace, enabled: true },
     constraints: [{ id: 'wc-1', text: '所有实验必须打印日志', createdAt: 1, updatedAt: 2 }],
+    sessionConstraints: [{ id: 'ws-1', text: '本会话不要改入口文件', createdAt: 1, updatedAt: 2 }],
   })
   const first = renderComponent(runtime, Panel, { sessionId: 'session-x', t })
   first.setters.get(0)({ loading: false, data, error: null })
   const tree = renderComponent(runtime, Panel, { sessionId: 'session-x', t }).tree
   assert.ok(textOf(tree).join(' ').includes('所有实验必须打印日志'), 'existing constraint rendered')
   assert.ok(textOf(tree).join(' ').includes('panel.constraintsTitle'), 'constraints section rendered')
-  const add = elementsOf(tree).find((el) => el.type === 'button' && textOf(el).join(' ').includes('panel.addConstraint'))
+  assert.ok(textOf(tree).join(' ').includes('本会话不要改入口文件'), 'session constraint rendered')
+  const add = elementsOf(tree).find((el) => el.type === 'button' && textOf(el).join(' ').includes('panel.addWorkspaceConstraint'))
   assert.ok(add, 'add constraint button rendered')
   add.props.onClick()
   const editing = renderComponent(runtime, Panel, { sessionId: 'session-x', t }).tree
@@ -1887,6 +1889,31 @@ test('the workspace constraints section lists and adds constraints', async () =>
   const action = bodies.find((body) => body?.action === 'constraint-add')
   assert.ok(action, 'constraint-add posted to the Host')
   assert.equal(action.text, '不要修改 secret.txt')
+  assert.equal(action.scope, 'workspace')
+
+  const addSession = elementsOf(renderComponent(runtime, Panel, { sessionId: 'session-x', t }).tree).find(
+    (el) => el.type === 'button' && textOf(el).join(' ').includes('panel.addSessionConstraint'),
+  )
+  assert.ok(addSession, 'add session constraint button rendered')
+  addSession.props.onClick()
+  const sessionEditing = renderComponent(runtime, Panel, { sessionId: 'session-x', t }).tree
+  const sessionTextarea = elementsOf(sessionEditing).find((el) => el.type === 'textarea' && String(el.props?.className || '') === 'tb-text-input')
+  assert.ok(sessionTextarea, 'session constraint editor opened')
+  sessionTextarea.props.onChange({ target: { value: '仅本会话打印详细日志' } })
+  const sessionSave = elementsOf(renderComponent(runtime, Panel, { sessionId: 'session-x', t }).tree).find(
+    (el) => el.type === 'button' && textOf(el).join(' ').includes('panel.save'),
+  )
+  await sessionSave.props.onClick()
+  await new Promise((resolve) => setImmediate(resolve))
+  const sessionAction = requests
+    .map((entry) => {
+      try { return JSON.parse(entry.options.body) } catch { return null }
+    })
+    .filter(Boolean)
+    .filter((body) => body.action === 'constraint-add')
+    .at(-1)
+  assert.equal(sessionAction.scope, 'session', 'session constraint uses session scope')
+  assert.equal(sessionAction.text, '仅本会话打印详细日志')
 })
 
 test('new cards follow a dragged folder card at the session tail', () => {

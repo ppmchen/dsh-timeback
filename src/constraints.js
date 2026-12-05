@@ -45,7 +45,7 @@ export class ConstraintsStore {
         this.state = normalizeState(parsed)
       } catch (error) {
         if (error?.code !== 'ENOENT') this.logger?.warn?.(`timeback: constraints load failed: ${error?.message ?? error}`)
-        this.state = { version: 1, workspaces: {} }
+        this.state = emptyState()
       }
     })()
     try {
@@ -58,9 +58,12 @@ export class ConstraintsStore {
   async mutate(operation) {
     await this.open()
     const run = async () => {
-      const draft = { version: 1, workspaces: {} }
+      const draft = emptyState()
       for (const [key, list] of Object.entries(this.state.workspaces)) {
         draft.workspaces[key] = list.map((entry) => ({ ...entry }))
+      }
+      for (const [key, list] of Object.entries(this.state.sessions)) {
+        draft.sessions[key] = list.map((entry) => ({ ...entry }))
       }
       const result = operation(draft)
       await this.flush(draft)
@@ -96,6 +99,53 @@ export class ConstraintsStore {
       workspace,
       constraints: list.map((entry) => ({ ...entry })),
     }))
+  }
+
+  /** Constraints attached directly to one Session id. */
+  async listSession(sessionId) {
+    await this.open()
+    return (this.state.sessions[sessionId] ?? []).map((entry) => ({ ...entry }))
+  }
+
+  /** Add one constraint to a Session. */
+  async addSession(sessionId, text) {
+    const body = String(text ?? '').trim()
+    if (body === '') throw new ConstraintsError('约束内容不能为空', 'timeback/constraint-empty')
+    return this.mutate((state) => {
+      const list = state.sessions[sessionId] ?? []
+      if (list.length >= MAX_CONSTRAINTS) {
+        throw new ConstraintsError(`每个会话最多 ${MAX_CONSTRAINTS} 条约束`, 'timeback/constraint-limit')
+      }
+      const now = Date.now()
+      const entry = { id: `ws-${randomUUID()}`, text: body.slice(0, MAX_TEXT), createdAt: now, updatedAt: now }
+      state.sessions[sessionId] = [...list, entry]
+      return { ...entry }
+    })
+  }
+
+  /** Update one Session constraint by id. */
+  async updateSessionConstraint(sessionId, id, text) {
+    const body = String(text ?? '').trim()
+    if (body === '') throw new ConstraintsError('约束内容不能为空', 'timeback/constraint-empty')
+    return this.mutate((state) => {
+      const list = state.sessions[sessionId] ?? []
+      const entry = list.find((candidate) => candidate.id === String(id))
+      if (!entry) throw new ConstraintsError('找不到该会话约束', 'timeback/constraint-unknown')
+      entry.text = body.slice(0, MAX_TEXT)
+      entry.updatedAt = Date.now()
+      return { ...entry }
+    })
+  }
+
+  /** Remove one Session constraint by id. */
+  async removeSession(sessionId, id) {
+    return this.mutate((state) => {
+      const list = state.sessions[sessionId] ?? []
+      const entry = list.find((candidate) => candidate.id === String(id))
+      if (!entry) throw new ConstraintsError('找不到该会话约束', 'timeback/constraint-unknown')
+      state.sessions[sessionId] = list.filter((candidate) => candidate.id !== entry.id)
+      return { ...entry }
+    })
   }
 
   /** Add one constraint to a workspace. */
@@ -145,26 +195,43 @@ export class ConstraintsStore {
   }
 }
 
+function emptyState() {
+  return { version: 1, workspaces: {}, sessions: {} }
+}
+
+function normalizeList(list, prefix) {
+  const entries = []
+  for (const raw of (Array.isArray(list) ? list : []).slice(0, MAX_CONSTRAINTS)) {
+    if (!raw || typeof raw !== 'object') continue
+    const text = String(raw.text ?? '').trim()
+    if (text === '') continue
+    entries.push({
+      id: typeof raw.id === 'string' && raw.id !== '' ? raw.id : `${prefix}-${randomUUID()}`,
+      text: text.slice(0, MAX_TEXT),
+      createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : Date.now(),
+      updatedAt: Number.isFinite(raw.updatedAt) ? raw.updatedAt : Date.now(),
+    })
+  }
+  return entries
+}
+
 function normalizeState(value) {
   const state = value && typeof value === 'object' ? value : {}
   const workspaces = {}
+  const sessions = {}
   if (state.workspaces && typeof state.workspaces === 'object' && !Array.isArray(state.workspaces)) {
     for (const [workspace, list] of Object.entries(state.workspaces)) {
-      if (typeof workspace !== 'string' || workspace === '' || !Array.isArray(list)) continue
-      const entries = []
-      for (const raw of list.slice(0, MAX_CONSTRAINTS)) {
-        if (!raw || typeof raw !== 'object') continue
-        const text = String(raw.text ?? '').trim()
-        if (text === '') continue
-        entries.push({
-          id: typeof raw.id === 'string' && raw.id !== '' ? raw.id : `wc-${randomUUID()}`,
-          text: text.slice(0, MAX_TEXT),
-          createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : Date.now(),
-          updatedAt: Number.isFinite(raw.updatedAt) ? raw.updatedAt : Date.now(),
-        })
-      }
+      if (typeof workspace !== 'string' || workspace === '') continue
+      const entries = normalizeList(list, 'wc')
       if (entries.length > 0) workspaces[workspace] = entries
     }
   }
-  return { version: 1, workspaces }
+  if (state.sessions && typeof state.sessions === 'object' && !Array.isArray(state.sessions)) {
+    for (const [sessionId, list] of Object.entries(state.sessions)) {
+      if (typeof sessionId !== 'string' || sessionId === '') continue
+      const entries = normalizeList(list, 'ws')
+      if (entries.length > 0) sessions[sessionId] = entries
+    }
+  }
+  return { version: 1, workspaces, sessions }
 }

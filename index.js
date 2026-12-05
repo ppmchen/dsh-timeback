@@ -268,20 +268,30 @@ export function apply(ctx, rawConfig) {
     if (decision.kind === 'reject') return decision
     try {
       payload.signal?.throwIfAborted?.()
-      const cwd = service.cwdOf(payload.agent?.session)
-      if (!cwd) return decision
-      const active = await service.constraintsFor(cwd)
-      if (active.length === 0) return decision
-      const signature = active.map((entry) => `${entry.id}:${entry.updatedAt}`).join('\n')
-      const agentKey = payload.agent?.session?.id ? String(payload.agent.session.id) : null
+      const liveSession = payload.agent?.session
+      const cwd = service.cwdOf(liveSession)
+      const sessionId = liveSession?.id ? String(liveSession.id) : null
+      const active = await service.activeConstraintsForSession(sessionId, cwd)
+      if (active.workspace.length === 0 && active.session.length === 0) return decision
+      const signature = [
+        ...active.workspace.map((entry) => `workspace:${entry.id}:${entry.updatedAt}`),
+        ...active.session.map((entry) => `session:${entry.id}:${entry.updatedAt}`),
+      ].join('\n')
+      const agentKey = sessionId
       const previous = agentKey ? injectedWorkspaceConstraints.get(agentKey) : undefined
       if (previous && previous.turn === payload.turn && previous.signature === signature) return decision
       if (agentKey) injectedWorkspaceConstraints.set(agentKey, { turn: payload.turn, signature })
-      const text = [
-        '工作区约束（来自 timeback 工作区设置，必须遵守）：',
-        `工作区：${cwd}`,
-        ...active.map((entry, index) => `${index + 1}. ${entry.text}`),
-      ].join('\n')
+      const lines = ['约束（来自 timeback 设置，必须遵守）：']
+      if (cwd) lines.push(`工作区：${cwd}`)
+      if (active.workspace.length > 0) {
+        lines.push('工作区约束（适用于该工作区所有会话）：')
+        lines.push(...active.workspace.map((entry, index) => `${index + 1}. ${entry.text}`))
+      }
+      if (active.session.length > 0) {
+        lines.push('本会话约束（仅适用于当前会话）：')
+        lines.push(...active.session.map((entry, index) => `${index + 1}. ${entry.text}`))
+      }
+      const text = lines.join('\n')
       return {
         ...decision,
         messages: [
@@ -291,15 +301,16 @@ export function apply(ctx, rawConfig) {
             role: 'user',
             content: [{ type: 'text', text }],
             source: {
-              kind: 'timeback-workspace-constraints',
+              kind: 'timeback-constraints',
               form: 'instructions',
-              workspace: cwd,
+              ...(cwd ? { workspace: cwd } : {}),
+              ...(sessionId ? { sessionId } : {}),
             },
           },
         ],
       }
     } catch (error) {
-      logger.warn?.(`timeback: workspace constraints injection failed: ${error?.message ?? error}`)
+      logger.warn?.(`timeback: constraint injection failed: ${error?.message ?? error}`)
       return decision
     }
   })
@@ -524,6 +535,7 @@ export function apply(ctx, rawConfig) {
               sessionId: typeof body.sessionId === 'string' && body.sessionId !== '' ? body.sessionId : undefined,
               cwd: typeof body.cwd === 'string' && body.cwd !== '' ? body.cwd : undefined,
               text: typeof body.text === 'string' ? body.text : '',
+              scope: body.scope === 'session' ? 'session' : 'workspace',
             })),
           },
           req,
@@ -541,6 +553,7 @@ export function apply(ctx, rawConfig) {
               cwd: typeof body.cwd === 'string' && body.cwd !== '' ? body.cwd : undefined,
               id: typeof body.id === 'string' ? body.id : '',
               text: typeof body.text === 'string' ? body.text : '',
+              scope: body.scope === 'session' ? 'session' : 'workspace',
             })),
           },
           req,
@@ -557,6 +570,7 @@ export function apply(ctx, rawConfig) {
               sessionId: typeof body.sessionId === 'string' && body.sessionId !== '' ? body.sessionId : undefined,
               cwd: typeof body.cwd === 'string' && body.cwd !== '' ? body.cwd : undefined,
               id: typeof body.id === 'string' ? body.id : '',
+              scope: body.scope === 'session' ? 'session' : 'workspace',
             })),
           },
           req,

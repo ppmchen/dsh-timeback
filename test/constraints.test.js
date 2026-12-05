@@ -49,3 +49,24 @@ test('workspace constraints reject empty text and unknown ids', async () => {
     await fs.rm(dir, { recursive: true, force: true })
   }
 })
+
+
+test('session constraints persist separately from workspace constraints', async () => {
+  const dir = await dataDir()
+  try {
+    const store = new ConstraintsStore({ dataDir: dir })
+    const added = await store.addSession('session-a', '本会话打印详细日志')
+    assert.equal(added.text, '本会话打印详细日志')
+    assert.equal((await store.listSession('session-a')).length, 1)
+    assert.equal((await store.listSession('session-b')).length, 0)
+    assert.equal((await store.list('/tmp/ws-a')).length, 0)
+    await store.updateSessionConstraint('session-a', added.id, '本会话不要重构')
+    assert.equal((await store.listSession('session-a'))[0].text, '本会话不要重构')
+    const reloaded = new ConstraintsStore({ dataDir: dir })
+    assert.equal((await reloaded.listSession('session-a')).length, 1)
+    await reloaded.removeSession('session-a', added.id)
+    assert.equal((await reloaded.listSession('session-a')).length, 0)
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+})

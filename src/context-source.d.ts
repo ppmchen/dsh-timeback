@@ -5,8 +5,8 @@
  */
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
-    'timeback-workspace-constraints': {
-      kind: 'timeback-workspace-constraints'
+    'timeback-constraints': {
+      kind: 'timeback-constraints'
       form: 'instructions'
       workspace?: string
     }

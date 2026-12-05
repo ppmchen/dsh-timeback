@@ -313,34 +313,105 @@ export class TimebackService {
     return [...inherited, ...own]
   }
 
-  /** Add a workspace constraint; returns the updated list. */
+  /** Session-scoped constraints for one Session id. */
+  async sessionConstraintsFor(sessionId) {
+    if (!this.constraints || !sessionId) return []
+    const list = await this.constraints.listSession(String(sessionId))
+    return list.map((entry) => ({ ...entry, scope: 'session', sessionId: String(sessionId), inherited: false }))
+  }
+
+  /** Both active constraint groups for one live Session. */
+  async activeConstraintsForSession(sessionId, cwd) {
+    const workspace = (await this.constraintsFor(cwd)).map((entry) => ({ ...entry, scope: 'workspace' }))
+    const session = await this.sessionConstraintsFor(sessionId)
+    return { workspace, session }
+  }
+
+  /**
+   * Resolve the scope/target of a constraint mutation. Workspace is the default
+   * for backward compatibility with the first version of the constraint UI.
+   */
+  constraintTarget(input = {}) {
+    const scope = input.scope === 'session' ? 'session' : 'workspace'
+    const sessionId = typeof input.sessionId === 'string' && input.sessionId !== '' ? input.sessionId : null
+    if (scope === 'session' && !sessionId) {
+      throw new TimebackError('缺少 sessionId', 'timeback/session-required')
+    }
+    return { scope, sessionId }
+  }
+
+  async constraintStateFor(target, cwd) {
+    const result = { scope: target.scope, constraints: null, sessionConstraints: null, cwd: null, sessionId: target.sessionId }
+    if (target.scope === 'workspace' || cwd) {
+      const canonical = cwd ? await this.canonicalDir(cwd) : null
+      if (canonical) {
+        result.cwd = canonical
+        result.constraints = await this.constraintsFor(canonical)
+      }
+    }
+    if (target.sessionId) result.sessionConstraints = await this.sessionConstraintsFor(target.sessionId)
+    return result
+  }
+
+  /** Add a workspace or Session constraint; returns the updated lists. */
   async addConstraint(input = {}) {
     await this.start()
     if (!this.constraints) throw new TimebackError('约束存储不可用', 'timeback/constraints-unavailable')
-    const cwd = await this.resolveWorkspace(input)
-    const canonical = await this.canonicalDir(cwd)
-    const entry = await this.constraints.add(canonical, input.text)
-    return { entry, constraints: await this.constraintsFor(canonical), cwd: canonical }
+    const target = this.constraintTarget(input)
+    let cwd = null
+    let entry
+    if (target.scope === 'session') {
+      entry = await this.constraints.addSession(target.sessionId, input.text)
+      try {
+        cwd = await this.resolveWorkspace({ sessionId: target.sessionId })
+      } catch {
+        cwd = null
+      }
+    } else {
+      cwd = await this.resolveWorkspace(input)
+      entry = await this.constraints.add(await this.canonicalDir(cwd), input.text)
+    }
+    return { entry, ...(await this.constraintStateFor(target, cwd)) }
   }
 
-  /** Update a workspace constraint; returns the updated list. */
   async updateConstraint(input = {}) {
     await this.start()
     if (!this.constraints) throw new TimebackError('约束存储不可用', 'timeback/constraints-unavailable')
-    const cwd = await this.resolveWorkspace(input)
-    const canonical = await this.canonicalDir(cwd)
-    const entry = await this.constraints.update(canonical, input.id, input.text)
-    return { entry, constraints: await this.constraintsFor(canonical), cwd: canonical }
+    const target = this.constraintTarget(input)
+    let cwd = null
+    let entry
+    if (target.scope === 'session') {
+      entry = await this.constraints.updateSessionConstraint(target.sessionId, input.id, input.text)
+      try {
+        cwd = await this.resolveWorkspace({ sessionId: target.sessionId })
+      } catch {
+        cwd = null
+      }
+    } else {
+      cwd = await this.resolveWorkspace(input)
+      entry = await this.constraints.update(await this.canonicalDir(cwd), input.id, input.text)
+    }
+    return { entry, ...(await this.constraintStateFor(target, cwd)) }
   }
 
-  /** Delete a workspace constraint; returns the updated list. */
   async deleteConstraint(input = {}) {
     await this.start()
     if (!this.constraints) throw new TimebackError('约束存储不可用', 'timeback/constraints-unavailable')
-    const cwd = await this.resolveWorkspace(input)
-    const canonical = await this.canonicalDir(cwd)
-    const entry = await this.constraints.remove(canonical, input.id)
-    return { entry, constraints: await this.constraintsFor(canonical), cwd: canonical }
+    const target = this.constraintTarget(input)
+    let cwd = null
+    let entry
+    if (target.scope === 'session') {
+      entry = await this.constraints.removeSession(target.sessionId, input.id)
+      try {
+        cwd = await this.resolveWorkspace({ sessionId: target.sessionId })
+      } catch {
+        cwd = null
+      }
+    } else {
+      cwd = await this.resolveWorkspace(input)
+      entry = await this.constraints.remove(await this.canonicalDir(cwd), input.id)
+    }
+    return { entry, ...(await this.constraintStateFor(target, cwd)) }
   }
 
   /**
@@ -801,6 +872,7 @@ export class TimebackService {
     const currentCwd = live ? this.cwdOf(live) : current.cwd
     const workspace = await this.workspaceStatus(currentCwd)
     const constraints = await this.constraintsFor(currentCwd)
+    const sessionConstraints = await this.sessionConstraintsFor(currentSessionId)
     return {
       ok: true,
       git: this.gitAvailable,
@@ -811,6 +883,7 @@ export class TimebackService {
       boardVersion: await this.notesVersionFor(currentCwd),
       workspace,
       constraints,
+      sessionConstraints,
       sessions,
       limits: {
         restoreDeletesExtra: this.config.restoreDeletesExtra,

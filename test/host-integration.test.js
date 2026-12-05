@@ -419,9 +419,27 @@ test('workspace constraints are stored, listed in the tree and injected once per
 
   const treeRes = response()
   await route.handler(request('GET', '/timeback/api/tree?session=session-test'), treeRes)
-  const tree = JSON.parse(treeRes.body)
+  const sessionRes = response()
+  await route.handler(
+    request('POST', '/timeback/api/action', {
+      action: 'constraint-add',
+      scope: 'session',
+      sessionId: 'session-test',
+      text: '本会话不要重构目录结构',
+    }),
+    sessionRes,
+  )
+  const sessionAdded = JSON.parse(sessionRes.body)
+  assert.equal(sessionRes.statusCode, 200, JSON.stringify(sessionAdded))
+  assert.equal(sessionAdded.sessionConstraints.length, 1)
+
+  const treeRes2 = response()
+  await route.handler(request('GET', '/timeback/api/tree?session=session-test'), treeRes2)
+  const tree = JSON.parse(treeRes2.body)
   assert.equal(tree.constraints.length, 1)
   assert.equal(tree.constraints[0].text, '所有实验必须打印日志')
+  assert.equal(tree.sessionConstraints.length, 1)
+  assert.equal(tree.sessionConstraints[0].text, '本会话不要重构目录结构')
 
   const preStep = (handlers.get('agent/pre-step') ?? [])[0]
   assert.equal(typeof preStep, 'function', 'workspace constraint injection listener registered')
@@ -430,8 +448,11 @@ test('workspace constraints are stored, listed in the tree and injected once per
   const first = await preStep({ agent, turn: 101, step: 1, signal: { throwIfAborted() {} } }, step)
   assert.equal(first.kind, 'enter')
   assert.equal(first.messages.length, 1)
-  assert.equal(first.messages[0].source.kind, 'timeback-workspace-constraints')
+  assert.equal(first.messages[0].source.kind, 'timeback-constraints')
   assert.ok(first.messages[0].content[0].text.includes('所有实验必须打印日志'))
+  assert.ok(first.messages[0].content[0].text.includes('本会话不要重构目录结构'))
+  assert.ok(first.messages[0].content[0].text.includes('工作区约束'))
+  assert.ok(first.messages[0].content[0].text.includes('本会话约束'))
   assert.ok(first.messages[0].content[0].text.includes('必须遵守'))
 
   const sameTurn = await preStep({ agent, turn: 101, step: 2, signal: { throwIfAborted() {} } }, step)
@@ -446,4 +467,15 @@ test('workspace constraints are stored, listed in the tree and injected once per
     deleteRes,
   )
   assert.equal(JSON.parse(deleteRes.body).constraints.length, 0)
+  const deleteSessionRes = response()
+  await route.handler(
+    request('POST', '/timeback/api/action', {
+      action: 'constraint-delete',
+      scope: 'session',
+      sessionId: 'session-test',
+      id: sessionAdded.sessionConstraints[0].id,
+    }),
+    deleteSessionRes,
+  )
+  assert.equal(JSON.parse(deleteSessionRes.body).sessionConstraints.length, 0)
 })
