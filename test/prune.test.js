@@ -223,6 +223,7 @@ test('prune truncates via a branch and archives the discarded session', async ()
   assert.equal(pruned.body.ignoredCleanup.moved, 1, JSON.stringify(pruned.body.ignoredCleanup))
   await assert.rejects(fs.stat(ignoredAfterCut), { code: 'ENOENT' })
   assert.ok(pruned.body.ignoredCleanup.trashDir, 'ignored file is recoverable from the trash area')
+  assert.equal(await fs.readFile(path.join(workspaceDir, 'a.txt'), 'utf8'), 'v2\n', 'tracked files are restored to the cut checkpoint')
 
   // The archived parent must not leak into the truncated branch's payload: the
   // replacement is rendered as a plain root (no "branch · seq" chip).
