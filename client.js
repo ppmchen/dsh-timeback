@@ -2560,8 +2560,6 @@ window.__ModuleLoader__.load({
         setSelectedKey(null)
         setChat(null)
         setBranchPrompt(null)
-        setInsertMenu(false)
-        setClearMenu(false)
         busyRef.current = ''
         cameraRef.current = { x: 0, y: 0, scale: 1 }
         fittedRef.current = ''
@@ -5510,7 +5508,6 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => () => {
         if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
-        if (foldTimerRef.current) clearTimeout(foldTimerRef.current)
       }, [])
 
       /** Zoom around one viewport point while keeping that content anchored. */

@@ -19,6 +19,7 @@ const source = readFileSync(path.join(here, '..', 'client.js'), 'utf8')
 /** Minimal hook runtime; records setters so a test can move past loading. */
 function hookRuntime() {
   let hookIndex = 0
+  let effects = []
   const hooks = []
   const setters = new Map()
   class Component {
@@ -46,8 +47,9 @@ function hookRuntime() {
       if (!(index in hooks)) hooks[index] = { current: initial }
       return hooks[index]
     },
-    useEffect() {
+    useEffect(effect) {
       hookIndex += 1
+      effects.push(typeof effect === 'function' ? effect : () => {})
     },
     useLayoutEffect() {
       hookIndex += 1
@@ -65,7 +67,13 @@ function hookRuntime() {
     React,
     start() {
       hookIndex = 0
+      effects = []
       return setters
+    },
+    runEffects() {
+      const queued = effects
+      effects = []
+      for (const effect of queued) effect()
     },
     get hookCount() {
       return hookIndex
@@ -119,6 +127,18 @@ function loadPanel() {
       return 1
     },
     clearTimeout() {},
+    setInterval() {
+      return 1
+    },
+    clearInterval() {},
+    AbortController: class {
+      constructor() {
+        this.signal = { aborted: false, addEventListener() {}, removeEventListener() {}, throwIfAborted() {} }
+      }
+      abort() {
+        this.signal.aborted = true
+      }
+    },
     async fetch(url, options) {
       requests.push({ url, options })
       let extra = {}
@@ -162,6 +182,10 @@ function loadPanel() {
         return 1
       },
       cancelAnimationFrame() {},
+      setInterval() {
+        return 1
+      },
+      clearInterval() {},
       setTimeout(callback) {
         callback()
         return 1
@@ -1796,4 +1820,31 @@ test('freehand strokes are rendered as smooth cubic paths', () => {
   assert.ok(d.includes(' C '), 'middle segments are cubic Bezier curves')
   assert.ok(d.endsWith('30 10'), 'path ends at the last point')
   assert.equal(testApi.smoothStrokePath([]), '')
+})
+
+test('panel and board effects execute without out-of-scope references', () => {
+  const panelApi = loadPanel()
+  const runtime = panelApi.runtime
+  const boundary = new panelApi.Boundary({ sessionId: 'session-x', t })
+  boundary.state = { error: null }
+  const Panel = boundary.render().type
+  const data = fixture({ currentSessionId: 'session-x', workspace: { ...fixture().workspace, enabled: true } })
+  const first = renderComponent(runtime, Panel, { sessionId: 'session-x', t })
+  first.setters.get(0)({ loading: false, data, error: null })
+  renderComponent(runtime, Panel, { sessionId: 'session-x', t })
+  assert.doesNotThrow(() => runtime.runEffects(), 'timeback panel effects must not reference out-of-scope state')
+
+  const boardApi = loadPanel()
+  const boardRuntime = boardApi.runtime
+  const boardBoundary = new boardApi.BoardBoundary({ sessionId: 'session-x', t })
+  boardBoundary.state = { error: null }
+  const Board = boardBoundary.render().type
+  const boardFirst = renderComponent(boardRuntime, Board, { t, sessionId: 'session-x' })
+  boardFirst.setters.get(0)({
+    loading: false,
+    board: { version: 1, entries: [], canvas: { notes: {}, background: [], drawings: {}, edges: [], texts: [], windows: [] } },
+    error: null,
+  })
+  renderComponent(boardRuntime, Board, { t, sessionId: 'session-x' })
+  assert.doesNotThrow(() => boardRuntime.runEffects(), 'board effects must not reference out-of-scope state')
 })
