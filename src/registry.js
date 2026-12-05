@@ -36,6 +36,19 @@ export function workspaceContains(root, cwd) {
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
 }
 
+/** Accept a title string or a SessionTitleSnapshot object, storing plain text. */
+function normalizeTitle(value) {
+  if (typeof value === 'string') {
+    const title = value.trim()
+    return title === '' ? null : title.slice(0, 200)
+  }
+  if (value && typeof value === 'object' && typeof value.title === 'string') {
+    const title = value.title.trim()
+    return title === '' ? null : title.slice(0, 200)
+  }
+  return null
+}
+
 /** Normalize user-picked excluded paths: repo-relative, POSIX, ancestor-collapsed. */
 export function normalizeExcludePaths(list) {
   if (!Array.isArray(list)) return []
@@ -145,8 +158,9 @@ export class CheckpointRegistry {
       let changed = false
       for (const field of ['cwd', 'title', 'parentSessionId', 'forkAtSeq', 'forkCheckpointId']) {
         const value = input[field]
-        if (value !== undefined && value !== null && existing[field] !== value) {
-          existing[field] = value
+        const next = field === 'title' ? normalizeTitle(value) : value
+        if (next !== undefined && next !== null && existing[field] !== next) {
+          existing[field] = next
           changed = true
         }
       }
@@ -159,7 +173,7 @@ export class CheckpointRegistry {
     const record = {
       id: input.sessionId,
       cwd: input.cwd ?? null,
-      title: input.title ?? null,
+      title: normalizeTitle(input.title),
       captureError: null,
       parentSessionId: input.parentSessionId ?? null,
       forkAtSeq: input.forkAtSeq ?? null,
@@ -429,8 +443,10 @@ export class CheckpointRegistry {
     for (const [key, value] of Object.entries(patch)) {
       if (value === undefined) continue
       if (key === 'lastEndSeq' && !Number.isSafeInteger(value)) continue
-      if (session[key] !== value) {
-        session[key] = value
+      const next = key === 'title' ? normalizeTitle(value) : value
+      if (next === null && key === 'title') continue
+      if (session[key] !== next) {
+        session[key] = next
         changed = true
       }
     }
@@ -479,6 +495,7 @@ function normalizeState(parsed) {
       continue
     }
     session.id = session.id ?? sessionId
+    session.title = normalizeTitle(session.title)
     session.checkpoints = Array.isArray(session.checkpoints) ? session.checkpoints.filter((entry) => entry && typeof entry === 'object') : []
     session.note = typeof session.note === 'string' && session.note !== '' ? session.note.slice(0, NOTE_LIMIT) : null
     for (const checkpoint of session.checkpoints) {

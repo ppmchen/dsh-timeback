@@ -154,3 +154,15 @@ test('workspace path selection normalizes, persists and collapses descendants', 
   await reloaded.setWorkspaceExcludePaths('/tmp/ws', [])
   assert.deepEqual((await reloaded.workspaceSelection('/tmp/ws')).excludePaths, [])
 })
+
+test('title snapshots are stored as plain strings', async () => {
+  const registry = new CheckpointRegistry({ dataDir })
+  await registry.ensureSession({
+    sessionId: 'session-title',
+    cwd: '/tmp/ws',
+    title: { title: 'Snapshot title', eventSeq: 4, updatedAt: 1, messageSeqs: [], source: { kind: 'fallback' } },
+  })
+  assert.equal(registry.session('session-title').title, 'Snapshot title')
+  await registry.updateSession('session-title', { title: { title: 'Renamed', eventSeq: 5, updatedAt: 2, messageSeqs: [], source: { kind: 'user' } } })
+  assert.equal(registry.session('session-title').title, 'Renamed')
+})

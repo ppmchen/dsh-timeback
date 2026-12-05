@@ -6,6 +6,11 @@
  * exception; infrastructure failures (timeout, abort, unavailable git) throw.
  */
 
+import { existsSync } from 'node:fs'
+
+/** Common Homebrew/MacPorts git locations omitted from a GUI app's PATH. */
+const DARWIN_GIT_CANDIDATES = ['/opt/homebrew/bin/git', '/usr/local/bin/git', '/opt/local/bin/git', '/usr/bin/git']
+
 /** Milliseconds a git child gets to exit after termination starts. */
 const TERMINATE_GRACE_MS = 2_000
 /** Retained stderr tail for diagnostics. */
@@ -55,11 +60,37 @@ export class GitRunner {
    */
   async ready() {
     if (this.executable !== undefined) return this.executable
+    const signal = this.lifetime?.signal
     try {
-      const signal = this.lifetime?.signal
       if (signal?.aborted) throw new Error('plugin lifetime ended')
-      const resolved = await this.subprocess.resolveExecutable('git', undefined, signal ?? new AbortController().signal)
-      this.executable = (await this.isUsableGit(resolved, signal)) ? resolved : null
+      let resolved = null
+      let usable = false
+      try {
+        resolved = await this.subprocess.resolveExecutable('git', undefined, signal ?? new AbortController().signal)
+        usable = await this.isUsableGit(resolved, signal)
+      } catch (error) {
+        this.resolveError = error
+      }
+      // Desktop apps launched from Finder often inherit a minimal PATH, so a
+      // Homebrew git is invisible while /usr/bin/git is only the Xcode stub.
+      if ((!resolved || !usable) && process.platform === 'darwin') {
+        for (const candidate of DARWIN_GIT_CANDIDATES) {
+          if (!existsSync(candidate)) continue
+          if (await this.isUsableGit(candidate, signal)) {
+            resolved = candidate
+            usable = true
+            this.resolveError = undefined
+            break
+          }
+        }
+      }
+      this.executable = resolved && usable ? resolved : null
+      if (this.executable === null && !this.resolveError) {
+        this.resolveError = new Error('git executable not available')
+      }
+      if (this.executable === null && this.logger) {
+        this.logger.warn?.('timeback: git is unavailable; file rollback is disabled')
+      }
     } catch (error) {
       this.executable = null
       this.resolveError = error

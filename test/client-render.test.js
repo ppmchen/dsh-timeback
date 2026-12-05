@@ -111,7 +111,7 @@ function textOf(node, out = []) {
 }
 
 /** Load the browser module once and expose its slot registrations. */
-function loadPanel() {
+function loadPanel(options = {}) {
   let spec
   const runtime = hookRuntime()
   const opened = []
@@ -167,7 +167,7 @@ function loadPanel() {
           reloads += 1
         },
       },
-      confirm: () => true,
+      confirm: options.noConfirm ? undefined : () => true,
       prompt: () => '测试分支名',
       addEventListener(type, handler) {
         if (!windowListeners.has(type)) windowListeners.set(type, [])
@@ -207,6 +207,7 @@ function loadPanel() {
       if (name === 'react') return runtime.React
       throw new Error(`unexpected module ${name}`)
     },
+    ...(options.desktop ? { dshDesktop: { protocolVersion: 1 } } : {}),
   }
   vm.runInNewContext(source, sandbox, { filename: 'client.js' })
   const plugin = spec.factory((name) => {
@@ -383,7 +384,7 @@ test('panel renders the loading state, empty checkpoints, and a populated tree',
   assert.ok(!loadedText.includes('Panel render failed'))
 
   // 4. Hook order stays stable across renders (React would throw otherwise).
-  assert.equal(runtime.hookCount, 49)
+  assert.equal(runtime.hookCount, 51)
 })
 
 test('branch structure renders as a node-link tree with lanes and fork edges', () => {
@@ -935,7 +936,7 @@ test('the global board page lists notes and creates a note', async () => {
   assert.ok(layoutSave, 'new sticky layout saved')
   assert.equal(layoutSave.canvas.notes['nt-new']?.color, '#7ad3ff', 'chosen colour becomes the sticky background')
 
-  assert.equal(runtime.hookCount, 43)
+  assert.equal(runtime.hookCount, 45)
 })
 
 test('cards show a Markdown note and the editor saves it', async () => {
@@ -1999,4 +2000,44 @@ test('a newly generated turn follows a dragged ordinary tail card through the pa
     draggedTail.props.style.top,
     'T3 follows the dragged tail vertically as well',
   )
+})
+
+
+test('Desktop panel actions use the in-app confirm instead of native confirm', async () => {
+  const { runtime, Boundary, testApi, requests } = loadPanel({ desktop: true })
+  const boundary = new Boundary({ sessionId: 'session-confirm', t })
+  boundary.state = { error: null }
+  const Panel = boundary.render().type
+  const data = fixture({
+    currentSessionId: 'session-confirm',
+    workspace: { ...fixture().workspace, enabled: true },
+    sessions: [baseSession({ sessionId: 'session-confirm', title: 'confirm', isCurrent: true, recording: true, checkpoints: [] })],
+  })
+  const first = renderComponent(runtime, Panel, { sessionId: 'session-confirm', t })
+  first.setters.get(0)({ loading: false, data, error: null })
+  const tree = renderComponent(runtime, Panel, { sessionId: 'session-confirm', t }).tree
+  const checkpoint = elementsOf(tree).find((el) => el.type === 'button' && textOf(el).join(' ').includes('panel.checkpoint'))
+  assert.ok(checkpoint, 'checkpoint button rendered')
+  checkpoint.props.onClick()
+  await new Promise((resolve) => setImmediate(resolve))
+  const dialogTree = renderComponent(runtime, Panel, { sessionId: 'session-confirm', t }).tree
+  assert.ok(
+    elementsOf(dialogTree).some((el) => String(el.props?.className || '').includes('tb-confirm-dialog')),
+    'in-app confirm fallback rendered',
+  )
+  const confirm = elementsOf(dialogTree).find((el) => el.type === 'button' && textOf(el).join(' ').includes('panel.confirm'))
+  assert.ok(confirm, 'in-app confirm button rendered')
+  await confirm.props.onClick()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.ok(
+    requests.some((entry) => {
+      try {
+        return JSON.parse(entry.options.body).action === 'checkpoint'
+      } catch {
+        return false
+      }
+    }),
+    'confirming sends the Host action',
+  )
+  assert.ok(testApi)
 })

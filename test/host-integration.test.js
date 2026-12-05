@@ -567,3 +567,22 @@ test('rewinding one branch restores only that session and keeps other branch fil
   assert.equal(await fs.readFile(path.join(branchDir, 'main-delete.txt'), 'utf8'), 'delete me\n')
   assert.equal(await fs.readFile(path.join(branchDir, 'main-only.txt'), 'utf8'), 'other branch overwrote it\n')
 })
+
+test('board canvas accepts a payload larger than the old 2 MiB limit', async () => {
+  const route = routes.find((entry) => entry.kind === 'prefix' && entry.path === '/timeback')
+  const src = `data:image/png;base64,${'A'.repeat(2_200_000)}`
+  const res = response()
+  await route.handler(
+    request('POST', '/timeback/api/action', {
+      action: 'board-canvas',
+      sessionId: 'session-test',
+      canvas: {
+        windows: [{ id: 'big-image', kind: 'image', title: 'big', src, x: 0, y: 0, width: 360, height: 260 }],
+      },
+    }),
+    res,
+  )
+  const body = JSON.parse(res.body)
+  assert.equal(res.statusCode, 200, JSON.stringify(body).slice(0, 500))
+  assert.equal(body.board.canvas.windows.some((window) => window.id === 'big-image'), true)
+})

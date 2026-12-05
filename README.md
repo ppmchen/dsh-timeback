@@ -107,9 +107,10 @@ folder/file selection tree for that workspace.
   view. The interaction model is inspired by the community conversation-map
   plugins (see ACKNOWLEDGEMENTS); the implementation is original and depends on
   no third-party canvas/layout library.
-- **Panel behavior**: after a rewind the panel shows a “打开新分支” / “Open new branch”
-  button (it does not switch the view by itself), and a “用安全快照恢复” / “Restore
-  the safety snapshot” button that undoes the restore.
+- **Panel behavior**: after a rewind/delete-after the panel refreshes the Session
+  catalog and switches to the new branch automatically; if navigation fails it
+  still offers “打开新分支” and reports the failure. A “用安全快照恢复” / “Restore
+  the safety snapshot” button undoes the restore.
 
 ## Install
 
@@ -141,6 +142,42 @@ step in [docs/PUBLISHING.md](docs/PUBLISHING.md); the self-hosted index, awesome
 catalog PR and community directory steps are in [docs/MARKET.md](docs/MARKET.md).
 License and marketplace-index details are in
 [docs/LICENSES-AND-PUBLISHING.md](docs/LICENSES-AND-PUBLISHING.md).
+
+## Desktop compatibility
+
+The browser half targets both the Web GUI and the desktop WebView:
+
+- No `window.prompt` dependency: branch names and Markdown link URLs use in-app
+  dialogs/inputs.
+- Destructive confirmations use an in-app dialog whenever
+  `globalThis.dshDesktop` is present (Desktop can suppress native script
+  dialogs), and fall back to the in-app dialog on any other host where
+  `window.confirm` is unavailable or throws.
+- The Host accepts board payloads up to 8 MiB so two imported images do not hit
+  the old 2 MiB request cap; individual images remain capped at 1.5 MB.
+- Overlays start below Desktop's window caption/titlebar via
+  `--dsh-frame-overlay-top`; IME Enter is guarded with `isComposing`/keyCode 229;
+  table imports detect UTF-8/UTF-16/GBK encodings and warn when their 50×20 cell
+  bounds truncate content.
+- The private snapshot repository enables `core.longpaths` for Windows, and
+  Desktop on macOS falls back to Homebrew/MacPorts git paths when a
+  Finder-launched app inherits a minimal PATH.
+- `sessionTitle.get()` snapshots are normalized to plain strings before being
+  stored as branch titles.
+- File pickers attach a visible 1×1 input to the document instead of a detached
+  or far-off-screen element, and clean it up on `change`/`cancel`/window focus
+  rather than a short timeout that could remove it while the native picker is
+  still open.
+- Opening a newly forked branch refreshes the client Session catalog first; a
+  failed navigation is surfaced instead of silently leaving the source
+  conversation open.
+- `sessionTitle.rename` may be synchronous in desktop integrations and is never
+  assumed to return a Promise.
+- Rich-text formatting falls back to a DOM Range wrapper where `execCommand` is
+  unavailable; screen colour sampling reports unsupported/insecure contexts and
+  the RGB/HEX colour controls remain usable.
+- Low-level pointer, wheel and DPR handling avoids blurry card text on WebViews;
+  all storage access is guarded.
 
 ## Delete after a node (prune)
 
@@ -387,7 +424,7 @@ lock error after reloading, remove leftover `*.lock` files under
 
 ## Verification status
 
-- Host + client tests (90 cases, `npm test`) cover snapshot/restore semantics
+- Host + client tests (93 cases, `npm test`) cover snapshot/restore semantics
   (add/edit/delete/symlink/mode, delete-extra policy, nested repositories,
   file↔directory collisions, refusal to delete untracked content blocking a
   restore, excludes, missing trees), registry persistence/trimming, and a

@@ -36,6 +36,13 @@ function promptText(message, limit = 96) {
   return null
 }
 
+/** Extract display text from a title string or a SessionTitleSnapshot object. */
+function titleText(value) {
+  if (typeof value === 'string') return value.trim()
+  if (value && typeof value === 'object' && typeof value.title === 'string') return value.title.trim()
+  return ''
+}
+
 /** Whether a session is a top-level conversation timeback should record. */
 function eligible(session) {
   const header = session?.header
@@ -1257,7 +1264,8 @@ export class TimebackService {
       const child = this.liveSession(childSessionId)
       const parent = this.liveSession(parentSessionId)
       if (!child || !this.sessionTitle?.rename) return
-      const parentTitle = this.sessionTitle.get?.(parent) ?? this.registry.session(parentSessionId)?.title ?? '会话'
+      const parentTitle =
+        titleText(this.sessionTitle.get?.(parent)) || titleText(this.registry.session(parentSessionId)?.title) || '会话'
       const suffix = checkpoint.turn === null || checkpoint.turn === undefined ? '' : ` · T${checkpoint.turn}`
       const title = `${parentTitle} · 分支${suffix}`.slice(0, 120)
       Promise.resolve(this.sessionTitle.rename(child, title)).catch(() => {})
@@ -1574,9 +1582,9 @@ export class TimebackService {
     // The truncated branch replaces the old session, so it should look like the
     // same conversation cut short rather than a differently named new branch.
     const sourceTitle =
-      this.sessionTitle?.get?.(this.liveSession(sessionId)) ??
-      this.registry.session(sessionId)?.title ??
-      (await this.summaryMap()).get(sessionId)?.projections?.values?.title ??
+      titleText(this.sessionTitle?.get?.(this.liveSession(sessionId))) ||
+      titleText(this.registry.session(sessionId)?.title) ||
+      titleText((await this.summaryMap()).get(sessionId)?.projections?.values?.title) ||
       null
     if (childSessionId && sourceTitle) {
       try {
@@ -1710,8 +1718,8 @@ export class TimebackService {
   titleOf(liveSession, summary) {
     if (liveSession) {
       try {
-        const title = this.sessionTitle?.get?.(liveSession)
-        if (typeof title === 'string' && title.trim() !== '') return title
+        const title = titleText(this.sessionTitle?.get?.(liveSession))
+        if (title !== '') return title
       } catch {
         // Optional service: fall through.
       }

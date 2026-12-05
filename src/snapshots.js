@@ -155,6 +155,9 @@ export class SnapshotStore {
         ['core.autocrlf', 'false'],
         ['core.safecrlf', 'false'],
         ['core.logAllRefUpdates', 'false'],
+        // Desktop on Windows often sits deeper than MAX_PATH; let git use the
+        // long-path API instead of failing captures for nested projects.
+        ['core.longpaths', 'true'],
       ]) {
         const configured = await this.runner.run(['--git-dir', gitDir, 'config', key, value], { signal })
         if (configured.exitCode !== 0) throw new SnapshotError(`配置快照仓库失败：${configured.stderr.trim()}`, 'snapshot/init-failed')

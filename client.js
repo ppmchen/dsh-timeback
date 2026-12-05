@@ -177,6 +177,7 @@ window.__ModuleLoader__.load({
         'board.windowTitle': '窗口标题',
         'board.tableTooLarge': '表格文件过大（上限约 2MB）',
         'board.tableReadFailed': '表格读取失败',
+        'board.tableLimited': '表格超过 50 行 × 20 列或单元格 500 字符，超出部分已截断。',
         'board.imageType': '请选择图片文件',
         'board.imageTooLarge': '图片过大（上限约 1.5MB）',
         'board.imageReadFailed': '图片读取失败',
@@ -494,6 +495,7 @@ window.__ModuleLoader__.load({
         'board.windowTitle': 'Window title',
         'board.tableTooLarge': 'Table file is too large (max about 2MB)',
         'board.tableReadFailed': 'Could not read the table file',
+        'board.tableLimited': 'Table exceeds 50 rows × 20 columns or a 500-character cell; extra content was truncated.',
         'board.imageType': 'Please choose an image file',
         'board.imageTooLarge': 'Image is too large (max about 1.5MB)',
         'board.imageReadFailed': 'Could not read the image file',
@@ -835,7 +837,7 @@ window.__ModuleLoader__.load({
 .tb-card-editnote{margin-left:auto;appearance:none;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.05));color:var(--dsw-alias-label-secondary,#9aa0a6);border-radius:4px;padding:0 5px;line-height:15px;font-size:10px;cursor:pointer;white-space:nowrap}
 .tb-card-editnote:hover{color:var(--dsw-alias-label-primary,#e6e6e6)}
 .tb-card-editnote.has{color:var(--tb-color,#4d7cfe);border-color:color-mix(in srgb, var(--tb-color,#4d7cfe) 50%, transparent)}
-.tb-overlay{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.35);display:flex;justify-content:flex-end;align-items:stretch}
+.tb-overlay{position:fixed;top:var(--dsh-frame-overlay-top,0px);right:0;bottom:0;left:0;z-index:60;background:rgba(0,0,0,.35);display:flex;justify-content:flex-end;align-items:stretch}
 .tb-overlay.center{justify-content:center;align-items:center;padding:16px}
 .tb-board-dialog.tb-branch-dialog{width:min(470px,92vw);height:auto;min-height:0;display:flex;flex-direction:column;gap:8px}
 .tb-board-dialog.tb-branch-dialog input{font-family:inherit;font-size:13px}
@@ -1637,7 +1639,7 @@ window.__ModuleLoader__.load({
             key: `${session.sessionId}:start`,
             kind: 'start',
             sessionId: session.sessionId,
-            sessionTitle: session.title || `${session.sessionId.slice(0, 8)}…`,
+            sessionTitle: (typeof session.title === 'string' && session.title) || `${session.sessionId.slice(0, 8)}…`,
             lane,
             color,
             x,
@@ -1676,7 +1678,7 @@ window.__ModuleLoader__.load({
               key: `${session.sessionId}:turn:${turn}`,
               kind: 'turn',
               sessionId: session.sessionId,
-              sessionTitle: session.title || `${session.sessionId.slice(0, 8)}…`,
+              sessionTitle: (typeof session.title === 'string' && session.title) || `${session.sessionId.slice(0, 8)}…`,
               lane,
               color,
               turn,
@@ -1700,7 +1702,7 @@ window.__ModuleLoader__.load({
               key: `${session.sessionId}:manual:${manual.id}`,
               kind: 'manual',
               sessionId: session.sessionId,
-              sessionTitle: session.title || `${session.sessionId.slice(0, 8)}…`,
+              sessionTitle: (typeof session.title === 'string' && session.title) || `${session.sessionId.slice(0, 8)}…`,
               lane,
               color,
               label: '手动',
@@ -1754,7 +1756,7 @@ window.__ModuleLoader__.load({
                 folderMembers: [...folder.members],
                 members,
                 sessionId: session.sessionId,
-                sessionTitle: session.title || `${session.sessionId.slice(0, 8)}…`,
+                sessionTitle: (typeof session.title === 'string' && session.title) || `${session.sessionId.slice(0, 8)}…`,
                 lane,
                 color: firstMember.color,
                 x: override?.x ?? (Number.isFinite(folder.x) ? folder.x : firstMember.x),
@@ -2082,6 +2084,7 @@ window.__ModuleLoader__.load({
                 onChange: (event) => onRenameChange?.(event.target.value),
                 onKeyDown: (event) => {
                   event.stopPropagation()
+                  if (isComposingKey(event)) return
                   if (event.key === 'Enter') onRenameCommit?.()
                   else if (event.key === 'Escape') onRenameCancel?.()
                 },
@@ -2512,6 +2515,11 @@ window.__ModuleLoader__.load({
       return parts.join('\n\n').trim()
     }
 
+    /** Whether a key event belongs to an active IME composition. */
+    function isComposingKey(event) {
+      return Boolean(event?.nativeEvent?.isComposing || event?.nativeEvent?.keyCode === 229 || event?.keyCode === 229 || event?.isComposing)
+    }
+
     /** Durable Session events from an event-window snapshot. */
     function durableSessionEvents(entries) {
       return (Array.isArray(entries) ? entries : [])
@@ -2618,7 +2626,31 @@ window.__ModuleLoader__.load({
       const [noteEditor, setNoteEditor] = React.useState(null)
       const [chat, setChat] = React.useState(null)
       const [branchPrompt, setBranchPrompt] = React.useState(null)
+      const [confirmDialog, setConfirmDialog] = React.useState(null)
+      const confirmResolveRef = React.useRef(null)
       const [constraintEditor, setConstraintEditor] = React.useState(null)
+      /** Ask for a destructive confirmation; Desktop windows can suppress native
+       * script dialogs, so use the in-app dialog there unconditionally. */
+      const askConfirm = (message) => {
+        try {
+          if (!globalThis.dshDesktop && typeof window.confirm === 'function') {
+            const answer = window.confirm(message)
+            if (typeof answer === 'boolean') return Promise.resolve(answer)
+          }
+        } catch {
+          // Fall through to the in-app dialog.
+        }
+        return new Promise((resolve) => {
+          confirmResolveRef.current = resolve
+          setConfirmDialog({ message })
+        })
+      }
+      const settleConfirm = (value) => {
+        const resolve = confirmResolveRef.current
+        confirmResolveRef.current = null
+        setConfirmDialog(null)
+        if (typeof resolve === 'function') resolve(value)
+      }
       const viewportRef = React.useRef(null)
       const worldRef = React.useRef(null)
       const cameraRef = React.useRef({ x: 0, y: 0, scale: 1 })
@@ -2648,6 +2680,12 @@ window.__ModuleLoader__.load({
         setSelectedKey(null)
         setChat(null)
         setBranchPrompt(null)
+        setConfirmDialog(null)
+        if (confirmResolveRef.current) {
+          const resolve = confirmResolveRef.current
+          confirmResolveRef.current = null
+          resolve(false)
+        }
         setConstraintEditor(null)
         busyRef.current = ''
         cameraRef.current = { x: 0, y: 0, scale: 1 }
@@ -2850,7 +2888,7 @@ window.__ModuleLoader__.load({
           })
           return
         }
-        if (!window.confirm(message)) return
+        if (!(await askConfirm(message))) return
         await runAct(action, checkpoint, mode, targetSessionId, existingChildSessionId, '')
       }
 
@@ -2896,15 +2934,27 @@ window.__ModuleLoader__.load({
       }
 
       const openChild = async (childSessionId) => {
-        // The child was created on the Host; refresh the client Session catalog
-        // before navigating so uiWorkspace can resolve it immediately.
+        // The child was created on the Host. `refresh()` may return an in-flight
+        // refresh that started before the fork, so wait once and then ask again
+        // if the new id is still absent from the catalog snapshot.
+        let catalogued = true
         try {
           if (typeof sessionApi?.refresh === 'function') await sessionApi.refresh()
+          const catalog = sessionApi?.list
+          const snapshot = typeof catalog?.getSnapshot === 'function' ? catalog.getSnapshot() : catalog?.snapshot
+          if (Array.isArray(snapshot?.ids)) {
+            catalogued = snapshot.ids.includes(childSessionId)
+            if (!catalogued && typeof sessionApi?.refresh === 'function') {
+              await sessionApi.refresh()
+              const next = typeof catalog?.getSnapshot === 'function' ? catalog.getSnapshot() : catalog?.snapshot
+              catalogued = Array.isArray(next?.ids) ? next.ids.includes(childSessionId) : true
+            }
+          }
         } catch {
           // The branch still exists; opening may work without the refresh.
         }
         try {
-          if (typeof openSessionBridge === 'function') return openSessionBridge(childSessionId) !== false
+          if (typeof openSessionBridge === 'function') return catalogued && openSessionBridge(childSessionId) !== false
         } catch {
           // Navigation is a convenience; the branch already exists.
         }
@@ -3123,7 +3173,12 @@ window.__ModuleLoader__.load({
         const onWheel = (event) => {
           event.preventDefault()
           const bounds = viewport.getBoundingClientRect()
-          zoomAtPoint(event.clientX - bounds.left, event.clientY - bounds.top, Math.exp(-event.deltaY * 0.0014))
+          // WebViews report wheel deltas in pixels, lines or pages; normalize so
+          // desktop trackpads and mice zoom at a comparable rate.
+          const delta =
+            event.deltaY *
+            (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? Math.max(1, viewport.clientHeight) : 1)
+          zoomAtPoint(event.clientX - bounds.left, event.clientY - bounds.top, Math.exp(-delta * 0.0014))
         }
         viewport.addEventListener('wheel', onWheel, { passive: false })
         return () => viewport.removeEventListener('wheel', onWheel)
@@ -3735,13 +3790,7 @@ window.__ModuleLoader__.load({
 
       const deleteConstraint = async (entry, scope = 'workspace') => {
         if (!entry || busyRef.current !== '') return
-        let confirmed = true
-        try {
-          confirmed = typeof window.confirm === 'function' ? window.confirm(t('panel.deleteConstraintConfirm')) : true
-        } catch {
-          confirmed = true
-        }
-        if (!confirmed) return
+        if (!(await askConfirm(t('panel.deleteConstraintConfirm')))) return
         setConstraintEditor((current) => (current && current.id === entry.id ? { ...current, busy: true } : current))
         try {
           const cwd = scope === 'workspace' ? entry.workspace || state.data?.workspace?.cwd : undefined
@@ -4119,7 +4168,7 @@ window.__ModuleLoader__.load({
                     disabled: chat.sending,
                     onChange: (event) => setChat((current) => (current ? { ...current, input: event.target.value } : current)),
                     onKeyDown: (event) => {
-                      if (event.nativeEvent?.isComposing) return
+                      if (isComposingKey(event)) return
                       if (event.key === 'Enter' && !event.shiftKey) {
                         event.preventDefault()
                         sendChatMessage()
@@ -4154,6 +4203,34 @@ window.__ModuleLoader__.load({
               ),
             )
           : null,
+        confirmDialog
+          ? h(
+              'div',
+              { className: 'tb-overlay center', onClick: () => settleConfirm(false) },
+              h(
+                'div',
+                {
+                  className: 'tb-board-dialog tb-branch-dialog tb-confirm-dialog',
+                  role: 'alertdialog',
+                  'aria-modal': true,
+                  onClick: (event) => event.stopPropagation(),
+                  onKeyDown: (event) => {
+                    if (event.key === 'Escape') {
+                      event.preventDefault()
+                      settleConfirm(false)
+                    }
+                  },
+                },
+                h('div', { className: 'tb-branch-message' }, confirmDialog.message),
+                h(
+                  'div',
+                  { className: 'tb-note-actions' },
+                  h('button', { type: 'button', className: 'tb-btn', onClick: () => settleConfirm(false) }, t('panel.cancel')),
+                  h('button', { type: 'button', className: 'tb-btn primary', autoFocus: true, onClick: () => settleConfirm(true) }, t('panel.confirm')),
+                ),
+              ),
+            )
+          : null,
         branchPrompt
           ? h(
               'div',
@@ -4183,7 +4260,7 @@ window.__ModuleLoader__.load({
                     setBranchPrompt((current) => (current ? { ...current, name: event.target.value } : current)),
                   onKeyDown: (event) => {
                     event.stopPropagation()
-                    if (event.nativeEvent?.isComposing) return
+                    if (isComposingKey(event)) return
                     if (event.key === 'Enter') {
                       event.preventDefault()
                       confirmBranchPrompt()
@@ -4266,7 +4343,7 @@ window.__ModuleLoader__.load({
                     setConstraintEditor((current) => (current ? { ...current, text: event.target.value } : current)),
                   onKeyDown: (event) => {
                     event.stopPropagation()
-                    if (event.nativeEvent?.isComposing) return
+                    if (isComposingKey(event)) return
                     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
                       event.preventDefault()
                       saveConstraint()
@@ -5055,6 +5132,18 @@ window.__ModuleLoader__.load({
       return rows.slice(0, 50).map((entry) => entry.slice(0, 20).map((value) => value.slice(0, 500)))
     }
 
+    /** Detect table input that parseTableText would silently truncate. */
+    function tableInputLimited(text) {
+      const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n')
+      while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+      if (lines.length > 50) return true
+      for (const line of lines) {
+        const cells = line.includes('\t') ? line.split('\t') : line.split(',')
+        if (cells.length > 20 || cells.some((cell) => cell.length > 500)) return true
+      }
+      return false
+    }
+
     /** Serialize a table grid back to editable TSV text. */
     function tableRowsToText(rows) {
       return (Array.isArray(rows) ? rows : []).map((row) => (Array.isArray(row) ? row : []).join('\t')).join('\n')
@@ -5718,7 +5807,7 @@ window.__ModuleLoader__.load({
                 placeholder: 'https://',
                 onChange: (event) => setLinkEditor({ href: event.target.value }),
                 onKeyDown: (event) => {
-                  if (event.nativeEvent?.isComposing) return
+                  if (isComposingKey(event)) return
                   if (event.key === 'Enter') {
                     event.preventDefault()
                     submitLink()
@@ -5897,6 +5986,29 @@ window.__ModuleLoader__.load({
       const viewportRef = React.useRef(null)
       const saveTimerRef = React.useRef(null)
       const gestureRef = React.useRef(null)
+      const [confirmDialog, setConfirmDialog] = React.useState(null)
+      const confirmResolveRef = React.useRef(null)
+      /** Native confirm fallback; Desktop always uses the in-app dialog. */
+      const askConfirm = (message) => {
+        try {
+          if (!globalThis.dshDesktop && typeof window.confirm === 'function') {
+            const answer = window.confirm(message)
+            if (typeof answer === 'boolean') return Promise.resolve(answer)
+          }
+        } catch {
+          // Fall through to the in-app dialog.
+        }
+        return new Promise((resolve) => {
+          confirmResolveRef.current = resolve
+          setConfirmDialog({ message })
+        })
+      }
+      const settleConfirm = (value) => {
+        const resolve = confirmResolveRef.current
+        confirmResolveRef.current = null
+        setConfirmDialog(null)
+        if (typeof resolve === 'function') resolve(value)
+      }
 
       const refresh = React.useCallback(async () => {
         try {
@@ -6403,28 +6515,85 @@ window.__ModuleLoader__.load({
           const input = document.createElement('input')
           input.type = 'file'
           input.accept = accept
+          // Keep the input technically visible (1x1 transparent) rather than far
+          // off-screen: some desktop WebViews refuse to open a picker for an
+          // element they consider outside the viewport.
           input.style.position = 'fixed'
-          input.style.left = '-10000px'
+          input.style.left = '0'
           input.style.top = '0'
+          input.style.width = '1px'
+          input.style.height = '1px'
           input.style.opacity = '0'
           input.style.pointerEvents = 'none'
+          input.style.zIndex = '2147483647'
           // Some desktop WebViews only open the picker for an input attached to
           // the document, unlike Chromium's detached-input path.
           document.body.appendChild(input)
-          const cleanup = () => input.remove()
+          let cleaned = false
+          let timer = 0
+          const removeFocusListener = () => window.removeEventListener('focus', onFocus)
+          const cleanup = () => {
+            if (cleaned) return
+            cleaned = true
+            if (timer) window.clearTimeout(timer)
+            removeFocusListener()
+            input.remove()
+          }
+          // A desktop file dialog can stay open for minutes. Do not delete the
+          // input on a short timer while the native dialog is still using it;
+          // clean up after the window regains focus (dialog closed).
+          const onFocus = () =>
+            window.setTimeout(() => {
+              // Give a pending change event time to run; only discard the input
+              // when the dialog closed without a selection.
+              if (!input.files || input.files.length === 0) cleanup()
+            }, 500)
           input.addEventListener('change', () => {
-            const file = input.files?.[0]
-            if (file) onFile(file)
-            cleanup()
+            try {
+              const file = input.files?.[0]
+              if (file) onFile(file)
+            } finally {
+              cleanup()
+            }
           })
           input.addEventListener('cancel', cleanup)
+          window.addEventListener('focus', onFocus)
           input.click()
-          window.setTimeout(() => {
-            if (input.isConnected) cleanup()
-          }, 60_000)
+          timer = window.setTimeout(cleanup, 10 * 60_000)
         } catch (error) {
           setState((previous) => ({ ...previous, error: error?.message || String(error) }))
         }
+      }
+
+      /** Read a user table file as text, honoring UTF-8/UTF-16 BOMs and GBK CSV. */
+      const readTextFile = (file, onText, onError) => {
+        const reader = new FileReader()
+        reader.onload = () => {
+          try {
+            const bytes = new Uint8Array(reader.result ?? new ArrayBuffer(0))
+            let text
+            if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+              text = new TextDecoder('utf-16le').decode(bytes.subarray(2))
+            } else if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+              text = new TextDecoder('utf-16be').decode(bytes.subarray(2))
+            } else {
+              try {
+                text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+              } catch {
+                try {
+                  text = new TextDecoder('gbk').decode(bytes)
+                } catch {
+                  text = new TextDecoder().decode(bytes)
+                }
+              }
+            }
+            onText(text)
+          } catch (error) {
+            onError?.(error?.message || String(error))
+          }
+        }
+        reader.onerror = () => onError?.('read failed')
+        reader.readAsArrayBuffer(file)
       }
 
       const startImportTable = () => {
@@ -6434,9 +6603,8 @@ window.__ModuleLoader__.load({
             setState((previous) => ({ ...previous, error: t('board.tableTooLarge') }))
             return
           }
-          const reader = new FileReader()
-          reader.onload = () => {
-            const rows = parseTableText(String(reader.result ?? ''))
+          readTextFile(file, (text) => {
+            const rows = parseTableText(text)
             const [cx, cy] = viewportStageCenter()
             setWindowEditor({
               id: '',
@@ -6448,11 +6616,9 @@ window.__ModuleLoader__.load({
               x: Math.max(0, cx - 250),
               y: Math.max(0, cy - 150),
               busy: false,
-              error: null,
+              error: tableInputLimited(text) ? t('board.tableLimited') : null,
             })
-          }
-          reader.onerror = () => setState((previous) => ({ ...previous, error: t('board.tableReadFailed') }))
-          reader.readAsText(file)
+          }, () => setState((previous) => ({ ...previous, error: t('board.tableReadFailed') })))
         })
       }
 
@@ -6564,13 +6730,7 @@ window.__ModuleLoader__.load({
 
       const removeEntry = async (id) => {
         if (!id || busy !== '') return
-        let confirmed = true
-        try {
-          confirmed = typeof window.confirm === 'function' ? window.confirm(t('board.deleteConfirm')) : true
-        } catch {
-          confirmed = true
-        }
-        if (!confirmed) return
+        if (!(await askConfirm(t('board.deleteConfirm')))) return
         setBusy(id)
         try {
           const body = await request('action', { method: 'POST', body: boardScope({ action: 'note-delete', id }) })
@@ -7226,17 +7386,11 @@ window.__ModuleLoader__.load({
               {
                 key: edge.id,
                 className: 'tb-board-edge',
-                onPointerDown: (event) => {
+                onPointerDown: async (event) => {
                   if (toolRef.current !== 'link') return
                   event.stopPropagation()
                   event.preventDefault()
-                  let confirmed = true
-                  try {
-                    confirmed = typeof window.confirm === 'function' ? window.confirm(t('board.edgeDeleteConfirm')) : true
-                  } catch {
-                    confirmed = true
-                  }
-                  if (!confirmed) return
+                  if (!(await askConfirm(t('board.edgeDeleteConfirm')))) return
                   const next = cloneBoardCanvas(canvasRef.current)
                   next.edges = next.edges.filter((candidate) => candidate.id !== edge.id)
                   saveCanvasSoon(next)
@@ -8129,6 +8283,7 @@ window.__ModuleLoader__.load({
                                       ...(name ? { title: name.replace(/\.[^.]+$/, '') || current.title } : {}),
                                       width: Math.min(900, Math.max(420, (rows[0]?.length ?? 3) * 120)),
                                       height: Math.min(700, Math.max(220, rows.length * 34 + 44)),
+                                      error: tableInputLimited(text) ? t('board.tableLimited') : null,
                                     }
                                   : current,
                               )
@@ -8138,10 +8293,9 @@ window.__ModuleLoader__.load({
                                 setWindowEditor((current) => (current ? { ...current, error: t('board.tableTooLarge') } : current))
                                 return
                               }
-                              const reader = new FileReader()
-                              reader.onload = () => applyRows(String(reader.result ?? ''), file.name)
-                              reader.onerror = () => setWindowEditor((current) => (current ? { ...current, error: t('board.tableReadFailed') } : current))
-                              reader.readAsText(file)
+                              readTextFile(file, (text) => applyRows(text, file.name), () =>
+                                setWindowEditor((current) => (current ? { ...current, error: t('board.tableReadFailed') } : current)),
+                              )
                             })
                           },
                         }, `⇥ ${t('board.fromFile')}`),
@@ -8212,6 +8366,34 @@ window.__ModuleLoader__.load({
                   { className: 'tb-note-actions' },
                   h('button', { type: 'button', className: 'tb-btn', disabled: windowEditor.busy === true, onClick: () => setWindowEditor(null) }, t('board.cancel')),
                   h('button', { type: 'button', className: 'tb-btn primary', disabled: windowEditor.busy === true, onClick: saveWindow }, t('board.save')),
+                ),
+              ),
+            )
+          : null,
+        confirmDialog
+          ? h(
+              'div',
+              { className: 'tb-overlay center', onClick: () => settleConfirm(false) },
+              h(
+                'div',
+                {
+                  className: 'tb-board-dialog tb-branch-dialog tb-confirm-dialog',
+                  role: 'alertdialog',
+                  'aria-modal': true,
+                  onClick: (event) => event.stopPropagation(),
+                  onKeyDown: (event) => {
+                    if (event.key === 'Escape') {
+                      event.preventDefault()
+                      settleConfirm(false)
+                    }
+                  },
+                },
+                h('div', { className: 'tb-branch-message' }, confirmDialog.message),
+                h(
+                  'div',
+                  { className: 'tb-note-actions' },
+                  h('button', { type: 'button', className: 'tb-btn', onClick: () => settleConfirm(false) }, t('board.cancel')),
+                  h('button', { type: 'button', className: 'tb-btn primary', autoFocus: true, onClick: () => settleConfirm(true) }, t('panel.confirm')),
                 ),
               ),
             )

@@ -32,7 +32,7 @@ const JSON_HEADERS = {
   'cache-control': 'no-store',
   'x-content-type-options': 'nosniff',
 }
-const BODY_LIMIT = 2 * 1024 * 1024
+const BODY_LIMIT = 8 * 1024 * 1024
 const RENDER_LIMIT = 12_000
 
 /** Plugin package version, used by the browser half to detect a stale bundle. */
