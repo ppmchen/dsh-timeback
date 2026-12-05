@@ -379,7 +379,7 @@ test('panel renders the loading state, empty checkpoints, and a populated tree',
   assert.ok(!loadedText.includes('Panel render failed'))
 
   // 4. Hook order stays stable across renders (React would throw otherwise).
-  assert.equal(runtime.hookCount, 48)
+  assert.equal(runtime.hookCount, 49)
 })
 
 test('branch structure renders as a node-link tree with lanes and fork edges', () => {
@@ -1847,4 +1847,44 @@ test('panel and board effects execute without out-of-scope references', () => {
   })
   renderComponent(boardRuntime, Board, { t, sessionId: 'session-x' })
   assert.doesNotThrow(() => boardRuntime.runEffects(), 'board effects must not reference out-of-scope state')
+})
+
+test('the workspace constraints section lists and adds constraints', async () => {
+  const { runtime, Boundary, requests } = loadPanel()
+  const boundary = new Boundary({ sessionId: 'session-x', t })
+  boundary.state = { error: null }
+  const Panel = boundary.render().type
+  const data = fixture({
+    currentSessionId: 'session-x',
+    workspace: { ...fixture().workspace, enabled: true },
+    constraints: [{ id: 'wc-1', text: '所有实验必须打印日志', createdAt: 1, updatedAt: 2 }],
+  })
+  const first = renderComponent(runtime, Panel, { sessionId: 'session-x', t })
+  first.setters.get(0)({ loading: false, data, error: null })
+  const tree = renderComponent(runtime, Panel, { sessionId: 'session-x', t }).tree
+  assert.ok(textOf(tree).join(' ').includes('所有实验必须打印日志'), 'existing constraint rendered')
+  assert.ok(textOf(tree).join(' ').includes('panel.constraintsTitle'), 'constraints section rendered')
+  const add = elementsOf(tree).find((el) => el.type === 'button' && textOf(el).join(' ').includes('panel.addConstraint'))
+  assert.ok(add, 'add constraint button rendered')
+  add.props.onClick()
+  const editing = renderComponent(runtime, Panel, { sessionId: 'session-x', t }).tree
+  const textarea = elementsOf(editing).find((el) => el.type === 'textarea' && String(el.props?.className || '') === 'tb-text-input')
+  assert.ok(textarea, 'constraint editor opened')
+  textarea.props.onChange({ target: { value: '不要修改 secret.txt' } })
+  const save = elementsOf(renderComponent(runtime, Panel, { sessionId: 'session-x', t }).tree).find(
+    (el) => el.type === 'button' && textOf(el).join(' ').includes('panel.save'),
+  )
+  assert.ok(save, 'save constraint button rendered')
+  await save.props.onClick()
+  await new Promise((resolve) => setImmediate(resolve))
+  const bodies = requests.map((entry) => {
+    try {
+      return JSON.parse(entry.options.body)
+    } catch {
+      return null
+    }
+  })
+  const action = bodies.find((body) => body?.action === 'constraint-add')
+  assert.ok(action, 'constraint-add posted to the Host')
+  assert.equal(action.text, '不要修改 secret.txt')
 })

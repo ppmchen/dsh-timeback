@@ -75,6 +75,7 @@ export class TimebackService {
     this.workspaceRegistry = options.workspaceRegistry ?? null
     this.notes = options.notes ?? null
     this.scopedNotes = new Map()
+    this.constraints = options.constraints ?? null
     this.notesInit = Promise.resolve()
   }
 
@@ -216,6 +217,64 @@ export class TimebackService {
     if (this.captureMode === 'all') return true
     await this.registry.open()
     return this.registry.isWorkspaceEnabled(await this.canonicalDir(cwd))
+  }
+
+  /** Constraints attached directly to one workspace directory. */
+  async ownConstraintsFor(cwd) {
+    if (!this.constraints || !cwd) return []
+    const canonical = await this.canonicalDir(cwd)
+    return this.constraints.list(canonical)
+  }
+
+  /**
+   * Constraints active for a directory: inherited from containing workspace
+   * roots plus the directory's own list. Nearest workspace entries come last so
+   * more specific constraints read after broader ones.
+   */
+  async constraintsFor(cwd) {
+    if (!this.constraints || !cwd) return []
+    const canonical = await this.canonicalDir(cwd)
+    const all = await this.constraints.listAll()
+    const inherited = all
+      .filter((entry) => entry.workspace !== canonical && workspaceContains(entry.workspace, canonical))
+      .sort((left, right) => left.workspace.length - right.workspace.length)
+      .flatMap((entry) => entry.constraints.map((constraint) => ({ ...constraint, workspace: entry.workspace, inherited: true })))
+    const own = (await this.constraints.list(canonical)).map((constraint) => ({
+      ...constraint,
+      workspace: canonical,
+      inherited: false,
+    }))
+    return [...inherited, ...own]
+  }
+
+  /** Add a workspace constraint; returns the updated list. */
+  async addConstraint(input = {}) {
+    await this.start()
+    if (!this.constraints) throw new TimebackError('约束存储不可用', 'timeback/constraints-unavailable')
+    const cwd = await this.resolveWorkspace(input)
+    const canonical = await this.canonicalDir(cwd)
+    const entry = await this.constraints.add(canonical, input.text)
+    return { entry, constraints: await this.constraintsFor(canonical), cwd: canonical }
+  }
+
+  /** Update a workspace constraint; returns the updated list. */
+  async updateConstraint(input = {}) {
+    await this.start()
+    if (!this.constraints) throw new TimebackError('约束存储不可用', 'timeback/constraints-unavailable')
+    const cwd = await this.resolveWorkspace(input)
+    const canonical = await this.canonicalDir(cwd)
+    const entry = await this.constraints.update(canonical, input.id, input.text)
+    return { entry, constraints: await this.constraintsFor(canonical), cwd: canonical }
+  }
+
+  /** Delete a workspace constraint; returns the updated list. */
+  async deleteConstraint(input = {}) {
+    await this.start()
+    if (!this.constraints) throw new TimebackError('约束存储不可用', 'timeback/constraints-unavailable')
+    const cwd = await this.resolveWorkspace(input)
+    const canonical = await this.canonicalDir(cwd)
+    const entry = await this.constraints.remove(canonical, input.id)
+    return { entry, constraints: await this.constraintsFor(canonical), cwd: canonical }
   }
 
   /**
@@ -674,6 +733,7 @@ export class TimebackService {
     })
     const currentCwd = live ? this.cwdOf(live) : current.cwd
     const workspace = await this.workspaceStatus(currentCwd)
+    const constraints = await this.constraintsFor(currentCwd)
     return {
       ok: true,
       git: this.gitAvailable,
@@ -683,6 +743,7 @@ export class TimebackService {
       rootSessionId: root.id,
       boardVersion: await this.notesVersionFor(currentCwd),
       workspace,
+      constraints,
       sessions,
       limits: {
         restoreDeletesExtra: this.config.restoreDeletesExtra,

@@ -14,12 +14,14 @@
  */
 
 import { readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import { GitRunner } from './src/git-runner.js'
 import { SnapshotStore } from './src/snapshots.js'
 import { CheckpointRegistry } from './src/registry.js'
 import { NotesStore } from './src/notes.js'
+import { ConstraintsStore } from './src/constraints.js'
 import { TimebackService, TimebackError } from './src/service.js'
 
 export const name = 'timeback'
@@ -230,6 +232,7 @@ export function apply(ctx, rawConfig) {
     probeTimeoutMs: config.probeTimeoutMs,
   })
   const notes = new NotesStore({ dataDir: config.dataDir, logger })
+  const constraints = new ConstraintsStore({ dataDir: config.dataDir, logger })
   const registry = new CheckpointRegistry({
     dataDir: config.dataDir,
     maxCheckpoints: config.maxCheckpoints,
@@ -242,6 +245,7 @@ export function apply(ctx, rawConfig) {
     store,
     registry,
     notes,
+    constraints,
     logger,
     lifetime,
     sessionController: ctx.sessionController,
@@ -251,6 +255,54 @@ export function apply(ctx, rawConfig) {
     workspaceRegistry: optionalService(ctx, 'workspaceRegistry'),
   })
   service.start().catch((error) => logger.warn?.(`timeback: initialization failed: ${error?.message ?? error}`))
+
+  /* ---------------------------------------------------------------- */
+  /* workspace constraints injection                                   */
+  /* ---------------------------------------------------------------- */
+  // One synthetic user-context message per turn carries the active workspace
+  // constraints. agent/pre-step is the logged/context extension point; the
+  // decision's messages are admitted into the step.
+  const injectedWorkspaceConstraints = new Map()
+  ctx.on('agent/pre-step', async (payload, next) => {
+    const decision = await next()
+    if (decision.kind === 'reject') return decision
+    try {
+      payload.signal?.throwIfAborted?.()
+      const cwd = service.cwdOf(payload.agent?.session)
+      if (!cwd) return decision
+      const active = await service.constraintsFor(cwd)
+      if (active.length === 0) return decision
+      const signature = active.map((entry) => `${entry.id}:${entry.updatedAt}`).join('\n')
+      const agentKey = payload.agent?.session?.id ? String(payload.agent.session.id) : null
+      const previous = agentKey ? injectedWorkspaceConstraints.get(agentKey) : undefined
+      if (previous && previous.turn === payload.turn && previous.signature === signature) return decision
+      if (agentKey) injectedWorkspaceConstraints.set(agentKey, { turn: payload.turn, signature })
+      const text = [
+        '工作区约束（来自 timeback 工作区设置，必须遵守）：',
+        `工作区：${cwd}`,
+        ...active.map((entry, index) => `${index + 1}. ${entry.text}`),
+      ].join('\n')
+      return {
+        ...decision,
+        messages: [
+          ...decision.messages,
+          {
+            id: `msg-${randomUUID()}`,
+            role: 'user',
+            content: [{ type: 'text', text }],
+            source: {
+              kind: 'timeback-workspace-constraints',
+              form: 'instructions',
+              workspace: cwd,
+            },
+          },
+        ],
+      }
+    } catch (error) {
+      logger.warn?.(`timeback: workspace constraints injection failed: ${error?.message ?? error}`)
+      return decision
+    }
+  })
 
   /* ---------------------------------------------------------------- */
   /* capture hooks                                                     */
@@ -272,6 +324,7 @@ export function apply(ctx, rawConfig) {
     })
   }
   ctx.on('session/disposed', (session) => {
+    if (session?.id) injectedWorkspaceConstraints.delete(String(session.id))
     service.onSessionDisposed(session)
   })
 
@@ -293,6 +346,9 @@ export function apply(ctx, rawConfig) {
     'note-delete',
     'card-note',
     'board-canvas',
+    'constraint-add',
+    'constraint-update',
+    'constraint-delete',
   ])
   const handler = async (req, res) => {
     try {
@@ -454,6 +510,55 @@ export function apply(ctx, rawConfig) {
             sessionId: typeof body.sessionId === 'string' && body.sessionId !== '' ? body.sessionId : undefined,
             cwd: typeof body.cwd === 'string' && body.cwd !== '' ? body.cwd : undefined,
           }),
+          req,
+        )
+        return
+      }
+      if (action === 'constraint-add') {
+        writeJson(
+          res,
+          200,
+          {
+            ok: true,
+            ...(await service.addConstraint({
+              sessionId: typeof body.sessionId === 'string' && body.sessionId !== '' ? body.sessionId : undefined,
+              cwd: typeof body.cwd === 'string' && body.cwd !== '' ? body.cwd : undefined,
+              text: typeof body.text === 'string' ? body.text : '',
+            })),
+          },
+          req,
+        )
+        return
+      }
+      if (action === 'constraint-update') {
+        writeJson(
+          res,
+          200,
+          {
+            ok: true,
+            ...(await service.updateConstraint({
+              sessionId: typeof body.sessionId === 'string' && body.sessionId !== '' ? body.sessionId : undefined,
+              cwd: typeof body.cwd === 'string' && body.cwd !== '' ? body.cwd : undefined,
+              id: typeof body.id === 'string' ? body.id : '',
+              text: typeof body.text === 'string' ? body.text : '',
+            })),
+          },
+          req,
+        )
+        return
+      }
+      if (action === 'constraint-delete') {
+        writeJson(
+          res,
+          200,
+          {
+            ok: true,
+            ...(await service.deleteConstraint({
+              sessionId: typeof body.sessionId === 'string' && body.sessionId !== '' ? body.sessionId : undefined,
+              cwd: typeof body.cwd === 'string' && body.cwd !== '' ? body.cwd : undefined,
+              id: typeof body.id === 'string' ? body.id : '',
+            })),
+          },
           req,
         )
         return

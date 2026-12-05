@@ -400,3 +400,50 @@ test('the Markdown notes board is captured by checkpoints and restored by rewind
   })()
   assert.equal(removed.board.entries.length, 0)
 })
+
+test('workspace constraints are stored, listed in the tree and injected once per turn', async () => {
+  const route = routes.find((entry) => entry.kind === 'prefix' && entry.path === '/timeback')
+  const addRes = response()
+  await route.handler(
+    request('POST', '/timeback/api/action', {
+      action: 'constraint-add',
+      sessionId: 'session-test',
+      text: '所有实验必须打印日志',
+    }),
+    addRes,
+  )
+  const added = JSON.parse(addRes.body)
+  assert.equal(addRes.statusCode, 200, JSON.stringify(added))
+  assert.equal(added.ok, true)
+  assert.equal(added.constraints.length, 1)
+
+  const treeRes = response()
+  await route.handler(request('GET', '/timeback/api/tree?session=session-test'), treeRes)
+  const tree = JSON.parse(treeRes.body)
+  assert.equal(tree.constraints.length, 1)
+  assert.equal(tree.constraints[0].text, '所有实验必须打印日志')
+
+  const preStep = (handlers.get('agent/pre-step') ?? [])[0]
+  assert.equal(typeof preStep, 'function', 'workspace constraint injection listener registered')
+  const agent = { session }
+  const step = async () => ({ kind: 'enter', messages: [] })
+  const first = await preStep({ agent, turn: 101, step: 1, signal: { throwIfAborted() {} } }, step)
+  assert.equal(first.kind, 'enter')
+  assert.equal(first.messages.length, 1)
+  assert.equal(first.messages[0].source.kind, 'timeback-workspace-constraints')
+  assert.ok(first.messages[0].content[0].text.includes('所有实验必须打印日志'))
+  assert.ok(first.messages[0].content[0].text.includes('必须遵守'))
+
+  const sameTurn = await preStep({ agent, turn: 101, step: 2, signal: { throwIfAborted() {} } }, step)
+  assert.equal(sameTurn.messages.length, 0, 'constraints do not repeat within a turn')
+
+  const nextTurn = await preStep({ agent, turn: 102, step: 1, signal: { throwIfAborted() {} } }, step)
+  assert.equal(nextTurn.messages.length, 1, 'constraints enter the next turn')
+
+  const deleteRes = response()
+  await route.handler(
+    request('POST', '/timeback/api/action', { action: 'constraint-delete', sessionId: 'session-test', id: added.constraints[0].id }),
+    deleteRes,
+  )
+  assert.equal(JSON.parse(deleteRes.body).constraints.length, 0)
+})

@@ -12,6 +12,11 @@ A DeepSeek Harness plugin that combines two things the built-in UI keeps apart:
 3. **A Markdown notes board** — cards carry free-text (Markdown) notes, and a
    global notes page holds analysis/decisions from the user or the session; a
    rewind restores the board to the state it had at that checkpoint.
+4. **Workspace constraints** — free-form rules stored per workspace directory.
+   Add them below the workspace snapshot block in the panel; they are inherited
+   by subdirectories and injected once per turn into the logged model context of
+   every Session that runs in that workspace (for example “all experiments must
+   print logs” or “do not modify secret.txt”).
 
 Recording is **opt-in per workspace and off by default**. The switch is a
 **workspace-level flag stored against the workspace directory**: enabling a

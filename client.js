@@ -62,12 +62,24 @@ window.__ModuleLoader__.load({
         'panel.confirmRewind': '将创建新分支并恢复工作区到：{who}\n\n{warning}\n\n确定继续？',
         'panel.confirmFiles': '将把工作区文件恢复为：{who}\n\n{warning}\n\n确定继续？',
         'panel.branchNamePrompt': '输入新分支会话的名称：',
+        'panel.constraintsTitle': '工作区约束',
+        'panel.constraintsHint': '这些约束会自动注入该工作区所有会话（含子目录）的下一轮模型上下文。',
+        'panel.addConstraint': '添加工作区约束',
+        'panel.editConstraint': '编辑工作区约束',
+        'panel.constraintPlaceholder': '例如：所有实验必须打印日志；不要修改 xxx 文件。',
+        'panel.constraintEmpty': '还没有工作区约束',
+        'panel.constraintSaved': '工作区约束已保存，将在下一轮注入所有该工作区会话',
+        'panel.constraintDeleted': '工作区约束已删除',
+        'panel.deleteConstraintConfirm': '删除这条工作区约束？',
+        'panel.constraintCount': '{count} 条约束',
+        'panel.constraintInherited': '继承',
         'panel.branchNameTitle': '新分支名称',
         'panel.confirm': '确定',
         'panel.cancel': '取消',
         'panel.close': '关闭',
         'panel.branchNameHint': '输入新分支会话的名称；留空则使用默认名称。',
         'panel.createBranch': '创建分支',
+        'panel.save': '保存',
         'panel.confirmBranchOnly': '将在该检查点创建新分支，不修改工作区文件：{who}\n\n确定继续？',
         'panel.confirmCheckpoint': '将记录当前对话位置与工作区快照。确定继续？',
         'panel.deleteWarning': '快照之后新增的文件会被删除，之后修改的文件会被覆盖。回退前会自动保存安全快照，可用它撤销本次恢复。',
@@ -352,12 +364,24 @@ window.__ModuleLoader__.load({
         'panel.confirmRewind': 'Create a new branch and restore the workspace to: {who}\n\n{warning}\n\nContinue?',
         'panel.confirmFiles': 'Restore workspace files to: {who}\n\n{warning}\n\nContinue?',
         'panel.branchNamePrompt': 'Name for the new branch session:',
+        'panel.constraintsTitle': 'Workspace constraints',
+        'panel.constraintsHint': 'These rules are injected into the next model context of every Session in this workspace (including subdirectories).',
+        'panel.addConstraint': 'Add workspace constraint',
+        'panel.editConstraint': 'Edit workspace constraint',
+        'panel.constraintPlaceholder': 'e.g. all experiments must print logs; do not modify xxx file.',
+        'panel.constraintEmpty': 'No workspace constraints yet',
+        'panel.constraintSaved': 'Workspace constraint saved; it will enter every Session in this workspace on the next turn',
+        'panel.constraintDeleted': 'Workspace constraint deleted',
+        'panel.deleteConstraintConfirm': 'Delete this workspace constraint?',
+        'panel.constraintCount': '{count} constraints',
+        'panel.constraintInherited': 'inherited',
         'panel.branchNameTitle': 'New branch name',
         'panel.confirm': 'Confirm',
         'panel.cancel': 'Cancel',
         'panel.close': 'Close',
         'panel.branchNameHint': 'Name the new branch session; leave blank to use the default.',
         'panel.createBranch': 'Create branch',
+        'panel.save': 'Save',
         'panel.confirmBranchOnly': 'Create a new branch at this checkpoint without touching files: {who}\n\nContinue?',
         'panel.confirmCheckpoint': 'Record the current conversation position and a workspace snapshot?',
         'panel.deleteWarning': 'Files created after the snapshot are deleted and files changed later are overwritten. A safety snapshot is taken first; it can undo this restore.',
@@ -657,6 +681,17 @@ window.__ModuleLoader__.load({
 .tb-ws-caret-space{width:14px;flex:0 0 auto}
 .tb-ws-name{cursor:default}
 .tb-ws-node.dir .tb-ws-name{cursor:pointer}
+.tb-constraints{border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:9px;padding:8px 10px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.02));display:flex;flex-direction:column;gap:6px}
+.tb-constraints-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.tb-constraint-list{display:flex;flex-direction:column;gap:4px;max-height:190px;overflow:auto}
+.tb-constraint-row{display:flex;align-items:flex-start;gap:6px;padding:4px 6px;border-radius:6px;background:var(--dsw-alias-bg-base,rgba(0,0,0,.14));border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.08))}
+.tb-constraint-index{color:var(--dsw-alias-label-secondary,#9aa0a6);font-size:11px;flex:0 0 auto;padding-top:1px}
+.tb-constraint-text{flex:1;min-width:0;font-size:11.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.tb-constraint-actions{display:flex;gap:3px;flex:0 0 auto}
+.tb-constraint-actions .tb-btn{padding:2px 6px;font-size:11px}
+.tb-constraints-empty{opacity:.75}
+.tb-constraint-dialog{width:min(620px,92vw);height:auto;min-height:0;display:flex;flex-direction:column;gap:8px}
+.tb-constraint-dialog textarea{min-height:120px}
 .tb-ws{}
 .tb-ws{border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:9px;padding:8px 10px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.03));display:flex;flex-direction:column;gap:6px}
 .tb-ws-row{display:flex;align-items:flex-start;gap:8px;cursor:pointer}
@@ -2531,6 +2566,7 @@ window.__ModuleLoader__.load({
       const [noteEditor, setNoteEditor] = React.useState(null)
       const [chat, setChat] = React.useState(null)
       const [branchPrompt, setBranchPrompt] = React.useState(null)
+      const [constraintEditor, setConstraintEditor] = React.useState(null)
       const viewportRef = React.useRef(null)
       const worldRef = React.useRef(null)
       const cameraRef = React.useRef({ x: 0, y: 0, scale: 1 })
@@ -2560,6 +2596,7 @@ window.__ModuleLoader__.load({
         setSelectedKey(null)
         setChat(null)
         setBranchPrompt(null)
+        setConstraintEditor(null)
         busyRef.current = ''
         cameraRef.current = { x: 0, y: 0, scale: 1 }
         fittedRef.current = ''
@@ -3540,6 +3577,84 @@ window.__ModuleLoader__.load({
         }
       }
 
+      /** Open the add/edit dialog for one workspace constraint. */
+      const startAddConstraint = () => {
+        if (!state.data?.workspace?.cwd) return
+        setConstraintEditor({ id: '', text: '', busy: false, error: null })
+      }
+
+      const startEditConstraint = (entry) => {
+        if (!entry) return
+        setConstraintEditor({ id: entry.id, text: entry.text, workspace: entry.workspace ?? '', busy: false, error: null })
+      }
+
+      const saveConstraint = async () => {
+        const editor = constraintEditor
+        if (!editor || editor.busy) return
+        const text = String(editor.text ?? '').trim()
+        if (text === '') {
+          setConstraintEditor({ ...editor, error: t('panel.constraintEmpty') })
+          return
+        }
+        setConstraintEditor({ ...editor, busy: true, error: null })
+        try {
+          const cwd = editor.workspace || state.data?.workspace?.cwd
+          const result = await request('action', {
+            method: 'POST',
+            body: {
+              action: editor.id ? 'constraint-update' : 'constraint-add',
+              sessionId,
+              ...(cwd ? { cwd } : {}),
+              ...(editor.id ? { id: editor.id } : {}),
+              text,
+            },
+          })
+          setState((previous) =>
+            previous.data
+              ? { ...previous, data: { ...previous.data, constraints: result.constraints ?? previous.data.constraints } }
+              : previous,
+          )
+          setConstraintEditor(null)
+          setFeedback({ tone: 'ok', text: t('panel.constraintSaved') })
+          setTick((value) => value + 1)
+        } catch (error) {
+          setConstraintEditor((current) =>
+            current ? { ...current, busy: false, error: error?.message || String(error) } : current,
+          )
+        }
+      }
+
+      const deleteConstraint = async (entry) => {
+        if (!entry || busyRef.current !== '') return
+        let confirmed = true
+        try {
+          confirmed = typeof window.confirm === 'function' ? window.confirm(t('panel.deleteConstraintConfirm')) : true
+        } catch {
+          confirmed = true
+        }
+        if (!confirmed) return
+        setConstraintEditor((current) => (current && current.id === entry.id ? { ...current, busy: true } : current))
+        try {
+          const cwd = entry.workspace || state.data?.workspace?.cwd
+          const result = await request('action', {
+            method: 'POST',
+            body: { action: 'constraint-delete', sessionId, ...(cwd ? { cwd } : {}), id: entry.id },
+          })
+          setState((previous) =>
+            previous.data
+              ? { ...previous, data: { ...previous.data, constraints: result.constraints ?? previous.data.constraints } }
+              : previous,
+          )
+          setConstraintEditor(null)
+          setFeedback({ tone: 'ok', text: t('panel.constraintDeleted') })
+          setTick((value) => value + 1)
+        } catch (error) {
+          setConstraintEditor((current) =>
+            current ? { ...current, busy: false, error: error?.message || String(error) } : current,
+          )
+        }
+      }
+
       /** Clear dragged positions and return to the automatic layout. */
       const resetCardPositions = () => {
         try {
@@ -3665,6 +3780,17 @@ window.__ModuleLoader__.load({
             open: workspaceOpen,
             onToggle: () => setWorkspaceOpen((value) => !value),
           }),
+          data
+            ? renderWorkspaceConstraints({
+                constraints: data.constraints ?? [],
+                cwd: data.workspace?.cwd ?? '',
+                t,
+                busy,
+                onAdd: startAddConstraint,
+                onEdit: startEditConstraint,
+                onDelete: deleteConstraint,
+              })
+            : null,
           gitOff ? h('p', { className: 'tb-note' }, t('panel.noGit')) : h('p', { className: 'tb-note' }, t('panel.warning')),
           state.error ? h('div', { className: 'tb-feedback err', role: 'alert' }, `${t('panel.error')}: ${state.error}`) : null,
           state.loading && !data ? h('div', { className: 'tb-empty' }, t('panel.loading')) : null,
@@ -3958,6 +4084,81 @@ window.__ModuleLoader__.load({
               ),
             )
           : null,
+        constraintEditor
+          ? h(
+              'div',
+              {
+                className: 'tb-overlay center',
+                onClick: () => {
+                  if (!constraintEditor.busy) setConstraintEditor(null)
+                },
+              },
+              h(
+                'div',
+                {
+                  className: 'tb-board-dialog tb-constraint-dialog',
+                  role: 'dialog',
+                  'aria-modal': true,
+                  onClick: (event) => event.stopPropagation(),
+                },
+                h(
+                  'div',
+                  { className: 'tb-detail-head' },
+                  h('span', { className: 'tb-detail-title' }, constraintEditor.id ? t('panel.editConstraint') : t('panel.addConstraint')),
+                  h('span', { style: { flex: 1 } }),
+                  constraintEditor.id
+                    ? h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'tb-btn danger',
+                          disabled: constraintEditor.busy === true,
+                          onClick: () =>
+                            deleteConstraint({ id: constraintEditor.id, text: constraintEditor.text }),
+                        },
+                        t('board.delete'),
+                      )
+                    : null,
+                ),
+                h('div', { className: 'tb-ws-hint' }, t('panel.constraintsHint')),
+                h('textarea', {
+                  className: 'tb-text-input',
+                  value: constraintEditor.text ?? '',
+                  autoFocus: true,
+                  placeholder: t('panel.constraintPlaceholder'),
+                  disabled: constraintEditor.busy === true,
+                  onChange: (event) =>
+                    setConstraintEditor((current) => (current ? { ...current, text: event.target.value } : current)),
+                  onKeyDown: (event) => {
+                    event.stopPropagation()
+                    if (event.nativeEvent?.isComposing) return
+                    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                      event.preventDefault()
+                      saveConstraint()
+                    } else if (event.key === 'Escape') {
+                      event.preventDefault()
+                      setConstraintEditor(null)
+                    }
+                  },
+                }),
+                constraintEditor.error ? h('div', { className: 'tb-feedback err' }, constraintEditor.error) : null,
+                h(
+                  'div',
+                  { className: 'tb-note-actions' },
+                  h(
+                    'button',
+                    { type: 'button', className: 'tb-btn', disabled: constraintEditor.busy === true, onClick: () => setConstraintEditor(null) },
+                    t('panel.cancel'),
+                  ),
+                  h(
+                    'button',
+                    { type: 'button', className: 'tb-btn primary', disabled: constraintEditor.busy === true, onClick: saveConstraint },
+                    t('panel.save'),
+                  ),
+                ),
+              ),
+            )
+          : null,
       )
     }
 
@@ -4156,6 +4357,49 @@ window.__ModuleLoader__.load({
     }
 
     /** Draw the per-workspace recording switch and the enabled-workspace list. */
+    /** Compact workspace-constraints section shown below the recording block. */
+    function renderWorkspaceConstraints({ constraints, cwd, t, busy, onAdd, onEdit, onDelete }) {
+      const list = Array.isArray(constraints) ? constraints : []
+      return h(
+        'div',
+        { className: 'tb-constraints' },
+        h(
+          'div',
+          { className: 'tb-constraints-head' },
+          h('span', { className: 'tb-ws-title' }, `📌 ${t('panel.constraintsTitle')}`),
+          h('span', { className: 'tb-chip' }, format(t('panel.constraintCount'), { count: list.length })),
+          h('span', { style: { flex: 1 } }),
+          h(
+            'button',
+            { type: 'button', className: 'tb-btn primary', disabled: !cwd || busy !== '', onClick: onAdd },
+            `+ ${t('panel.addConstraint')}`,
+          ),
+        ),
+        h('div', { className: 'tb-ws-hint' }, t('panel.constraintsHint')),
+        list.length === 0
+          ? h('div', { className: 'tb-ws-hint tb-constraints-empty' }, t('panel.constraintEmpty'))
+          : h(
+              'div',
+              { className: 'tb-constraint-list' },
+              ...list.map((entry, index) =>
+                h(
+                  'div',
+                  { key: entry.id, className: 'tb-constraint-row' },
+                  h('span', { className: 'tb-constraint-index' }, `${index + 1}.`),
+                  entry.inherited ? h('span', { className: 'tb-chip', title: entry.workspace }, t('panel.constraintInherited')) : null,
+                  h('span', { className: 'tb-constraint-text', title: entry.text }, entry.text),
+                  h(
+                    'div',
+                    { className: 'tb-constraint-actions' },
+                    h('button', { type: 'button', className: 'tb-btn', disabled: busy !== '', onClick: () => onEdit(entry) }, t('board.edit')),
+                    h('button', { type: 'button', className: 'tb-btn danger', disabled: busy !== '', onClick: () => onDelete(entry) }, t('board.delete')),
+                  ),
+                ),
+              ),
+            ),
+      )
+    }
+
     function renderWorkspaceSection({ workspace, gitOff, busy, t, toggleWorkspace, sessionId, onWorkspaceChanged, open, onToggle }) {
       if (!workspace) return null
       const cwd = workspace.cwd
