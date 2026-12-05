@@ -21,6 +21,9 @@ const DEFAULT_EXCLUDE = ['node_modules/', '.venv/', 'venv/', '__pycache__/', '.p
 const DIFF_MAX_BYTES = 32 * 1024 * 1024
 /** Paths listed in one capture/restore result. */
 const PATH_LIST_LIMIT = 100
+/** Bounds for the prune-only cleanup of ignored files created after a cut. */
+const IGNORED_CLEANUP_LIMIT = 500
+const IGNORED_CLEANUP_BYTES = 100 * 1024 * 1024
 
 /** A response that cannot be served as ordinary data. */
 export class SnapshotError extends Error {
@@ -509,6 +512,92 @@ export class SnapshotStore {
         restoredPaths: capPaths(restorePaths),
         deletedPaths: capPaths(deletePaths),
       }
+    })
+  }
+
+  /**
+   * Move ignored/untracked files created after a checkpoint out of the work
+   * tree. Git snapshots deliberately never capture ignored content, so a
+   * delete-after that only restores the snapshot leaves generated logs/data
+   * behind and a fresh Session can still read and reuse them. Prune calls this
+   * explicitly; moved files are kept under dataDir/restore-trash so the action
+   * is recoverable. Returns counts and a cap-safe skip reason.
+   */
+  async cleanupIgnoredAfter(options = {}) {
+    return this.exclusive(async () => {
+      await this.available()
+      if (!options.cwd) return { moved: 0, failed: [], trashDir: null, skippedReason: 'missing-cwd' }
+      const repo = await this.ensureRepo(options.cwd, options.signal)
+      const excludes = sanitizeExcludePaths(options.excludePaths)
+      const pathspecs = selectionPathspecs(excludes) ?? ['.']
+      const listed = await this.git(
+        repo,
+        ['--work-tree', repo.cwd, 'ls-files', '--others', '--ignored', '--exclude-standard', '-z', '--', ...pathspecs],
+        { cwd: repo.cwd, signal: options.signal, maxBytes: 8 * 1024 * 1024 },
+      )
+      if (listed.exitCode !== 0) return { moved: 0, failed: [], trashDir: null, skippedReason: `ls-files: ${listed.stderr.trim().slice(0, 200)}` }
+      if (listed.truncated) return { moved: 0, failed: [], trashDir: null, skippedReason: 'ignored-file-list-too-large' }
+      const cutoff = Number.isFinite(options.after) ? Number(options.after) : NaN
+      if (!Number.isFinite(cutoff)) return { moved: 0, failed: [], trashDir: null, skippedReason: 'missing-cutoff' }
+      const relativePaths = [...new Set(listed.stdout.split('\0').filter((value) => isSafeRelative(value)))]
+      const candidates = []
+      let totalBytes = 0
+      for (const relative of relativePaths) {
+        let stat
+        try {
+          stat = await fs.lstat(path.join(repo.cwd, relative))
+        } catch {
+          continue
+        }
+        if (!stat.isFile() && !stat.isSymbolicLink()) continue
+        if (stat.mtimeMs <= cutoff) continue
+        totalBytes += stat.size
+        candidates.push({ relative, size: stat.size })
+      }
+      if (candidates.length === 0) return { moved: 0, failed: [], trashDir: null, skippedReason: null, candidates: 0 }
+      if (candidates.length > IGNORED_CLEANUP_LIMIT || totalBytes > IGNORED_CLEANUP_BYTES) {
+        return {
+          moved: 0,
+          failed: [],
+          trashDir: null,
+          skippedReason: 'ignored-files-too-many',
+          candidates: candidates.length,
+          bytes: totalBytes,
+        }
+      }
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+      const trashDir = path.join(this.dataDir, 'restore-trash', `${stamp}-${randomUUID().slice(0, 8)}`)
+      await fs.mkdir(trashDir, { recursive: true, mode: 0o700 })
+      const moved = []
+      const failed = []
+      for (const candidate of candidates) {
+        const source = path.join(repo.cwd, candidate.relative)
+        const destination = path.join(trashDir, candidate.relative)
+        try {
+          await fs.mkdir(path.dirname(destination), { recursive: true, mode: 0o700 })
+          try {
+            await fs.rename(source, destination)
+          } catch (error) {
+            if (error?.code !== 'EXDEV') throw error
+            await fs.copyFile(source, destination)
+            await fs.rm(source, { force: true })
+          }
+          moved.push(candidate.relative)
+        } catch (error) {
+          failed.push(`${candidate.relative}: ${error?.message ?? error}`)
+        }
+      }
+      if (moved.length > 0) await this.pruneEmptyDirs(repo.cwd, moved)
+      try {
+        await fs.writeFile(
+          path.join(trashDir, 'manifest.json'),
+          `${JSON.stringify({ createdAt: Date.now(), cwd: repo.cwd, after: cutoff, moved, failed }, null, 2)}\n`,
+          { encoding: 'utf8', mode: 0o600 },
+        )
+      } catch {
+        // The moved files are the important part.
+      }
+      return { moved: moved.length, movedPaths: capPaths(moved), failed: capPaths(failed), trashDir, skippedReason: null }
     })
   }
 

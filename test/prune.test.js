@@ -175,11 +175,18 @@ after(async () => {
 test('prune truncates via a branch and archives the discarded session', async () => {
   const enabled = await call('POST', '/timeback/api/action', { action: 'set-workspace', sessionId: 'session-prune', enabled: true })
   assert.equal(enabled.status, 200)
+  await fs.writeFile(path.join(workspaceDir, '.gitignore'), 'generated/\n')
   await runTurn(1, 'a.txt', 'v2\n')
   const afterTurn = await waitFor(async () => {
     const checkpoints = await checkpointsOf('session-prune')
     return checkpoints.find((checkpoint) => checkpoint.phase === 'after' && checkpoint.turn === 1)
   })
+  // A later ignored file is not part of the git snapshot, but delete-after must
+  // still move it out so a fresh Session cannot read/reuse it.
+  await fs.mkdir(path.join(workspaceDir, 'generated'), { recursive: true })
+  const ignoredAfterCut = path.join(workspaceDir, 'generated', 'later.log')
+  await fs.writeFile(ignoredAfterCut, 'later\n')
+  await fs.utimes(ignoredAfterCut, new Date(), new Date(afterTurn.createdAt + 5_000))
   // A second turn gives the first checkpoint something to delete.
   await runTurn(2, 'a.txt', 'v3\n')
   await waitFor(async () => {
@@ -191,7 +198,7 @@ test('prune truncates via a branch and archives the discarded session', async ()
     action: 'prune',
     sessionId: 'session-prune',
     checkpointId: afterTurn.id,
-    mode: 'branch-only',
+    mode: 'branch-and-files',
   })
   assert.equal(pruned.status, 200, JSON.stringify(pruned.body))
   assert.equal(pruned.body.ok, true)
@@ -213,6 +220,9 @@ test('prune truncates via a branch and archives the discarded session', async ()
   assert.ok(childTurns.includes('1:before'), childTurns.join(','))
   assert.ok(childTurns.includes('1:inherited'), 'the cut point is still marked as the branch start')
   assert.equal(child.checkpoints.some((checkpoint) => checkpoint.turn === 2), false)
+  assert.equal(pruned.body.ignoredCleanup.moved, 1, JSON.stringify(pruned.body.ignoredCleanup))
+  await assert.rejects(fs.stat(ignoredAfterCut), { code: 'ENOENT' })
+  assert.ok(pruned.body.ignoredCleanup.trashDir, 'ignored file is recoverable from the trash area')
 
   // The archived parent must not leak into the truncated branch's payload: the
   // replacement is rendered as a plain root (no "branch · seq" chip).

@@ -1403,6 +1403,26 @@ export class TimebackService {
         this.logger?.warn?.(`timeback: prune could not preserve branch structure: ${error?.message ?? error}`)
       }
     }
+    // Git snapshots cannot contain ignored files. For an explicit delete-after
+    // with file restore, move ignored files created after the cut into the
+    // recoverable trash area; otherwise a fresh Session can still read and reuse
+    // generated logs/data that belonged to the discarded turns.
+    let ignoredCleanup = null
+    if (mode === 'branch-and-files' && checkpoint.snapshot?.tree) {
+      try {
+        ignoredCleanup = await this.store.cleanupIgnoredAfter({
+          cwd: checkpoint.snapshot.cwd,
+          after: checkpoint.createdAt,
+          excludePaths: Array.isArray(checkpoint.snapshot.excludePaths) ? checkpoint.snapshot.excludePaths : [],
+          signal: this.lifetime?.signal,
+        })
+        if (ignoredCleanup?.failed?.length > 0) {
+          this.logger?.warn?.(`timeback: ignored-file cleanup left ${ignoredCleanup.failed.length} path(s): ${ignoredCleanup.failed[0]}`)
+        }
+      } catch (error) {
+        this.logger?.warn?.(`timeback: ignored-file cleanup failed: ${error?.message ?? error}`)
+      }
+    }
     const archived = []
     const failed = []
     if (!this.workspaceRegistry?.archiveSession) {
@@ -1427,6 +1447,7 @@ export class TimebackService {
       checkpointId: checkpoint.id,
       checkpointTurn: checkpoint.turn,
       restore: rewind?.restore ?? null,
+      ignoredCleanup,
       archived,
       failed,
       warning: warnings.length > 0 ? warnings.join('；') : null,

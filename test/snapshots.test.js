@@ -268,3 +268,27 @@ test('restore refuses to delete untracked content blocking a restored file', asy
   assert.equal(await read(path.join(cwd, 'thing', 'node_modules', 'keep.js')), 'ignored content\n')
   assert.ok(restored.failed.some((entry) => entry.startsWith('thing')))
 })
+
+test('prune cleanup moves only ignored files created after the cut', async () => {
+  const cwd = path.join(root, 'ws-ignored-cleanup')
+  await fs.mkdir(path.join(cwd, 'generated'), { recursive: true })
+  await fs.writeFile(path.join(cwd, '.gitignore'), 'generated/\n')
+  const oldLog = path.join(cwd, 'generated', 'old.log')
+  await fs.writeFile(oldLog, 'old\n')
+  await fs.utimes(oldLog, new Date('2020-01-01T00:00:00Z'), new Date('2020-01-01T00:00:00Z'))
+  await store.capture({ cwd, sessionId: 'session-ignored', checkpointId: 'cp-ignored' })
+  const cutoff = Date.now() - 2_000
+  const newLog = path.join(cwd, 'generated', 'new.log')
+  await fs.writeFile(newLog, 'new\n')
+  await fs.writeFile(path.join(cwd, 'generated', 'new-data.bin'), 'data\n')
+
+  const cleanup = await store.cleanupIgnoredAfter({ cwd, after: cutoff })
+  assert.equal(cleanup.moved, 2)
+  assert.ok(cleanup.trashDir)
+  await assert.rejects(fs.stat(newLog), { code: 'ENOENT' })
+  await assert.rejects(fs.stat(path.join(cwd, 'generated', 'new-data.bin')), { code: 'ENOENT' })
+  assert.equal(await read(oldLog), 'old\n', 'pre-existing ignored files stay')
+  assert.equal(await read(path.join(cleanup.trashDir, 'generated', 'new.log')), 'new\n')
+  const manifest = JSON.parse(await read(path.join(cleanup.trashDir, 'manifest.json')))
+  assert.ok(manifest.moved.includes('generated/new.log'))
+})

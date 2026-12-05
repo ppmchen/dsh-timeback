@@ -349,6 +349,11 @@ lock error after reloading, remove leftover `*.lock` files under
   them as separate roots until a timeback rewind creates the relation.
 - Restoring deletes files created after the checkpoint by default. Files matching
   the exclude patterns are never snapshotted, so they are not restored either.
+- **Delete-after** (prune) additionally moves ignored/untracked files created
+  after the cut out of the work tree into `dataDir/restore-trash`, because git
+  snapshots never contain them; this prevents a fresh branch from reading and
+  reusing generated logs/data from discarded turns. The moved files remain
+  recoverable and the move is bounded by a file-count/size cap.
 - Snapshot data grows with the number of turns and changed files; git
   content-addressing deduplicates unchanged content. Old checkpoints are dropped
   from the registry at `maxCheckpoints`, but git objects are not garbage-collected

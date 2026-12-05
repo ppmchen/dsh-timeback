@@ -311,6 +311,8 @@ window.__ModuleLoader__.load({
         'panel.pruneOld': '删除旧会话之后的记录',
         'panel.pruneArchived': '已归档 {count} 个旧会话',
         'panel.pruneFailed': '{count} 个旧会话未能归档（可能正在运行）',
+        'panel.pruneIgnoredMoved': '已移出 {count} 个检查点之后新增的忽略文件（已备份到 timeback 恢复区）',
+        'panel.pruneIgnoredSkipped': '{count} 个检查点之后新增的忽略文件未自动移出（数量或体积过大）',
         'panel.staleBuild': '检测到插件已更新（页面运行 {client}，服务端 {server}）。请刷新页面以加载新版本。',
         'panel.reloadPage': '立即刷新页面',
 
@@ -630,6 +632,8 @@ window.__ModuleLoader__.load({
         'panel.pruneOld': 'Delete the old session tail',
         'panel.pruneArchived': '{count} old session(s) archived',
         'panel.pruneFailed': '{count} old session(s) could not be archived (possibly running)',
+        'panel.pruneIgnoredMoved': 'Moved {count} ignored file(s) created after the cut to the timeback recovery area',
+        'panel.pruneIgnoredSkipped': '{count} ignored file(s) created after the cut were not moved (count/size limit)',
         'panel.staleBuild': 'The plugin was updated (page runs {client}, server serves {server}). Refresh the page to load it.',
         'panel.reloadPage': 'Reload now',
 
@@ -2747,6 +2751,12 @@ window.__ModuleLoader__.load({
               if (Array.isArray(result.failed) && result.failed.length > 0) {
                 tone = 'warn'
                 details.push(format(t('panel.pruneFailed'), { count: result.failed.length }))
+              }
+              const ignoredCleanup = result.ignoredCleanup
+              if (ignoredCleanup?.moved > 0) details.push(format(t('panel.pruneIgnoredMoved'), { count: ignoredCleanup.moved }))
+              else if (ignoredCleanup?.skippedReason === 'ignored-files-too-many' && ignoredCleanup.candidates > 0) {
+                tone = 'warn'
+                details.push(format(t('panel.pruneIgnoredSkipped'), { count: ignoredCleanup.candidates }))
               }
               details.push(t('panel.donePrune'))
             } else if (result.childSessionId) {
