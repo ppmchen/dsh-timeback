@@ -568,11 +568,12 @@ test('cards support double-click jump and a quick branch action', async () => {
   await new Promise((resolve) => setTimeout(resolve, 0))
   assert.equal(requests.filter((entry) => String(entry.url).includes('/api/action')).length, 0, 'no action before the branch name is confirmed')
   const promptTree = renderComponent(runtime, Panel, { sessionId: 'session-y', t }).tree
+  assert.ok(textOf(promptTree).join(' ').includes('panel.confirmBranchOnly'), 'branch warning is shown in the same dialog as the name input')
   const nameInput = elementsOf(promptTree).find((el) => el.type === 'input' && String(el.props?.value || '').includes('branch'))
   assert.ok(nameInput, 'in-app branch name prompt rendered')
   nameInput.props.onChange({ target: { value: '测试分支名' } })
   const confirmButton = elementsOf(renderComponent(runtime, Panel, { sessionId: 'session-y', t }).tree).find(
-    (el) => el.type === 'button' && textOf(el).join(' ').includes('panel.confirm'),
+    (el) => el.type === 'button' && textOf(el).join(' ').includes('panel.createBranch'),
   )
   assert.ok(confirmButton, 'branch name confirm button rendered')
   await confirmButton.props.onClick()
@@ -648,6 +649,7 @@ test('dragging a card updates its position and remembers it', () => {
   for (const handler of windowListeners.get('pointerup') ?? []) handler({})
   const saved = [...storage.entries()].find(([key]) => key.startsWith('dsh-timeback:card-positions:'))
   assert.ok(saved, 'dragged positions are persisted in localStorage')
+  assert.ok(saved[0].includes(':ws:'), 'layout storage is workspace-scoped so pruning cannot drop it')
   const parsed = JSON.parse(saved[1])
   const moved = Object.values(parsed)[0]
   assert.ok(moved, 'the dragged card has a saved position')
@@ -903,7 +905,7 @@ test('the global board page lists notes and creates a note', async () => {
   assert.ok(layoutSave, 'new sticky layout saved')
   assert.equal(layoutSave.canvas.notes['nt-new']?.color, '#7ad3ff', 'chosen colour becomes the sticky background')
 
-  assert.equal(runtime.hookCount, 42)
+  assert.equal(runtime.hookCount, 43)
 })
 
 test('cards show a Markdown note and the editor saves it', async () => {
@@ -997,6 +999,23 @@ test('Markdown editor is WYSIWYG with a formatting toolbar, colour and preview',
   bold.props.onClick({})
   assert.ok(captured.endsWith('****'), 'source-mode bold inserts the Markdown marker pair')
 
+  // The link toolbar opens an in-app link bar (desktop webviews have no window.prompt).
+  const richTab = elementsOf(tree).find((el) => el.type === 'button' && textOf(el).join(' ').trim() === 'md.rich')
+  richTab.props.onClick({})
+  tree = render().tree
+  const linkButton = elementsOf(tree).find((el) => el.type === 'button' && String(el.props?.title || '') === 'md.link')
+  assert.ok(linkButton, 'link toolbar button rendered')
+  linkButton.props.onClick()
+  tree = render().tree
+  const linkInput = elementsOf(tree).find((el) => el.type === 'input' && String(el.props?.className || '') === 'tb-md-link-input')
+  assert.ok(linkInput, 'in-app link input rendered instead of window.prompt')
+  linkInput.props.onChange({ target: { value: 'https://example.com' } })
+  const linkConfirm = elementsOf(render().tree).find(
+    (el) => el.type === 'button' && textOf(el).join(' ').trim() === 'panel.confirm',
+  )
+  linkConfirm.props.onClick()
+  assert.ok(!elementsOf(render().tree).some((el) => String(el.props?.className || '') === 'tb-md-link-input'), 'link bar closes after confirming')
+
   // Preview is one continuous document (no per-block borders/line labels) and
   // renders the colour span.
   const previewTab = elementsOf(tree).find((el) => el.type === 'button' && textOf(el).join(' ').trim() === 'md.preview')
@@ -1006,7 +1025,7 @@ test('Markdown editor is WYSIWYG with a formatting toolbar, colour and preview',
   assert.ok(previewText.includes('标题') && previewText.includes('你好') && previewText.includes('彩色'), 'preview renders the document')
   assert.ok(!previewText.includes('L1'), 'continuous preview has no line labels')
   assert.ok(elementsOf(tree).some((el) => el.props?.style?.color === '#ff6600'), 'coloured Markdown text is rendered')
-  assert.equal(runtime.hookCount, 8)
+  assert.equal(runtime.hookCount, 9)
 })
 
 test('Markdown <-> editor HTML conversions keep formatting and colours', () => {
@@ -1493,6 +1512,26 @@ test('the board creates full Markdown document pages with expanded preview', asy
   assert.equal(docCard.props.style.height, 500)
   assert.ok(elementsOf(docCard).some((el) => String(el.props?.className || '') === 'tb-doc-body'), 'document body uses the expanded preview')
   assert.ok(textOf(docCard).join(' ').includes('Full document'), 'document Markdown preview rendered')
+
+  // Documents created by the agent/tool only exist as entries (no stored
+  // canvas layout): they must still get the expanded document window size.
+  const toolDoc = renderComponent(runtime, Board, { t, sessionId: 'session-board' })
+  toolDoc.setters.get(0)({
+    loading: false,
+    board: {
+      version: 3,
+      entries: [{ id: 'nt-tool-doc', title: 'Tool doc', body: '# Tool', source: 'agent', kind: 'doc', updatedAt: 3 }],
+      canvas: { notes: {}, background: [], drawings: {}, edges: [], texts: [], windows: [] },
+    },
+    error: null,
+  })
+  toolDoc.setters.get(5)({ notes: {}, background: [], drawings: {}, edges: [], texts: [], windows: [] })
+  const toolTree = renderComponent(runtime, Board, { t, sessionId: 'session-board' }).tree
+  const toolCard = elementsOf(toolTree).find((el) => el.props?.['data-note-id'] === 'nt-tool-doc')
+  assert.ok(toolCard, 'tool-created document card rendered')
+  assert.equal(toolCard.props.style.width, 560)
+  assert.equal(toolCard.props.style.height, 420)
+  assert.ok(elementsOf(toolCard).some((el) => String(el.props?.className || '') === 'tb-doc-body'), 'tool-created document uses expanded preview')
 })
 
 test('clicking a card shows its turn conversation and can continue the tail session', async () => {

@@ -67,6 +67,7 @@ window.__ModuleLoader__.load({
         'panel.cancel': '取消',
         'panel.close': '关闭',
         'panel.branchNameHint': '输入新分支会话的名称；留空则使用默认名称。',
+        'panel.createBranch': '创建分支',
         'panel.confirmBranchOnly': '将在该检查点创建新分支，不修改工作区文件：{who}\n\n确定继续？',
         'panel.confirmCheckpoint': '将记录当前对话位置与工作区快照。确定继续？',
         'panel.deleteWarning': '快照之后新增的文件会被删除，之后修改的文件会被覆盖。回退前会自动保存安全快照，可用它撤销本次恢复。',
@@ -135,7 +136,9 @@ window.__ModuleLoader__.load({
         'board.fontSize': '字号',
         'board.deleteText': '删除文本',
         'board.insert': '插入',
+        'board.clear': '清理',
         'board.insertHint': '添加表格、导入表格或导入图片窗口',
+        'board.clearHint': '清理背景笔迹、路径或选中便签的笔迹',
         'board.table': '表格',
         'board.importTable': '导入表格',
         'board.importImage': '导入图片',
@@ -147,6 +150,11 @@ window.__ModuleLoader__.load({
         'board.chooseImage': '选择图片',
         'board.imageHint': '图片窗口可拖动，右下角可缩放；大小上限约 1.5MB。',
         'board.windowTitle': '窗口标题',
+        'board.tableTooLarge': '表格文件过大（上限约 2MB）',
+        'board.tableReadFailed': '表格读取失败',
+        'board.imageType': '请选择图片文件',
+        'board.imageTooLarge': '图片过大（上限约 1.5MB）',
+        'board.imageReadFailed': '图片读取失败',
         'board.docHint': '完整 Markdown 文档页：默认展开预览，可拖动右下角调整大小。',
         'board.stickyColor': '便签颜色',
         'board.stickyHint': '便签可拖动；画笔可在方格纸背景或便签上绘制，橡皮擦除笔画。',
@@ -349,6 +357,7 @@ window.__ModuleLoader__.load({
         'panel.cancel': 'Cancel',
         'panel.close': 'Close',
         'panel.branchNameHint': 'Name the new branch session; leave blank to use the default.',
+        'panel.createBranch': 'Create branch',
         'panel.confirmBranchOnly': 'Create a new branch at this checkpoint without touching files: {who}\n\nContinue?',
         'panel.confirmCheckpoint': 'Record the current conversation position and a workspace snapshot?',
         'panel.deleteWarning': 'Files created after the snapshot are deleted and files changed later are overwritten. A safety snapshot is taken first; it can undo this restore.',
@@ -417,7 +426,9 @@ window.__ModuleLoader__.load({
         'board.fontSize': 'Font size',
         'board.deleteText': 'Delete text',
         'board.insert': 'Insert',
+        'board.clear': 'Clear',
         'board.insertHint': 'Add a table, import a table, or import an image window',
+        'board.clearHint': 'Clear background drawings, links, or the selected note drawing',
         'board.table': 'Table',
         'board.importTable': 'Import table',
         'board.importImage': 'Import image',
@@ -429,6 +440,11 @@ window.__ModuleLoader__.load({
         'board.chooseImage': 'Choose image',
         'board.imageHint': 'Image windows can be dragged and resized from the bottom-right; max about 1.5MB.',
         'board.windowTitle': 'Window title',
+        'board.tableTooLarge': 'Table file is too large (max about 2MB)',
+        'board.tableReadFailed': 'Could not read the table file',
+        'board.imageType': 'Please choose an image file',
+        'board.imageTooLarge': 'Image is too large (max about 1.5MB)',
+        'board.imageReadFailed': 'Could not read the image file',
         'board.docHint': 'Full Markdown document page: expanded preview by default, resize from the bottom-right corner.',
         'board.stickyColor': 'Sticky colour',
         'board.stickyHint': 'Sticky notes are draggable; draw on the grid or on a note, erase strokes with the eraser. Clicking outside the editor auto-saves.',
@@ -625,6 +641,7 @@ window.__ModuleLoader__.load({
 .tb-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.1))}
 .tb-btn:disabled{opacity:.5;cursor:default}
 .tb-btn.primary{border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff)}
+.tb-btn.on{border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff)}
 .tb-btn.danger{border-color:var(--dsw-alias-state-warning-primary,rgba(240,178,62,.5));color:var(--dsw-alias-state-warning-primary,#f0b23e)}
 .tb-body{flex:1;min-height:120px;overflow:auto;padding:10px 12px 28px;display:flex;flex-direction:column;gap:8px}
 .tb-ws-select{display:flex;flex-direction:column;gap:5px;margin:3px 0 4px}
@@ -755,8 +772,11 @@ window.__ModuleLoader__.load({
 .tb-card-editnote.has{color:var(--tb-color,#4d7cfe);border-color:color-mix(in srgb, var(--tb-color,#4d7cfe) 50%, transparent)}
 .tb-overlay{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.35);display:flex;justify-content:flex-end;align-items:stretch}
 .tb-overlay.center{justify-content:center;align-items:center;padding:16px}
-.tb-branch-dialog{width:min(470px,92vw);height:auto;display:flex;flex-direction:column;gap:8px}
-.tb-chat-dialog{width:min(640px,94vw);height:min(680px,88vh);display:flex;flex-direction:column;gap:8px}
+.tb-board-dialog.tb-branch-dialog{width:min(470px,92vw);height:auto;min-height:0;display:flex;flex-direction:column;gap:8px}
+.tb-board-dialog.tb-branch-dialog input{font-family:inherit;font-size:13px}
+.tb-branch-message{white-space:pre-wrap;font-size:12px;line-height:1.6;color:var(--dsw-alias-label-primary,#e6e6e6);background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.05));border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));border-radius:7px;padding:7px 9px;max-height:180px;overflow:auto}
+.tb-note-dialog.tb-chat-dialog{width:min(640px,94vw);height:100%;display:flex;flex-direction:column;gap:8px}
+.tb-note-dialog.tb-chat-dialog .tb-chat-composer textarea{min-height:64px;max-height:180px;font-family:inherit}
 .tb-chat-messages{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:2px 2px 4px}
 .tb-chat-msg{border-radius:8px;padding:7px 9px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));background:var(--dsw-alias-bg-base,#1b1d22)}
 .tb-chat-msg.user{background:rgba(77,124,254,.13);border-color:rgba(77,124,254,.4)}
@@ -821,6 +841,8 @@ window.__ModuleLoader__.load({
 .tb-board-bgdraw{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
 .tb-window-insert{position:relative;display:inline-flex}
 .tb-insert-menu{left:0;top:calc(100% + 4px);min-width:180px}
+.tb-clear-menu{left:0;top:calc(100% + 4px);min-width:160px}
+.tb-clear-menu button:disabled{opacity:.4;cursor:default}
 .tb-board-window{position:absolute;display:flex;flex-direction:column;box-sizing:border-box;border-radius:8px;overflow:hidden;background:var(--dsw-alias-bg-elevated,#22252b);border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.18));box-shadow:0 8px 24px rgba(0,0,0,.3);color:var(--dsw-alias-label-primary,#e6e6e6)}
 .tb-board-window.selected{outline:2px solid var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff);outline-offset:1px}
 .tb-board-window-head{display:flex;align-items:center;gap:6px;padding:4px 6px;background:rgba(255,255,255,.05);cursor:grab;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));flex:0 0 auto;user-select:none}
@@ -835,6 +857,7 @@ window.__ModuleLoader__.load({
 .tb-board-window-body img{display:block;width:100%;height:100%;object-fit:contain;background:rgba(0,0,0,.14)}
 .tb-board-window-resize{position:absolute;right:0;bottom:0;width:14px;height:14px;cursor:nwse-resize;z-index:5;opacity:.55;background:linear-gradient(135deg,transparent 45%,rgba(255,255,255,.55) 45%,rgba(255,255,255,.55) 55%,transparent 55%)}
 .tb-window-editor-dialog{width:min(760px,94vw);height:auto;max-height:92vh;display:flex;flex-direction:column;gap:8px}
+.tb-window-editor-dialog .tb-text-input{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
 .tb-window-editor-body{display:flex;flex-direction:column;gap:6px;min-height:0}
 .tb-table-editor-preview{max-height:150px;overflow:auto;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));border-radius:6px;background:rgba(255,255,255,.02)}
 .tb-table-editor-preview table{border-collapse:collapse;width:100%;font-size:12px}
@@ -851,6 +874,8 @@ window.__ModuleLoader__.load({
 .tb-board-text-actions button:hover{background:rgba(255,255,255,.12);color:#fff}
 .tb-text-dialog{width:min(700px,94vw);height:auto;max-height:90vh;display:flex;flex-direction:column;gap:8px}
 .tb-text-input{box-sizing:border-box;width:100%;min-height:110px;resize:vertical;background:var(--dsw-alias-bg-base,#16181d);color:var(--dsw-alias-label-primary,#e6e6e6);border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));border-radius:6px;padding:8px;font:inherit;font-size:14px;line-height:1.55;outline:none}
+.tb-board-dialog .tb-text-input{font-family:inherit;font-size:13px;line-height:1.55}
+.tb-board-dialog input{font-family:inherit;font-size:13px}
 .tb-text-input:focus{border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff)}
 .tb-text-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .tb-text-swatches{display:flex;gap:4px;flex-wrap:wrap}
@@ -932,6 +957,8 @@ window.__ModuleLoader__.load({
 .tb-md-tool:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.1));color:var(--dsw-alias-label-primary,#e6e6e6)}
 .tb-md-tool.on{color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#7aa2ff);border-color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6)}
 .tb-md-mode{margin-left:auto;display:flex;gap:2px;flex:0 0 auto}
+.tb-md-linkbar{display:flex;align-items:center;gap:6px;padding:4px 5px;border:1px solid var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4176e6);border-radius:7px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.04))}
+.tb-md-link-input{flex:1;min-width:120px;box-sizing:border-box;background:var(--dsw-alias-bg-base,#16181d);color:var(--dsw-alias-label-primary,#e6e6e6);border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));border-radius:5px;padding:4px 7px;font-size:12px;outline:none}
 .tb-md-colorbar{display:flex;align-items:center;gap:5px;flex-wrap:nowrap;overflow:hidden;padding:3px 5px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.10));border-radius:7px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.02))}
 .tb-md-color-label{font-size:12px;color:var(--dsw-alias-label-secondary,#9aa0a6);margin-right:1px}
 .tb-md-body{display:flex;gap:8px;flex:1;min-height:0;overflow:hidden}
@@ -2528,6 +2555,10 @@ window.__ModuleLoader__.load({
         setFeedback(null)
         setBusy('')
         setSelectedKey(null)
+        setChat(null)
+        setBranchPrompt(null)
+        setInsertMenu(false)
+        setClearMenu(false)
         busyRef.current = ''
         cameraRef.current = { x: 0, y: 0, scale: 1 }
         fittedRef.current = ''
@@ -2685,8 +2716,9 @@ window.__ModuleLoader__.load({
         else if (mode === 'branch-only') message = format(t('panel.confirmBranchOnly'), { who })
         else if (action === 'restore-files') message = format(t('panel.confirmFiles'), { who, warning: t('panel.deleteWarning') })
         else message = format(t('panel.confirmRewind'), { who, warning: t('panel.deleteWarning') })
-        if (!window.confirm(message)) return
         if (action === 'rewind' && mode !== 'files-only') {
+          // One dialog for both the warning and the branch name: desktop webviews
+          // do not support window.prompt and a second modal is easy to miss.
           const source = (data.sessions ?? []).find((entry) => entry.sessionId === actionSessionId)
           const suffix = Number.isInteger(checkpoint?.turn) ? ` · T${checkpoint.turn}` : ''
           const fallbackName = `${source?.title || t('panel.branch')} · ${t('panel.branch')}${suffix}`
@@ -2698,9 +2730,11 @@ window.__ModuleLoader__.load({
             existingChildSessionId,
             defaultName: fallbackName,
             name: fallbackName,
+            message,
           })
           return
         }
+        if (!window.confirm(message)) return
         await runAct(action, checkpoint, mode, targetSessionId, existingChildSessionId, '')
       }
 
@@ -2893,9 +2927,24 @@ window.__ModuleLoader__.load({
         // eslint-disable-next-line react-hooks/exhaustive-deps
       }, [view, data?.currentSessionId, layoutReady])
 
-      const positionsKey = data?.rootSessionId ? `dsh-timeback:card-positions:${data.rootSessionId}` : null
-      const foldersKey = data?.rootSessionId ? `dsh-timeback:card-folders:${data.rootSessionId}` : null
-      const doodlesKey = data?.rootSessionId ? `dsh-timeback:tree-doodles:${data.rootSessionId}` : null
+      // Canvas layout belongs to the workspace, not one branch-family root:
+      // pruning a branch replaces rootSessionId and used to make positions,
+      // folder names and doodles disappear. Keep old root-scoped keys as
+      // one-time migration sources.
+      const layoutScope = data?.workspace?.cwd
+        ? `ws:${data.workspace.cwd}`
+        : data?.rootSessionId
+          ? `root:${data.rootSessionId}`
+          : null
+      const scopeKey = (kind) => (layoutScope ? `dsh-timeback:${kind}:${layoutScope}` : null)
+      // Pre-0.7.9 layout keys were scoped by the bare root session id.
+      const legacyScopeKey = (kind) => (data?.rootSessionId ? `dsh-timeback:${kind}:${data.rootSessionId}` : null)
+      const positionsKey = scopeKey('card-positions')
+      const foldersKey = scopeKey('card-folders')
+      const doodlesKey = scopeKey('tree-doodles')
+      const legacyPositionsKey = legacyScopeKey('card-positions')
+      const legacyFoldersKey = legacyScopeKey('card-folders')
+      const legacyDoodlesKey = legacyScopeKey('tree-doodles')
 
       // Restore dragged card positions and folders for this branch family.
       React.useEffect(() => {
@@ -2903,12 +2952,20 @@ window.__ModuleLoader__.load({
         let saved = {}
         let savedFolders = []
         let savedDoodles = []
+        const readScope = (key, legacyKey) => {
+          let raw = key ? window.localStorage.getItem(key) : null
+          if (!raw && legacyKey && legacyKey !== key) {
+            raw = window.localStorage.getItem(legacyKey)
+            if (raw && key) window.localStorage.setItem(key, raw)
+          }
+          return raw
+        }
         try {
-          const raw = window.localStorage.getItem(positionsKey)
+          const raw = readScope(positionsKey, legacyPositionsKey)
           if (raw) saved = JSON.parse(raw)
-          const rawFolders = window.localStorage.getItem(foldersKey)
+          const rawFolders = readScope(foldersKey, legacyFoldersKey)
           if (rawFolders) savedFolders = JSON.parse(rawFolders)
-          const rawDoodles = window.localStorage.getItem(doodlesKey)
+          const rawDoodles = readScope(doodlesKey, legacyDoodlesKey)
           if (rawDoodles) savedDoodles = JSON.parse(rawDoodles)
         } catch {
           saved = {}
@@ -2933,7 +2990,7 @@ window.__ModuleLoader__.load({
         setFolders(savedFolders)
         doodlesRef.current = savedDoodles
         setDoodles(savedDoodles)
-      }, [positionsKey, foldersKey, doodlesKey])
+      }, [positionsKey, foldersKey, doodlesKey, legacyPositionsKey, legacyFoldersKey, legacyDoodlesKey])
 
       // Wheel zoom must be non-passive, so it is bound directly to the viewport.
       React.useEffect(() => {
@@ -3328,7 +3385,7 @@ window.__ModuleLoader__.load({
       /** Read the turn behind one card and open its conversation/composer. */
       const openCardConversation = async (card) => {
         if (!card || card.kind === 'folder') return
-        const base = { card, loading: true, messages: [], error: null, input: '', sending: false }
+        const base = { card, loading: true, messages: [], error: null, input: '', sending: false, branchedTo: null }
         setChat(base)
         if (!sessionApi) {
           setChat({ ...base, loading: false, error: t('chat.unavailable') })
@@ -3382,9 +3439,9 @@ window.__ModuleLoader__.load({
           const data = state.data
           const layout = data ? layoutTree(data.sessions ?? [], data.currentSessionId, positionsRef.current, foldersRef.current) : null
           const tail = cardIsTail(current.card, layout, data)
-          let targetSessionId = current.card.sessionId
-          let branched = false
-          if (!tail) {
+          let targetSessionId = current.branchedTo || current.card.sessionId
+          let branched = Boolean(current.branchedTo)
+          if (!tail && !current.branchedTo) {
             const checkpoints = current.card.checkpoints ?? []
             const checkpoint =
               [...checkpoints].reverse().find((entry) => Number.isInteger(entry.seq) && entry.phase !== 'before') ??
@@ -3397,15 +3454,17 @@ window.__ModuleLoader__.load({
                 sessionId: current.card.sessionId,
                 checkpointId: checkpoint.id,
                 mode: 'branch-only',
-                name: text.slice(0, 120),
+                name: text.replace(/\s+/g, ' ').trim().slice(0, 120),
               },
             })
             if (!result?.childSessionId) throw new Error(t('chat.noCheckpoint'))
             targetSessionId = result.childSessionId
             branched = true
-            // Open the replacement session before prompting so its Client
-            // session object is materialized and ready for the composer.
-            openChild(targetSessionId)
+            // Keep the created branch on the draft so a failed prompt can be
+            // retried without creating a second branch. Do not switch the UI
+            // session yet: that would reset the chat drawer and hide a prompt
+            // error; the catalog refresh below makes the new branch resolvable.
+            setChat((previous) => (previous ? { ...previous, branchedTo: targetSessionId } : previous))
           }
           const promptOnce = () =>
             sessionApi.using(targetSessionId, { source: 'gateway' }, async (reference) => {
@@ -3422,6 +3481,7 @@ window.__ModuleLoader__.load({
           if (result && result.ok === false) {
             throw new Error(result.error?.message ? String(result.error.message) : JSON.stringify(result.error))
           }
+          if (branched) openChild(targetSessionId)
           setChat(null)
           setFeedback({ tone: 'ok', text: branched ? t('chat.branched') : t('chat.sent') })
           setTick((value) => value + 1)
@@ -3471,17 +3531,14 @@ window.__ModuleLoader__.load({
       /** Clear dragged positions and return to the automatic layout. */
       const resetCardPositions = () => {
         try {
-          if (positionsKey) window.localStorage.removeItem(positionsKey)
+          for (const key of [positionsKey, legacyPositionsKey, foldersKey, legacyFoldersKey]) {
+            if (key) window.localStorage.removeItem(key)
+          }
         } catch {
           // Storage can be disabled.
         }
         positionsRef.current = {}
         setPositions({})
-        try {
-          if (foldersKey) window.localStorage.removeItem(foldersKey)
-        } catch {
-          // Storage can be disabled.
-        }
         foldersRef.current = []
         setFolders([])
       }
@@ -3506,7 +3563,6 @@ window.__ModuleLoader__.load({
             { className: 'tb-muted tb-small', title: `timeback client ${BUILD}` },
             format(t('panel.branchCount'), { sessions: sessions.length, checkpoints: checkpointTotal }),
           ),
-          h('span', { className: 'tb-muted tb-small', title: 'timeback client build' }, BUILD),
           h('span', { style: { flex: 1 } }),
           h(
             'button',
@@ -3793,7 +3849,7 @@ window.__ModuleLoader__.load({
                               : h('div', { className: 'tb-chat-text' }, message.text),
                           ),
                         )
-                      : h('div', { className: 'tb-empty tb-small' }, chat.error || t('chat.empty')),
+                      : h('div', { className: 'tb-empty tb-small' }, t('chat.empty')),
                 ),
                 chat.error && !chat.loading
                   ? h('div', { className: 'tb-feedback err' }, chat.error)
@@ -3807,6 +3863,7 @@ window.__ModuleLoader__.load({
                     disabled: chat.sending,
                     onChange: (event) => setChat((current) => (current ? { ...current, input: event.target.value } : current)),
                     onKeyDown: (event) => {
+                      if (event.nativeEvent?.isComposing) return
                       if (event.key === 'Enter' && !event.shiftKey) {
                         event.preventDefault()
                         sendChatMessage()
@@ -3821,7 +3878,7 @@ window.__ModuleLoader__.load({
                       {
                         type: 'button',
                         className: 'tb-btn',
-                        onClick: () => openSessionByCard(chat.card.sessionId),
+                        onClick: () => openSessionByCard(chat.branchedTo || chat.card.sessionId),
                       },
                       t('chat.openSession'),
                     ),
@@ -3848,7 +3905,7 @@ window.__ModuleLoader__.load({
               h(
                 'div',
                 {
-                  className: 'tb-note-dialog tb-branch-dialog',
+                  className: 'tb-board-dialog tb-branch-dialog',
                   role: 'dialog',
                   'aria-modal': true,
                   onClick: (event) => event.stopPropagation(),
@@ -3858,17 +3915,19 @@ window.__ModuleLoader__.load({
                   { className: 'tb-detail-head' },
                   h('span', { className: 'tb-detail-title' }, t('panel.branchNameTitle')),
                   h('span', { style: { flex: 1 } }),
-                  h('button', { type: 'button', className: 'tb-btn', onClick: () => setBranchPrompt(null) }, t('panel.close')),
                 ),
+                branchPrompt.message ? h('div', { className: 'tb-branch-message' }, branchPrompt.message) : null,
                 h('div', { className: 'tb-ws-hint' }, t('panel.branchNameHint')),
                 h('input', {
                   value: branchPrompt.name ?? '',
                   autoFocus: true,
                   placeholder: branchPrompt.defaultName,
+                  onFocus: (event) => event.target.select(),
                   onChange: (event) =>
                     setBranchPrompt((current) => (current ? { ...current, name: event.target.value } : current)),
                   onKeyDown: (event) => {
                     event.stopPropagation()
+                    if (event.nativeEvent?.isComposing) return
                     if (event.key === 'Enter') {
                       event.preventDefault()
                       confirmBranchPrompt()
@@ -3882,7 +3941,7 @@ window.__ModuleLoader__.load({
                   'div',
                   { className: 'tb-note-actions' },
                   h('button', { type: 'button', className: 'tb-btn', onClick: () => setBranchPrompt(null) }, t('panel.cancel')),
-                  h('button', { type: 'button', className: 'tb-btn primary', onClick: confirmBranchPrompt }, t('panel.confirm')),
+                  h('button', { type: 'button', className: 'tb-btn primary', onClick: confirmBranchPrompt }, t('panel.createBranch')),
                 ),
               ),
             )
@@ -4950,6 +5009,7 @@ window.__ModuleLoader__.load({
       const onChange = typeof props?.onChange === 'function' ? props.onChange : () => {}
       const disabled = props?.disabled === true
       const [mode, setMode] = React.useState('rich')
+      const [linkEditor, setLinkEditor] = React.useState(null)
       const sourceRef = React.useRef(null)
       const richRef = React.useRef(null)
       const richRangeRef = React.useRef(null)
@@ -4999,6 +5059,7 @@ window.__ModuleLoader__.load({
       const exec = (command, argument = null) => {
         const element = richRef.current
         if (!element) return
+        let applied = false
         try {
           element.focus({ preventScroll: true })
           const range = richRangeRef.current
@@ -5007,9 +5068,25 @@ window.__ModuleLoader__.load({
             selection.removeAllRanges()
             selection.addRange(range)
           }
-          document.execCommand(command, false, argument)
+          applied = document.execCommand(command, false, argument)
         } catch {
           // execCommand can be unavailable; the source tab still works.
+        }
+        // Some desktop WebViews disable execCommand but still expose the DOM
+        // Range API; keep the text-colour button working there.
+        if (!applied && command === 'foreColor' && typeof document !== 'undefined') {
+          try {
+            const selection = window.getSelection()
+            const range = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
+            if (range && !range.collapsed) {
+              const span = document.createElement('span')
+              span.style.color = argument
+              span.appendChild(range.extractContents())
+              range.insertNode(span)
+            }
+          } catch {
+            // Leave the document unchanged if the selection cannot be wrapped.
+          }
         }
         rememberRichSelection()
         syncRich()
@@ -5070,6 +5147,14 @@ window.__ModuleLoader__.load({
         else if (mode === 'source') sourceSurround(`<span style="color:${color}">`, '</span>')
       }
 
+      const submitLink = () => {
+        const href = String(linkEditor?.href ?? '').trim()
+        setLinkEditor(null)
+        if (href === '') return
+        if (mode === 'rich') exec('createLink', href)
+        else sourceSurround('[', `](${href})`)
+      }
+
       const richTools = [
         { key: 'h1', label: 'H1', title: t('md.heading'), run: () => exec('formatBlock', '<h1>') },
         { key: 'h2', label: 'H2', title: t('md.heading'), run: () => exec('formatBlock', '<h2>') },
@@ -5083,15 +5168,7 @@ window.__ModuleLoader__.load({
         { key: 'numbered', label: '1.', title: t('md.numbered'), run: () => exec('insertOrderedList') },
         { key: 'task', label: '☐', title: t('md.task'), run: () => insertHtml('<div>- [ ] {selection}</div>') },
         { key: 'quote', label: '❝', title: t('md.quote'), run: () => exec('formatBlock', '<blockquote>') },
-        { key: 'link', label: '🔗', title: t('md.link'), run: () => {
-          let href = 'https://'
-          try {
-            href = window.prompt(t('md.linkPrompt'), 'https://') || ''
-          } catch {
-            href = ''
-          }
-          if (href) exec('createLink', href)
-        } },
+        { key: 'link', label: '🔗', title: t('md.link'), run: () => setLinkEditor({ href: 'https://' }) },
         { key: 'hr', label: '—', title: t('md.hr'), run: () => exec('insertHorizontalRule') },
       ]
       const sourceTools = [
@@ -5179,6 +5256,32 @@ window.__ModuleLoader__.load({
             }),
           ),
         ),
+        linkEditor
+          ? h(
+              'div',
+              { className: 'tb-md-linkbar' },
+              h('span', { className: 'tb-md-color-label' }, t('md.linkPrompt')),
+              h('input', {
+                className: 'tb-md-link-input',
+                value: linkEditor.href ?? '',
+                autoFocus: true,
+                placeholder: 'https://',
+                onChange: (event) => setLinkEditor({ href: event.target.value }),
+                onKeyDown: (event) => {
+                  if (event.nativeEvent?.isComposing) return
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    submitLink()
+                  } else if (event.key === 'Escape') {
+                    event.preventDefault()
+                    setLinkEditor(null)
+                  }
+                },
+              }),
+              h('button', { type: 'button', className: 'tb-btn', onClick: () => setLinkEditor(null) }, t('panel.cancel')),
+              h('button', { type: 'button', className: 'tb-btn primary', onClick: submitLink }, t('panel.confirm')),
+            )
+          : null,
         h('div', { className: 'tb-ws-hint', style: { fontSize: '10.5px' } }, t('md.hint')),
         h(
           'div',
@@ -5322,6 +5425,7 @@ window.__ModuleLoader__.load({
       const [textEditor, setTextEditor] = React.useState(null)
       const [windowEditor, setWindowEditor] = React.useState(null)
       const [insertMenu, setInsertMenu] = React.useState(false)
+      const [clearMenu, setClearMenu] = React.useState(false)
       const [notice, setNotice] = React.useState(null)
       const [linkPreview, setLinkPreview] = React.useState(null)
       const [zoom, setZoom] = React.useState(1)
@@ -5593,7 +5697,21 @@ window.__ModuleLoader__.load({
       const entries = state.board?.entries ?? []
       const sortedEntries = [...entries].sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))
       const boardVersion = state.board?.version ?? 0
-      const layoutFor = (entry, index) => canvas.notes[entry.id] ?? autoBoardLayout(index)
+      const withDocLayout = (entry, base) => {
+        if (entry?.kind !== 'doc' || base?.kind === 'doc') return base
+        return {
+          ...base,
+          kind: 'doc',
+          width: Math.max(560, Number(base.width) || 0),
+          height: Math.max(420, Number(base.height) || 0),
+        }
+      }
+      const layoutFor = (entry, index) => withDocLayout(entry, canvas.notes[entry.id] ?? autoBoardLayout(index))
+      const layoutForNote = (noteId) => {
+        const entry = entries.find((candidate) => candidate.id === noteId)
+        const index = Math.max(0, entries.findIndex((candidate) => candidate.id === noteId))
+        return withDocLayout(entry, canvasRef.current.notes[noteId] ?? autoBoardLayout(index))
+      }
       const noteSize = (layout) => {
         const doc = layout?.kind === 'doc'
         return {
@@ -5785,6 +5903,17 @@ window.__ModuleLoader__.load({
         setTextEditor(null)
       }
 
+      /** Outside-click close for the text editor: save non-empty text like stickies. */
+      const dismissTextSaving = () => {
+        const editor = textEditor
+        if (!editor) return
+        if (String(editor.text ?? '').trim() === '') {
+          setTextEditor(null)
+          return
+        }
+        saveText()
+      }
+
       const deleteText = async (id) => {
         if (!id) return
         const next = cloneBoardCanvas(canvasRef.current)
@@ -5824,12 +5953,25 @@ window.__ModuleLoader__.load({
           const input = document.createElement('input')
           input.type = 'file'
           input.accept = accept
-          input.style.display = 'none'
+          input.style.position = 'fixed'
+          input.style.left = '-10000px'
+          input.style.top = '0'
+          input.style.opacity = '0'
+          input.style.pointerEvents = 'none'
+          // Some desktop WebViews only open the picker for an input attached to
+          // the document, unlike Chromium's detached-input path.
+          document.body.appendChild(input)
+          const cleanup = () => input.remove()
           input.addEventListener('change', () => {
             const file = input.files?.[0]
             if (file) onFile(file)
+            cleanup()
           })
+          input.addEventListener('cancel', cleanup)
           input.click()
+          window.setTimeout(() => {
+            if (input.isConnected) cleanup()
+          }, 60_000)
         } catch (error) {
           setState((previous) => ({ ...previous, error: error?.message || String(error) }))
         }
@@ -5839,7 +5981,7 @@ window.__ModuleLoader__.load({
         setInsertMenu(false)
         pickFile('.csv,.tsv,.txt,.md,text/csv,text/tab-separated-values,text/plain,text/markdown', (file) => {
           if (file.size > 2_000_000) {
-            setState((previous) => ({ ...previous, error: '表格文件过大' }))
+            setState((previous) => ({ ...previous, error: t('board.tableTooLarge') }))
             return
           }
           const reader = new FileReader()
@@ -5859,7 +6001,7 @@ window.__ModuleLoader__.load({
               error: null,
             })
           }
-          reader.onerror = () => setState((previous) => ({ ...previous, error: '表格读取失败' }))
+          reader.onerror = () => setState((previous) => ({ ...previous, error: t('board.tableReadFailed') }))
           reader.readAsText(file)
         })
       }
@@ -5867,12 +6009,12 @@ window.__ModuleLoader__.load({
       const startImportImage = () => {
         setInsertMenu(false)
         pickFile('image/*', (file) => {
-          if (!/^image\//i.test(file.type)) {
-            setState((previous) => ({ ...previous, error: '请选择图片文件' }))
+          if (!/^image\//i.test(file.type) && !/\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(file.name)) {
+            setState((previous) => ({ ...previous, error: t('board.imageType') }))
             return
           }
           if (file.size > 1_500_000) {
-            setState((previous) => ({ ...previous, error: '图片过大（上限约 1.5MB）' }))
+            setState((previous) => ({ ...previous, error: t('board.imageTooLarge') }))
             return
           }
           const reader = new FileReader()
@@ -5892,7 +6034,7 @@ window.__ModuleLoader__.load({
               error: null,
             })
           }
-          reader.onerror = () => setState((previous) => ({ ...previous, error: '图片读取失败' }))
+          reader.onerror = () => setState((previous) => ({ ...previous, error: t('board.imageReadFailed') }))
           reader.readAsDataURL(file)
         })
       }
@@ -5943,6 +6085,17 @@ window.__ModuleLoader__.load({
         }
         setSelected(id)
         setWindowEditor(null)
+      }
+
+      /** Outside-click close for the window editor: save valid content. */
+      const dismissWindowSaving = () => {
+        const editor = windowEditor
+        if (!editor) return
+        if (editor.kind === 'image' && !editor.src) {
+          setWindowEditor(null)
+          return
+        }
+        saveWindow()
       }
 
       const deleteWindow = async (id) => {
@@ -6114,14 +6267,12 @@ window.__ModuleLoader__.load({
           }
           if (current.type === 'resize') {
             const scale = zoomScale()
-            const currentLayout = canvasRef.current.notes[current.noteId] ?? autoBoardLayout(0)
+            const currentLayout = layoutForNote(current.noteId)
             const doc = currentLayout.kind === 'doc'
             const width = Math.min(doc ? 1200 : 640, Math.max(doc ? 320 : 160, Math.round(current.startW + (event.clientX - current.startX) / scale)))
             const height = Math.min(doc ? 900 : 560, Math.max(doc ? 200 : 120, Math.round(current.startH + (event.clientY - current.startY) / scale)))
             const next = cloneBoardCanvas(canvasRef.current)
-            const layout = next.notes[current.noteId] ?? autoBoardLayout(0)
-            layout.width = width
-            layout.height = height
+            const layout = { ...currentLayout, width, height }
             next.notes[current.noteId] = layout
             canvasRef.current = next
             setCanvas(next)
@@ -6321,6 +6472,9 @@ window.__ModuleLoader__.load({
 
       const beginPointer = (event) => {
         if (event.button !== 0) return
+        if (insertMenu) setInsertMenu(false)
+        if (clearMenu) setClearMenu(false)
+        if (shapeMenu) setShapeMenu(false)
         if (event.target?.closest?.('button') || event.target?.closest?.('.tb-sticky-linkline') || event.target?.closest?.('.tb-sticky-actions')) return
         const stage = stageRef.current
         if (!stage) return
@@ -6383,7 +6537,7 @@ window.__ModuleLoader__.load({
           event.preventDefault()
           if (!noteId) return
           const localPoint = stagePoint(event)
-          const layout = canvasRef.current.notes[noteId] ?? autoBoardLayout(0)
+          const layout = layoutForNote(noteId)
           const anchorElement = event.target?.closest?.('.tb-anchor')
           const anchor = anchorElement?.getAttribute?.('data-anchor') || nearestBoardAnchor(layout, localPoint)
           setLinkPreview({ fromNoteId: noteId, fromAnchor: anchor, pointer: localPoint, targetNoteId: '', targetAnchor: '' })
@@ -6394,7 +6548,7 @@ window.__ModuleLoader__.load({
           event.preventDefault()
           event.stopPropagation()
           setSelected(noteId)
-          const layout = canvasRef.current.notes[noteId] ?? autoBoardLayout(0)
+          const layout = layoutForNote(noteId)
           const size = noteSize(layout)
           setGesture({
             type: 'resize',
@@ -6422,7 +6576,7 @@ window.__ModuleLoader__.load({
           }
           event.preventDefault()
           setSelected(noteId)
-          const layout = canvasRef.current.notes[noteId] ?? autoBoardLayout(0)
+          const layout = layoutForNote(noteId)
           setGesture({
             type: 'drag',
             noteId,
@@ -6780,7 +6934,10 @@ window.__ModuleLoader__.load({
               type: 'button',
               className: `tb-tool${insertMenu ? ' on' : ''}`,
               title: t('board.insertHint'),
-              onClick: () => setInsertMenu((value) => !value),
+              onClick: () => {
+                setClearMenu(false)
+                setInsertMenu((value) => !value)
+              },
             },
             `＋ ${t('board.insert')}`,
           ),
@@ -6940,9 +7097,59 @@ window.__ModuleLoader__.load({
         ),
         h('span', { style: { flex: 1 } }),
         h('button', { type: 'button', className: 'tb-btn', onClick: autoFit }, t('board.center')),
-        h('button', { type: 'button', className: 'tb-btn', disabled: canvas.background.length === 0, onClick: clearBackground }, t('board.clearBg')),
-        h('button', { type: 'button', className: 'tb-btn', disabled: (canvas.edges ?? []).length === 0, onClick: () => { const next = cloneBoardCanvas(canvasRef.current); next.edges = []; saveCanvasSoon(next) } }, t('board.clearEdges')),
-        h('button', { type: 'button', className: 'tb-btn', disabled: !selected || !(canvas.drawings[selected]?.length > 0), onClick: clearSelectedDrawing }, t('board.clearNote')),
+        h(
+          'div',
+          { className: 'tb-window-insert' },
+          h(
+            'button',
+            {
+              type: 'button',
+              className: `tb-btn${clearMenu ? ' on' : ''}`,
+              title: t('board.clearHint'),
+              onClick: () => {
+                setInsertMenu(false)
+                setClearMenu((value) => !value)
+              },
+            },
+            `🧹 ${t('board.clear')}`,
+          ),
+          clearMenu
+            ? h(
+                'div',
+                { className: 'tb-shape-menu tb-clear-menu', role: 'menu' },
+                h(
+                  'button',
+                  { type: 'button', role: 'menuitem', disabled: canvas.background.length === 0, onClick: () => { setClearMenu(false); clearBackground() } },
+                  t('board.clearBg'),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    role: 'menuitem',
+                    disabled: (canvas.edges ?? []).length === 0,
+                    onClick: () => {
+                      setClearMenu(false)
+                      const next = cloneBoardCanvas(canvasRef.current)
+                      next.edges = []
+                      saveCanvasSoon(next)
+                    },
+                  },
+                  t('board.clearEdges'),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    role: 'menuitem',
+                    disabled: !selected || !(canvas.drawings[selected]?.length > 0),
+                    onClick: () => { setClearMenu(false); clearSelectedDrawing() },
+                  },
+                  t('board.clearNote'),
+                ),
+              )
+            : null,
+        ),
       )
 
       return h(
@@ -6955,7 +7162,6 @@ window.__ModuleLoader__.load({
           h('span', { className: 'tb-board-sub' }, t('board.subtitle')),
           h('span', { style: { flex: 1 } }),
           h('span', { className: 'tb-muted tb-small' }, format(t('board.count'), { count: entries.length, version: boardVersion })),
-          h('span', { className: 'tb-muted tb-small' }, format(t('board.canvasVersion'), { version: boardVersion })),
           h('button', { type: 'button', className: 'tb-tool', title: t('board.zoomOut'), onClick: () => zoomBy(1 / 1.2) }, '−'),
           h('button', { type: 'button', className: 'tb-tool', title: t('board.zoomReset'), onClick: () => zoomBy(1 / zoomRef.current) }, `${Math.round(zoom * 100)}%`),
           h('button', { type: 'button', className: 'tb-tool', title: t('board.zoomIn'), onClick: () => zoomBy(1.2) }, '+'),
@@ -7281,7 +7487,7 @@ window.__ModuleLoader__.load({
         textEditor
           ? h(
               'div',
-              { className: 'tb-overlay center', onClick: () => setTextEditor(null) },
+              { className: 'tb-overlay center', onClick: dismissTextSaving },
               h(
                 'div',
                 {
@@ -7373,7 +7579,7 @@ window.__ModuleLoader__.load({
         windowEditor
           ? h(
               'div',
-              { className: 'tb-overlay center', onClick: () => setWindowEditor(null) },
+              { className: 'tb-overlay center', onClick: dismissWindowSaving },
               h(
                 'div',
                 {
@@ -7455,12 +7661,12 @@ window.__ModuleLoader__.load({
                             }
                             pickFile('.csv,.tsv,.txt,.md,text/csv,text/tab-separated-values,text/plain,text/markdown', (file) => {
                               if (file.size > 2_000_000) {
-                                setWindowEditor((current) => (current ? { ...current, error: '表格文件过大' } : current))
+                                setWindowEditor((current) => (current ? { ...current, error: t('board.tableTooLarge') } : current))
                                 return
                               }
                               const reader = new FileReader()
                               reader.onload = () => applyRows(String(reader.result ?? ''), file.name)
-                              reader.onerror = () => setWindowEditor((current) => (current ? { ...current, error: '表格读取失败' } : current))
+                              reader.onerror = () => setWindowEditor((current) => (current ? { ...current, error: t('board.tableReadFailed') } : current))
                               reader.readAsText(file)
                             })
                           },
@@ -7505,8 +7711,11 @@ window.__ModuleLoader__.load({
                           className: 'tb-btn',
                           onClick: () => {
                             pickFile('image/*', (file) => {
-                              if (!/^image\//i.test(file.type) || file.size > 1_500_000) {
-                                setWindowEditor((current) => (current ? { ...current, error: '请选择 1.5MB 以内的图片' } : current))
+                              const imageType = /^image\//i.test(file.type) || /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(file.name)
+                              if (!imageType || file.size > 1_500_000) {
+                                setWindowEditor((current) =>
+                                  current ? { ...current, error: imageType ? t('board.imageTooLarge') : t('board.imageType') } : current,
+                                )
                                 return
                               }
                               const reader = new FileReader()
@@ -7514,7 +7723,7 @@ window.__ModuleLoader__.load({
                                 setWindowEditor((current) =>
                                   current ? { ...current, src: String(reader.result ?? ''), alt: file.name } : current,
                                 )
-                              reader.onerror = () => setWindowEditor((current) => (current ? { ...current, error: '图片读取失败' } : current))
+                              reader.onerror = () => setWindowEditor((current) => (current ? { ...current, error: t('board.imageReadFailed') } : current))
                               reader.readAsDataURL(file)
                             })
                           },
