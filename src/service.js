@@ -894,6 +894,92 @@ export class TimebackService {
   }
 
   /**
+   * Other visible recorded branches in the same work tree. Their later files
+   * must survive a rewind of this Session, so file restore becomes path-scoped.
+   * @returns {object[]} other Session records with snapshots.
+   */
+  otherBranchesFor(cwd, sessionId, excludeSessionId = null, ignoreSessionIds = []) {
+    if (!cwd) return []
+    const archived = this.archivedSessionIds()
+    const excluded = new Set([
+      String(sessionId),
+      excludeSessionId ? String(excludeSessionId) : '',
+      ...(Array.isArray(ignoreSessionIds) ? ignoreSessionIds.map((entry) => String(entry)) : []),
+    ].filter(Boolean))
+    return this.registry.sessions().filter((session) => {
+      const id = String(session.id)
+      if (excluded.has(id) || archived.has(id) || !session.cwd) return false
+      if (!(Array.isArray(session.checkpoints) && session.checkpoints.some((entry) => entry?.snapshot?.tree))) return false
+      return (
+        String(session.cwd) === String(cwd) ||
+        workspaceContains(String(cwd), String(session.cwd)) ||
+        workspaceContains(String(session.cwd), String(cwd))
+      )
+    })
+  }
+
+  /**
+   * Attribute this Session's later file changes: diff each completed turn's
+   * before/after snapshot, which excludes files merely changed by other
+   * branches before/after those snapshots. Returns the union of changed paths
+   * and the Session's latest own snapshot tree.
+   * @param sessionId - branch being rewound.
+   * @param checkpoint - cut checkpoint.
+   * @returns {Promise<{paths: string[], latestTree: string|null, truncated: boolean}>}
+   */
+  async sessionFileAttribution(sessionId, checkpoint) {
+    const list = this.registry.checkpoints(sessionId)
+    const targetIndex = list.findIndex((entry) => entry.id === checkpoint.id)
+    const groups = new Map()
+    for (const entry of list) {
+      if (!Number.isInteger(entry.turn)) continue
+      if (entry.phase !== 'before' && entry.phase !== 'after') continue
+      let group = groups.get(entry.turn)
+      if (!group) {
+        group = {}
+        groups.set(entry.turn, group)
+      }
+      group[entry.phase] = entry
+    }
+    const paths = new Set()
+    let truncated = false
+    for (const group of groups.values()) {
+      const before = group.before
+      const after = group.after
+      if (!before?.snapshot?.tree || !after?.snapshot?.tree) continue
+      const afterIndex = list.indexOf(after)
+      const include = targetIndex >= 0 ? afterIndex > targetIndex : after.createdAt > checkpoint.createdAt
+      if (!include) continue
+      const cwd = after.snapshot.cwd ?? before.snapshot.cwd
+      if (!cwd) continue
+      try {
+        const changed = await this.store.changedPaths({
+          cwd,
+          fromTree: before.snapshot.tree,
+          toTree: after.snapshot.tree,
+          signal: this.lifetime?.signal,
+        })
+        for (const entry of changed.paths) paths.add(entry)
+        if (changed.truncated) truncated = true
+      } catch (error) {
+        this.logger?.warn?.(`timeback: could not attribute file changes: ${error?.message ?? error}`)
+        truncated = true
+      }
+    }
+    let latestTree = null
+    for (let index = list.length - 1; index >= 0; index -= 1) {
+      const entry = list[index]
+      if (entry.phase === 'safety') continue
+      if (entry.snapshot?.tree) {
+        latestTree = entry.snapshot.tree
+        break
+      }
+    }
+    const allPaths = [...paths]
+    return { paths: allPaths.slice(0, 2000), latestTree, truncated: truncated || allPaths.length > 2000 }
+  }
+
+  /**
    * Fork the conversation at one checkpoint and/or restore its file snapshot.
    * @param input - source session, checkpoint id, and requested mode.
    * @returns branch session identity and restore facts.
@@ -1013,16 +1099,97 @@ export class TimebackService {
         this.noteCaptureError(sessionId, wrapped.message)
         throw wrapped
       }
-      restore = await this.store.restore({
-        cwd,
-        targetTree: checkpoint.snapshot.tree,
-        currentTree: safety?.snapshot?.tree,
-        excludePaths: checkpointSelection,
-        deleteExtra: this.config.restoreDeletesExtra,
-        signal: this.lifetime?.signal,
+      const ignoreBranchIds = Array.isArray(input.ignoreBranchIds) ? input.ignoreBranchIds : []
+      const otherBranches = this.otherBranchesFor(cwd, sessionId, childSessionId, ignoreBranchIds)
+      const otherBranchIds = otherBranches.map((entry) => String(entry.id))
+      const scopedNoop = (reason) => ({
+        noop: true,
+        scoped: true,
+        restored: 0,
+        deleted: 0,
+        skipped: 0,
+        gitlinks: 0,
+        failed: [],
+        restoredPaths: [],
+        deletedPaths: [],
+        protectedPaths: [],
+        selectedPaths: [],
+        reason,
+        otherBranchIds,
       })
+      const undoingSafety =
+        checkpoint.phase === 'safety' &&
+        checkpoint.undo &&
+        Array.isArray(checkpoint.undo.paths) &&
+        typeof checkpoint.undo.targetTree === 'string'
+      if (otherBranches.length === 0) {
+        restore = await this.store.restore({
+          cwd,
+          targetTree: checkpoint.snapshot.tree,
+          currentTree: safety?.snapshot?.tree,
+          excludePaths: checkpointSelection,
+          deleteExtra: this.config.restoreDeletesExtra,
+          signal: this.lifetime?.signal,
+        })
+      } else if (undoingSafety) {
+        // Undo of a guarded rewind: restore exactly the paths that rewind
+        // touched, unless another branch has written one of them since.
+        restore = await this.store.restoreScoped({
+          cwd,
+          targetTree: checkpoint.snapshot.tree,
+          currentTree: safety?.snapshot?.tree,
+          sessionTree: checkpoint.undo.targetTree,
+          paths: checkpoint.undo.paths,
+          excludePaths: checkpointSelection,
+          deleteExtra: this.config.restoreDeletesExtra,
+          signal: this.lifetime?.signal,
+        })
+        restore.otherBranchIds = otherBranchIds
+        restore.undoOfSafety = true
+      } else if (checkpoint.phase === 'safety') {
+        // Legacy safety checkpoints predate undo metadata; guard other branches
+        // by doing nothing rather than restoring the whole workspace.
+        restore = scopedNoop('safety-undo-unattributed')
+      } else {
+        // Other branches share the work tree. A full workspace restore would
+        // overwrite or delete their later work, so restore only paths that this
+        // Session's own turns changed after the cut. Paths another branch wrote
+        // after this Session's latest snapshot are protected in the store.
+        const attribution = await this.sessionFileAttribution(sessionId, checkpoint)
+        if (attribution.truncated) {
+          restore = scopedNoop('attribution-truncated')
+        } else if (attribution.paths.length > 0 && attribution.latestTree) {
+          restore = await this.store.restoreScoped({
+            cwd,
+            targetTree: checkpoint.snapshot.tree,
+            currentTree: safety?.snapshot?.tree,
+            sessionTree: attribution.latestTree,
+            paths: attribution.paths,
+            excludePaths: checkpointSelection,
+            deleteExtra: this.config.restoreDeletesExtra,
+            signal: this.lifetime?.signal,
+          })
+          restore.otherBranchIds = otherBranchIds
+        } else {
+          restore = scopedNoop('no-session-file-changes')
+        }
+      }
       if (restore.failed.length > 0) {
         this.logger?.warn?.(`timeback: restore left ${restore.failed.length} path(s) failed in ${cwd}`)
+      }
+      if (safety && restore && safety.id) {
+        const affectedPaths = [...(restore.restoredPaths ?? []), ...(restore.deletedPaths ?? [])]
+        const affectedCount = (restore.restored ?? 0) + (restore.deleted ?? 0)
+        try {
+          await this.registry.updateCheckpointUndo(sessionId, safety.id, {
+            paths: affectedPaths,
+            targetTree: checkpoint.snapshot?.tree ?? null,
+            complete: affectedPaths.length === affectedCount,
+          })
+          safety.undo = { paths: affectedPaths, targetTree: checkpoint.snapshot?.tree ?? null, complete: affectedPaths.length === affectedCount }
+        } catch (error) {
+          this.logger?.warn?.(`timeback: could not record safety undo metadata: ${error?.message ?? error}`)
+        }
       }
     }
     // The notes board travels with the rewind: a checkpoint stores the board
@@ -1356,7 +1523,13 @@ export class TimebackService {
         (String(registeredChild.pruneSourceSessionId ?? '') === sessionId && registeredChild.pruneCutSeq === checkpoint.seq))
     let rewind = null
     if (!childUsable) {
-      rewind = await this.rewind({ sessionId, checkpointId: checkpoint.id, mode, copyHistory: true })
+      rewind = await this.rewind({
+        sessionId,
+        checkpointId: checkpoint.id,
+        mode,
+        copyHistory: true,
+        ignoreBranchIds: targets,
+      })
       childSessionId = rewind.childSessionId
     }
     // The truncated branch replaces the old session, so it should look like the
@@ -1409,18 +1582,32 @@ export class TimebackService {
     // generated logs/data that belonged to the discarded turns.
     let ignoredCleanup = null
     if (mode === 'branch-and-files' && checkpoint.snapshot?.tree) {
-      try {
-        ignoredCleanup = await this.store.cleanupIgnoredAfter({
-          cwd: checkpoint.snapshot.cwd,
-          after: checkpoint.createdAt,
-          excludePaths: Array.isArray(checkpoint.snapshot.excludePaths) ? checkpoint.snapshot.excludePaths : [],
-          signal: this.lifetime?.signal,
-        })
-        if (ignoredCleanup?.failed?.length > 0) {
-          this.logger?.warn?.(`timeback: ignored-file cleanup left ${ignoredCleanup.failed.length} path(s): ${ignoredCleanup.failed[0]}`)
+      const survivingBranches = this.otherBranchesFor(checkpoint.snapshot.cwd, sessionId, childSessionId, targets)
+      if (survivingBranches.length > 0) {
+        // Ignored files have no per-Session attribution. Moving them here would
+        // also move outputs belonging to surviving branches, so leave them
+        // alone and report why.
+        ignoredCleanup = {
+          moved: 0,
+          failed: [],
+          trashDir: null,
+          skippedReason: 'other-branches',
+          branches: survivingBranches.map((entry) => String(entry.id)),
         }
-      } catch (error) {
-        this.logger?.warn?.(`timeback: ignored-file cleanup failed: ${error?.message ?? error}`)
+      } else {
+        try {
+          ignoredCleanup = await this.store.cleanupIgnoredAfter({
+            cwd: checkpoint.snapshot.cwd,
+            after: checkpoint.createdAt,
+            excludePaths: Array.isArray(checkpoint.snapshot.excludePaths) ? checkpoint.snapshot.excludePaths : [],
+            signal: this.lifetime?.signal,
+          })
+          if (ignoredCleanup?.failed?.length > 0) {
+            this.logger?.warn?.(`timeback: ignored-file cleanup left ${ignoredCleanup.failed.length} path(s): ${ignoredCleanup.failed[0]}`)
+          }
+        } catch (error) {
+          this.logger?.warn?.(`timeback: ignored-file cleanup failed: ${error?.message ?? error}`)
+        }
       }
     }
     const archived = []

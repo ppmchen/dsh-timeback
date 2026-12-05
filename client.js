@@ -97,6 +97,10 @@ window.__ModuleLoader__.load({
         'panel.doneBranch': '新分支已创建并切换',
         'panel.openBranch': '打开新分支',
         'panel.safetySaved': '安全快照已保存，可用它撤销本次恢复',
+        'panel.scopedRestore': '已按当前会话的修改选择性回退，未覆盖其他分支的文件',
+        'panel.scopedProtected': '保留了其他分支改过的 {count} 个文件',
+        'panel.scopedUnavailable': '无法可靠区分本会话修改，已跳过自动文件回退以避免破坏其他分支',
+        'panel.pruneIgnoredOtherBranches': '存在其他分支，未移动忽略文件以免影响它们',
         'panel.undoRestore': '用安全快照恢复',
         'panel.undoUnavailable': '该安全快照不在当前列表里，请先刷新',
         'panel.noSnapshot': '无文件快照',
@@ -409,6 +413,10 @@ window.__ModuleLoader__.load({
         'panel.doneBranch': 'Branch created; switched to it',
         'panel.openBranch': 'Open new branch',
         'panel.safetySaved': 'Safety snapshot saved; it can undo this restore',
+        'panel.scopedRestore': 'Restored only this session’s changes; files from other branches were kept',
+        'panel.scopedProtected': 'Kept {count} file(s) changed by other branches',
+        'panel.scopedUnavailable': 'Could not reliably attribute this session’s files; skipped automatic file rollback to avoid breaking other branches',
+        'panel.pruneIgnoredOtherBranches': 'Other branches exist; ignored files were not moved to avoid affecting them',
         'panel.undoRestore': 'Restore the safety snapshot',
         'panel.undoUnavailable': 'That safety snapshot is not in the current list; refresh first',
         'panel.noSnapshot': 'No file snapshot',
@@ -2736,6 +2744,14 @@ window.__ModuleLoader__.load({
             const details = []
             if (result.restore) {
               details.push(format(t('panel.doneRestore'), { restored: result.restore.restored ?? 0, deleted: result.restore.deleted ?? 0 }))
+              if (result.restore.scoped) details.push(t('panel.scopedRestore'))
+              if (Array.isArray(result.restore.protectedPaths) && result.restore.protectedPaths.length > 0) {
+                details.push(format(t('panel.scopedProtected'), { count: result.restore.protectedPaths.length }))
+              }
+              if (result.restore.reason === 'attribution-truncated' || result.restore.reason === 'safety-undo-unattributed') {
+                tone = 'warn'
+                details.push(t('panel.scopedUnavailable'))
+              }
               if (Array.isArray(result.restore.failed) && result.restore.failed.length > 0) {
                 tone = 'warn'
                 details.push(format(t('panel.failedPaths'), { count: result.restore.failed.length }))
@@ -2757,6 +2773,8 @@ window.__ModuleLoader__.load({
               else if (ignoredCleanup?.skippedReason === 'ignored-files-too-many' && ignoredCleanup.candidates > 0) {
                 tone = 'warn'
                 details.push(format(t('panel.pruneIgnoredSkipped'), { count: ignoredCleanup.candidates }))
+              } else if (ignoredCleanup?.skippedReason === 'other-branches') {
+                details.push(t('panel.pruneIgnoredOtherBranches'))
               }
               details.push(t('panel.donePrune'))
             } else if (result.childSessionId) {

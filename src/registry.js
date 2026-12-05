@@ -273,6 +273,19 @@ export class CheckpointRegistry {
     return checkpoint
   }
 
+  /** Store the file paths and target tree needed to undo one safety snapshot. */
+  async updateCheckpointUndo(sessionId, checkpointId, undo) {
+    await this.open()
+    const session = this.state.sessions[sessionId]
+    if (!session) throw new RegistryError(`未知会话：${sessionId}`, 'registry/session-unknown')
+    const checkpoint = session.checkpoints.find((candidate) => candidate.id === checkpointId)
+    if (!checkpoint) throw new RegistryError('找不到该检查点', 'registry/checkpoint-unknown')
+    checkpoint.undo = undo ?? null
+    session.updatedAt = this.now()
+    await this.flush()
+    return checkpoint
+  }
+
   /** Save the session-level note shown on the branch start card. */
   async updateSessionNote(sessionId, note) {
     await this.open()

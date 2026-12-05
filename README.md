@@ -168,9 +168,14 @@ so archiving or unarchiving a session through DSH is reflected immediately.
   after-turn snapshots are both kept.
 - **Rewind** asks the Session controller to fork the conversation at the
   checkpoint's sequence — an append-only log is never rewritten, so the old
-  branch remains — and then restores the work tree from the checkpoint's snapshot.
+  branch remains — and then restores files from the checkpoint's snapshot.
   Restore rewrites only differing paths, restores deleted files and modes,
   recreates symlinks, and (by default) deletes files created after that point.
+- When another recorded branch shares the same work tree, rewind becomes
+  **path-scoped**: only paths changed by *this* Session’s own turns after the
+  cut are restored, and paths another branch wrote after this Session’s latest
+  snapshot are left untouched. If no other branch shares the workspace, the full
+  snapshot restore is used.
 - Before touching any file it records a **safety snapshot**, so the rewind itself
   can be undone.
 - Branching only (`branch-only`) and file-only restore (`files-only`) are also
@@ -353,7 +358,12 @@ lock error after reloading, remove leftover `*.lock` files under
   after the cut out of the work tree into `dataDir/restore-trash`, because git
   snapshots never contain them; this prevents a fresh branch from reading and
   reusing generated logs/data from discarded turns. The moved files remain
-  recoverable and the move is bounded by a file-count/size cap.
+  recoverable and the move is bounded by a file-count/size cap. When surviving
+  branches share the workspace, this move is skipped (ignored files have no
+  per-Session attribution) so their generated files are not disturbed.
+- Rewinding one branch never overwrites files that another recorded branch
+  changed after the current branch’s latest snapshot. A safety snapshot still
+  undoes the rewind on the same path-scoped basis.
 - Snapshot data grows with the number of turns and changed files; git
   content-addressing deduplicates unchanged content. Old checkpoints are dropped
   from the registry at `maxCheckpoints`, but git objects are not garbage-collected
@@ -375,7 +385,7 @@ lock error after reloading, remove leftover `*.lock` files under
 
 ## Verification status
 
-- Host + client tests (49 cases, `npm test`) cover snapshot/restore semantics
+- Host + client tests (89 cases, `npm test`) cover snapshot/restore semantics
   (add/edit/delete/symlink/mode, delete-extra policy, nested repositories,
   file↔directory collisions, refusal to delete untracked content blocking a
   restore, excludes, missing trees), registry persistence/trimming, and a

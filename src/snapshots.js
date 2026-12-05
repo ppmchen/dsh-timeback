@@ -473,45 +473,122 @@ export class SnapshotStore {
         return { noop: true, restored: 0, deleted: 0, skipped: 0, gitlinks: 0, failed: [], restoredPaths: [], deletedPaths: [] }
       }
       const entries = await this._diffEntries(repo, currentTree, options.targetTree, options.signal, DIFF_MAX_BYTES, false)
-      const restorePaths = []
-      const deletePaths = []
-      let gitlinks = 0
-      for (const entry of entries.entries) {
-        const gitlink = entry.oldMode === '160000' || entry.newMode === '160000'
-        if (gitlink) {
-          gitlinks += 1
-          continue
-        }
-        if (entry.status === 'D') deletePaths.push(entry.path)
-        else restorePaths.push(entry.path)
+      return this.applyRestoreEntries(repo, options, entries.entries)
+    })
+  }
+
+  /**
+   * Restore only the paths attributable to one Session, leaving changes made by
+   * other branches in the same work tree alone. `sessionTree` is the Session's
+   * latest snapshot, `currentTree` the live pre-restore tree, and `paths` the
+   * union of files this Session changed after the cut. A candidate is protected
+   * when the live tree differs from the Session's latest tree for that path
+   * (another branch wrote it after this Session's last snapshot).
+   * @returns {Promise<object>} restore counts plus protected/scoped metadata.
+   */
+  async restoreScoped(options) {
+    return this.exclusive(async () => {
+      await this.available()
+      const repo = await this.ensureRepo(options.cwd, options.signal)
+      const type = await this.git(repo, ['cat-file', '-t', options.targetTree], { signal: options.signal })
+      if (type.exitCode !== 0 || type.stdout.trim() !== 'tree') {
+        throw new SnapshotError('目标文件快照不存在或已损坏', 'snapshot/target-missing')
       }
-      const failed = []
-      let deleted = 0
-      let skipped = 0
-      if (options.deleteExtra === false) {
-        skipped = deletePaths.length
-      } else if (deletePaths.length > 0) {
-        for (const relative of deletePaths) {
-          try {
-            await fs.rm(path.join(repo.cwd, relative), { force: true, recursive: true })
-            deleted += 1
-          } catch (error) {
-            failed.push(`${relative}: ${error?.message ?? error}`)
-          }
-        }
+      const candidates = [...new Set((Array.isArray(options.paths) ? options.paths : []).filter((entry) => isSafeRelative(entry)))]
+      if (candidates.length === 0) {
+        return { noop: true, scoped: true, restored: 0, deleted: 0, skipped: 0, gitlinks: 0, failed: [], restoredPaths: [], deletedPaths: [], protectedPaths: [], selectedPaths: [] }
       }
-      if (deletePaths.length > 0) await this.pruneEmptyDirs(repo.cwd, deletePaths)
-      if (restorePaths.length > 0) await this._checkoutPaths(repo, options.targetTree, restorePaths, failed, options.signal)
+      const excludePaths = sanitizeExcludePaths(options.excludePaths)
+      const currentTree = options.currentTree ?? (await this.treeOfHead(repo, options.signal, excludePaths))
+      if (currentTree === options.targetTree) {
+        return { noop: true, scoped: true, restored: 0, deleted: 0, skipped: 0, gitlinks: 0, failed: [], restoredPaths: [], deletedPaths: [], protectedPaths: [], selectedPaths: [] }
+      }
+      const candidateSet = new Set(candidates)
+      // Paths another branch changed after this Session's latest snapshot are
+      // not ours to revert. Compare only the candidate set, not the whole tree.
+      let protectedPaths = []
+      if (options.sessionTree && options.sessionTree !== currentTree) {
+        const other = await this._diffEntries(repo, options.sessionTree, currentTree, options.signal, DIFF_MAX_BYTES, false)
+        protectedPaths = other.entries.map((entry) => entry.path).filter((entry) => candidateSet.has(entry))
+      }
+      const protectedSet = new Set(protectedPaths)
+      const selected = candidates.filter((entry) => !protectedSet.has(entry))
+      if (selected.length === 0) {
+        return { noop: true, scoped: true, restored: 0, deleted: 0, skipped: 0, gitlinks: 0, failed: [], restoredPaths: [], deletedPaths: [], protectedPaths: capPaths(protectedPaths), selectedPaths: [] }
+      }
+      const selectedSet = new Set(selected)
+      const entries = await this._diffEntries(repo, currentTree, options.targetTree, options.signal, DIFF_MAX_BYTES, false)
+      const filtered = entries.entries.filter((entry) => selectedSet.has(entry.path))
+      const applied = await this.applyRestoreEntries(repo, options, filtered)
       return {
-        noop: false,
-        restored: restorePaths.length,
-        deleted,
-        skipped,
-        gitlinks,
-        failed,
-        restoredPaths: capPaths(restorePaths),
-        deletedPaths: capPaths(deletePaths),
+        ...applied,
+        scoped: true,
+        protectedPaths: capPaths(protectedPaths),
+        selectedPaths: capPaths(selected),
       }
+    })
+  }
+
+  /** Apply already-diffed entries to the work tree. */
+  async applyRestoreEntries(repo, options, entries) {
+    const restorePaths = []
+    const deletePaths = []
+    let gitlinks = 0
+    for (const entry of entries) {
+      const gitlink = entry.oldMode === '160000' || entry.newMode === '160000'
+      if (gitlink) {
+        gitlinks += 1
+        continue
+      }
+      if (entry.status === 'D') deletePaths.push(entry.path)
+      else restorePaths.push(entry.path)
+    }
+    const failed = []
+    let deleted = 0
+    let skipped = 0
+    if (options.deleteExtra === false) {
+      skipped = deletePaths.length
+    } else if (deletePaths.length > 0) {
+      for (const relative of deletePaths) {
+        try {
+          await fs.rm(path.join(repo.cwd, relative), { force: true, recursive: true })
+          deleted += 1
+        } catch (error) {
+          failed.push(`${relative}: ${error?.message ?? error}`)
+        }
+      }
+    }
+    if (deletePaths.length > 0) await this.pruneEmptyDirs(repo.cwd, deletePaths)
+    if (restorePaths.length > 0) await this._checkoutPaths(repo, options.targetTree, restorePaths, failed, options.signal)
+    return {
+      noop: false,
+      restored: restorePaths.length,
+      deleted,
+      skipped,
+      gitlinks,
+      failed,
+      restoredPaths: capPaths(restorePaths),
+      deletedPaths: capPaths(deletePaths),
+    }
+  }
+
+  /**
+   * Full path list changed between two snapshot trees. Used to attribute later
+   * turns of one Session to that Session rather than to the whole workspace.
+   * @returns {Promise<{paths: string[], truncated: boolean}>}
+   */
+  async changedPaths(options) {
+    return this.exclusive(async () => {
+      await this.available()
+      const repo = await this.ensureRepo(options.cwd, options.signal)
+      for (const tree of [options.fromTree, options.toTree]) {
+        const type = await this.git(repo, ['cat-file', '-t', tree], { signal: options.signal })
+        if (type.exitCode !== 0 || type.stdout.trim() !== 'tree') {
+          throw new SnapshotError('文件快照不存在或已损坏', 'snapshot/target-missing')
+        }
+      }
+      const entries = await this._diffEntries(repo, options.fromTree, options.toTree, options.signal, DIFF_MAX_BYTES, true)
+      return { paths: entries.entries.map((entry) => entry.path), truncated: entries.truncated }
     })
   }
 

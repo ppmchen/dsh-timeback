@@ -22,6 +22,7 @@ let tools
 let routes
 let session
 let childSession
+let sessionsMap
 let lastForkRequest
 
 /** Build a fake Session object with the fields timeback reads. */
@@ -83,7 +84,7 @@ before(async () => {
   routes = []
   session = makeSession('session-test', workspaceDir)
   childSession = makeSession('session-child', workspaceDir)
-  const sessions = new Map([
+  sessionsMap = new Map([
     ['session-test', session],
     ['session-child', childSession],
   ])
@@ -103,7 +104,7 @@ before(async () => {
     },
     get(name) {
       if (name === 'sessions') {
-        return { get: (id) => sessions.get(String(id)) }
+        return { get: (id) => sessionsMap.get(String(id)) }
       }
       if (name === 'workingDirectory') return null
       if (name === 'sessionTitle') {
@@ -481,4 +482,87 @@ test('workspace constraints are stored, listed in the tree and injected once per
     deleteSessionRes,
   )
   assert.equal(JSON.parse(deleteSessionRes.body).sessionConstraints.length, 0)
+})
+
+
+test('rewinding one branch restores only that session and keeps other branch files', async () => {
+  const branchDir = path.join(root, 'branch-ws')
+  await fs.mkdir(branchDir, { recursive: true })
+  await fs.writeFile(path.join(branchDir, 'base.txt'), 'base\n')
+  const main = makeSession('session-main2', branchDir)
+  const other = makeSession('session-other2', branchDir)
+  sessionsMap.set('session-main2', main)
+  sessionsMap.set('session-other2', other)
+
+  const fire = async (target, type, payload) => {
+    for (const handler of handlers.get(type) ?? []) await handler(target, payload)
+  }
+  const gate = async (target) => {
+    for (const handler of handlers.get('tools/pre-execute') ?? []) await handler({ agent: { session: target } }, async () => undefined)
+  }
+  await fire(main, 'session/event', { type: 'turn/start', seq: 0, data: { turn: 1 } })
+  await fire(main, 'session/event', {
+    type: 'user/message',
+    seq: 1,
+    data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'main branch turn' }] },
+  })
+  await gate(main)
+  await fs.writeFile(path.join(branchDir, 'main-only.txt'), 'main change\n')
+  await fs.writeFile(path.join(branchDir, 'main-delete.txt'), 'delete me\n')
+  await fire(main, 'agent/turn-stopping', { agent: { session: main }, turn: 1 })
+  await fire(main, 'session/event', { type: 'turn/end', seq: 9, data: { turn: 1 } })
+
+  const mainRecord = await waitFor(async () => {
+    const state = JSON.parse(await fs.readFile(path.join(dataDir, 'index.json'), 'utf8'))
+    const entry = state.sessions['session-main2']
+    return entry?.checkpoints?.some((checkpoint) => checkpoint.phase === 'after') ? entry : undefined
+  })
+  const target = mainRecord.checkpoints.find((checkpoint) => checkpoint.phase === 'before')
+
+  await fire(other, 'session/event', { type: 'turn/start', seq: 0, data: { turn: 1 } })
+  await gate(other)
+  await fs.writeFile(path.join(branchDir, 'other-only.txt'), 'other change\n')
+  await fs.writeFile(path.join(branchDir, 'main-only.txt'), 'other branch overwrote it\n')
+  await fire(other, 'agent/turn-stopping', { agent: { session: other }, turn: 1 })
+  await fire(other, 'session/event', { type: 'turn/end', seq: 9, data: { turn: 1 } })
+
+  const route = routes.find((entry) => entry.kind === 'prefix' && entry.path === '/timeback')
+  const res = response()
+  await route.handler(
+    request('POST', '/timeback/api/action', {
+      action: 'restore-files',
+      sessionId: 'session-main2',
+      checkpointId: target.id,
+      mode: 'files-only',
+    }),
+    res,
+  )
+  const body = JSON.parse(res.body)
+  assert.equal(res.statusCode, 200, JSON.stringify(body))
+  assert.equal(body.restore.scoped, true)
+  assert.ok(body.restore.protectedPaths.includes('main-only.txt'))
+  assert.equal(await fs.readFile(path.join(branchDir, 'main-only.txt'), 'utf8'), 'other branch overwrote it\n')
+  assert.equal(await fs.readFile(path.join(branchDir, 'other-only.txt'), 'utf8'), 'other change\n')
+  await assert.rejects(fs.stat(path.join(branchDir, 'main-delete.txt')), { code: 'ENOENT' })
+  assert.equal(await fs.readFile(path.join(branchDir, 'base.txt'), 'utf8'), 'base\n')
+
+  // The safety snapshot's undo is also path-scoped: it restores what the
+  // rewind removed without overwriting the other branch's file.
+  const afterUndoRecord = JSON.parse(await fs.readFile(path.join(dataDir, 'index.json'), 'utf8'))
+  const safety = afterUndoRecord.sessions['session-main2'].checkpoints.find((checkpoint) => checkpoint.phase === 'safety')
+  assert.ok(safety?.undo, 'safety checkpoint records its affected paths')
+  const undoRes = response()
+  await route.handler(
+    request('POST', '/timeback/api/action', {
+      action: 'restore-files',
+      sessionId: 'session-main2',
+      checkpointId: safety.id,
+      mode: 'files-only',
+    }),
+    undoRes,
+  )
+  const undoBody = JSON.parse(undoRes.body)
+  assert.equal(undoRes.statusCode, 200, JSON.stringify(undoBody))
+  assert.equal(await fs.readFile(path.join(branchDir, 'main-delete.txt'), 'utf8'), 'delete me\n')
+  assert.equal(await fs.readFile(path.join(branchDir, 'main-only.txt'), 'utf8'), 'other branch overwrote it\n')
 })

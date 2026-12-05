@@ -292,3 +292,29 @@ test('prune cleanup moves only ignored files created after the cut', async () =>
   const manifest = JSON.parse(await read(path.join(cleanup.trashDir, 'manifest.json')))
   assert.ok(manifest.moved.includes('generated/new.log'))
 })
+
+test('scoped restore reverts this session but protects another branch changes', async () => {
+  const cwd = await workspace('ws-scoped')
+  const target = await store.capture({ cwd, sessionId: 'session-scoped', checkpointId: 'scoped-target' })
+  await fs.writeFile(path.join(cwd, 'mine.txt'), 'session change\n')
+  await fs.writeFile(path.join(cwd, 'other.txt'), 'other branch v1\n')
+  const sessionTree = (await store.capture({ cwd, sessionId: 'session-scoped', checkpointId: 'scoped-session' })).tree
+  // The other branch changes its file after this Session's last snapshot.
+  await fs.writeFile(path.join(cwd, 'other.txt'), 'other branch v2\n')
+  await fs.writeFile(path.join(cwd, 'untouched.txt'), 'other new file\n')
+  const current = (await store.capture({ cwd, sessionId: 'session-scoped', checkpointId: 'scoped-current' })).tree
+
+  const restored = await store.restoreScoped({
+    cwd,
+    targetTree: target.tree,
+    currentTree: current,
+    sessionTree,
+    paths: ['mine.txt', 'other.txt'],
+  })
+  assert.equal(restored.scoped, true)
+  assert.deepEqual(restored.failed, [])
+  await assert.rejects(fs.stat(path.join(cwd, 'mine.txt')), { code: 'ENOENT' })
+  assert.equal(await read(path.join(cwd, 'other.txt')), 'other branch v2\n')
+  assert.equal(await read(path.join(cwd, 'untouched.txt')), 'other new file\n')
+  assert.deepEqual(restored.protectedPaths, ['other.txt'])
+})
