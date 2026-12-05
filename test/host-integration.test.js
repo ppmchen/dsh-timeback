@@ -105,6 +105,11 @@ before(async () => {
         return { get: (id) => sessions.get(String(id)) }
       }
       if (name === 'workingDirectory') return null
+      if (name === 'sessionTitle') {
+        // Some DSH integrations implement rename synchronously (returns void);
+        // timeback must not assume it is a Promise.
+        return { get: () => 'session title', rename: () => undefined }
+      }
       throw new Error(`no service ${name}`)
     },
     tools: {
@@ -268,7 +273,7 @@ test('files-only rewind restores the before-turn snapshot', async () => {
 test('branch-and-files rewind forks the Session at the after-turn checkpoint and restores files', async () => {
   const state = JSON.parse(await fs.readFile(path.join(dataDir, 'index.json'), 'utf8'))
   const after = state.sessions['session-test'].checkpoints.find((checkpoint) => checkpoint.phase === 'after')
-  const result = await tools.get('timeback_rewind').execute({ checkpointId: after.id }, { agent: { session } })
+  const result = await tools.get('timeback_rewind').execute({ checkpointId: after.id, name: 'Named branch' }, { agent: { session } })
   assert.equal(result.ok, true, JSON.stringify(result))
   assert.equal(result.childSessionId, 'session-child')
   assert.equal(await fs.readFile(path.join(workspaceDir, 'src', 'app.js'), 'utf8'), 'v2\n')
@@ -279,6 +284,7 @@ test('branch-and-files rewind forks the Session at the after-turn checkpoint and
   const child = updated.sessions['session-child']
   assert.equal(child.parentSessionId, 'session-test')
   assert.equal(child.forkAtSeq, 9)
+  assert.equal(child.title, 'Named branch', 'a synchronous sessionTitle.rename must not fail the rewind')
   assert.ok(child.checkpoints.some((checkpoint) => checkpoint.phase === 'inherited'))
 
   const tree = await tools.get('timeback_tree').execute({ sessionId: 'session-child' }, { agent: { session: childSession } })

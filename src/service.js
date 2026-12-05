@@ -744,7 +744,13 @@ export class TimebackService {
         await this.registry.updateSession(childSessionId, { title: customName })
         const childLive = this.liveSession(childSessionId)
         if (childLive && this.sessionTitle?.rename) {
-          await this.sessionTitle.rename(childLive, customName).catch(() => {})
+          // sessionTitle.rename may be synchronous in some DSH integrations;
+          // never assume it returns a Promise.
+          try {
+            await Promise.resolve(this.sessionTitle.rename(childLive, customName))
+          } catch {
+            // Renaming is cosmetic; the branch already exists.
+          }
         }
       } else {
         this.nameBranch(childSessionId, sessionId, checkpoint)
