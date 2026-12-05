@@ -1888,3 +1888,17 @@ test('the workspace constraints section lists and adds constraints', async () =>
   assert.ok(action, 'constraint-add posted to the Host')
   assert.equal(action.text, '不要修改 secret.txt')
 })
+
+test('new cards follow a dragged folder card at the session tail', () => {
+  const { testApi } = loadPanel()
+  const turn = (id, number) => ({ id, turn: number, phase: 'after', seq: number * 10, createdAt: number, hasSnapshot: true, prompt: `t${number}`, files: null, error: null })
+  const session = baseSession({ sessionId: 'session-folder-tail', recording: true, checkpoints: [turn('cp-1', 1), turn('cp-2', 2), turn('cp-3', 3)] })
+  const folders = [{ id: 'fold-1', members: ['session-folder-tail:turn:1', 'session-folder-tail:turn:2'], x: 40, y: 50 }]
+  const overrides = { 'folder:session-folder-tail:fold-1': { x: 900, y: 40 } }
+  const layout = testApi.layoutTree([session], 'session-folder-tail', overrides, folders)
+  const folder = layout.cards.find((card) => card.kind === 'folder')
+  const third = layout.cards.find((card) => card.key === 'session-folder-tail:turn:3')
+  assert.ok(folder, 'folder card rendered')
+  assert.equal(folder.x, 900)
+  assert.ok(third.x > 900, 'the new turn card follows the dragged folder position')
+})

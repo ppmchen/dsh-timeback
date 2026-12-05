@@ -1755,6 +1755,18 @@ window.__ModuleLoader__.load({
             for (const card of remaining) {
               if (card.kind === 'folder' && !cards.some((existing) => existing.key === card.key)) cards.push(card)
             }
+            // A folder replaces its member cards after the per-turn x walk. If
+            // the user dragged that folder (usually the visible tail), cards
+            // added afterwards must follow the folder's real position rather
+            // than the old member slot; otherwise the link spans back to where
+            // the folder used to be.
+            let cursorX = null
+            for (const card of remaining) {
+              const override = cardOverrides[card.key]
+              const hasOverride = Boolean(override && Number.isFinite(override.x) && Number.isFinite(override.y))
+              if (cursorX !== null && !hasOverride) card.x = Math.max(card.x, cursorX)
+              cursorX = Math.max(cursorX ?? -Infinity, card.x + CARD_WIDTH + CARD_GAP_X)
+            }
           }
         }
         cardsBySession.set(session.sessionId, sessionCards)
