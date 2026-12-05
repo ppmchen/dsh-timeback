@@ -52,6 +52,72 @@ function shortSession(sessionId) {
 /**
  * Orchestrates checkpoints, the branch tree, and rewinds.
  */
+/**
+ * Compute lineage repairs for trees damaged by older prune versions: a
+ * replacement branch left under its archived source (or early sibling branches
+ * left under that archived source) disappears from tree() once the source is
+ * filtered. Pure so it can be regression-tested without a live registry.
+ * @param sessions - registry session records.
+ * @param archivedIds - ids currently archived in the workspace.
+ * @returns {Array<{sessionId:string,parentSessionId:string|null,forkAtSeq:number|null,forkCheckpointId:string|null}>}
+ */
+export function computePrunedLineageRepairs(sessions, archivedIds) {
+  const archived = new Set([...archivedIds].map((id) => String(id)))
+  if (archived.size === 0) return []
+  const all = Array.isArray(sessions) ? sessions : []
+  const byId = new Map(all.map((session) => [String(session.id), session]))
+  const visible = all.filter((session) => !archived.has(String(session.id)))
+  const visibleIds = new Set(visible.map((session) => String(session.id)))
+  const replacementFor = new Map()
+  for (const session of visible) {
+    const source = session.pruneSourceSessionId ? String(session.pruneSourceSessionId) : null
+    if (source && archived.has(source)) replacementFor.set(source, String(session.id))
+  }
+  // Old prune versions have no marker. Among a filtered parent's visible
+  // children, the replacement is the one forked at the latest cut; earlier
+  // forks are the sibling branches that must be adopted by it.
+  for (const archivedId of archived) {
+    if (replacementFor.has(archivedId)) continue
+    const kids = visible
+      .filter((session) => String(session.parentSessionId ?? '') === archivedId)
+      .sort((left, right) => (Number(right.forkAtSeq) || 0) - (Number(left.forkAtSeq) || 0) || (Number(right.createdAt) || 0) - (Number(left.createdAt) || 0))
+    if (kids.length > 0) replacementFor.set(archivedId, String(kids[0].id))
+  }
+  const resolve = (session, guard = new Set()) => {
+    const id = String(session.id)
+    if (guard.has(id)) return { parent: null, viaArchived: null }
+    guard.add(id)
+    const parentId = session.parentSessionId ? String(session.parentSessionId) : null
+    if (!parentId) return { parent: null, viaArchived: null }
+    const parent = byId.get(parentId)
+    if (parent && !archived.has(parentId)) return { parent: parentId, viaArchived: null }
+    const replacement = replacementFor.get(parentId)
+    if (replacement && replacement !== id && visibleIds.has(replacement)) return { parent: replacement, viaArchived: null }
+    if (parent) {
+      const up = resolve(parent, guard)
+      return { parent: up.parent, viaArchived: parentId }
+    }
+    return { parent: null, viaArchived: parentId }
+  }
+  const repairs = []
+  for (const session of visible) {
+    const oldParent = session.parentSessionId ? String(session.parentSessionId) : null
+    const result = resolve(session)
+    if (oldParent === result.parent) continue
+    const patch = { sessionId: String(session.id), parentSessionId: result.parent }
+    if (result.parent === null) {
+      patch.forkAtSeq = null
+      patch.forkCheckpointId = null
+    } else if (result.viaArchived) {
+      const archivedParent = byId.get(result.viaArchived)
+      patch.forkAtSeq = archivedParent?.forkAtSeq ?? null
+      patch.forkCheckpointId = archivedParent?.forkCheckpointId ?? null
+    }
+    repairs.push(patch)
+  }
+  return repairs
+}
+
 export class TimebackService {
   /**
    * @param options - Host context, resolved config, store, registry.
@@ -671,6 +737,7 @@ export class TimebackService {
     }
     const summaries = await this.summaryMap()
     const archivedIds = this.archivedSessionIds()
+    if (archivedIds.size > 0) await this.repairPrunedLineage(archivedIds)
     const live = this.liveSession(currentSessionId)
     if (!this.registry.session(currentSessionId)) {
       const summary = summaries.get(currentSessionId)
@@ -1127,6 +1194,22 @@ export class TimebackService {
     }
   }
 
+  /** Persist lineage repairs for trees left damaged by older prune versions. */
+  async repairPrunedLineage(archivedIds) {
+    try {
+      const repairs = computePrunedLineageRepairs(this.registry.sessions(), archivedIds)
+      for (const repair of repairs) {
+        const { sessionId, ...patch } = repair
+        await this.registry.updateSession(sessionId, patch)
+      }
+      if (repairs.length > 0) this.logger?.warn?.(`timeback: repaired ${repairs.length} pruned branch lineage record(s)`)
+      return repairs.length
+    } catch (error) {
+      this.logger?.warn?.(`timeback: pruned lineage repair failed: ${error?.message ?? error}`)
+      return 0
+    }
+  }
+
   /**
    * Sessions a prune should archive: the source plus every branch forked after
    * the cut, and all descendants of those discarded branches.
@@ -1196,8 +1279,8 @@ export class TimebackService {
     const childUsable =
       registeredChild !== null &&
       registeredChild !== undefined &&
-      String(registeredChild.parentSessionId) === sessionId &&
-      registeredChild.forkAtSeq === checkpoint.seq
+      ((String(registeredChild.parentSessionId) === sessionId && registeredChild.forkAtSeq === checkpoint.seq) ||
+        (String(registeredChild.pruneSourceSessionId ?? '') === sessionId && registeredChild.pruneCutSeq === checkpoint.seq))
     let rewind = null
     if (!childUsable) {
       rewind = await this.rewind({ sessionId, checkpointId: checkpoint.id, mode, copyHistory: true })
@@ -1217,6 +1300,34 @@ export class TimebackService {
         if (childLive && this.sessionTitle?.rename) await this.sessionTitle.rename(childLive, sourceTitle)
       } catch {
         // Naming is cosmetic; the truncated branch still exists.
+      }
+    }
+    // The replacement branch must occupy the source's old place in the tree,
+    // not remain a child of the soon-archived source. Otherwise every kept
+    // sibling branch and ancestor above the source becomes invisible once the
+    // source is filtered as archived, and the panel shows only the replacement.
+    if (childSessionId) {
+      try {
+        const sourceSession = this.registry.session(sessionId)
+        const targetSet = new Set(targets.map((id) => String(id)))
+        await this.registry.updateSession(childSessionId, {
+          parentSessionId: sourceSession?.parentSessionId ?? null,
+          forkAtSeq: sourceSession?.forkAtSeq ?? null,
+          forkCheckpointId: sourceSession?.forkCheckpointId ?? null,
+          // Remember the original prune cut even though the lineage fields now
+          // describe where the replacement sits in the tree, so retrying with
+          // an existing child cannot fork a duplicate branch.
+          pruneSourceSessionId: sessionId,
+          pruneCutSeq: checkpoint.seq,
+        })
+        const keptChildren = this.registry
+          .sessions()
+          .filter((session) => String(session.parentSessionId ?? '') === sessionId && !targetSet.has(String(session.id)))
+        for (const child of keptChildren) {
+          await this.registry.updateSession(child.id, { parentSessionId: childSessionId })
+        }
+      } catch (error) {
+        this.logger?.warn?.(`timeback: prune could not preserve branch structure: ${error?.message ?? error}`)
       }
     }
     const archived = []
