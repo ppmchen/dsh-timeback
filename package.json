@@ -1,6 +1,6 @@
 {
   "name": "dsh-timeback",
-  "version": "0.7.12",
+  "version": "0.7.13",
   "description": "Conversation tree with per-turn workspace snapshots for DeepSeek Harness: branch at any checkpoint and restore the files that turn had.",
   "type": "module",
   "license": "MIT",
@@ -16,7 +16,7 @@
     "time-travel"
   ],
   "engines": {
-    "dsh": ">=0.2.2-rc.1 <0.3.0-0",
+    "dsh": ">=0.2.2-rc.1 <0.4.0-0",
     "node": ">=24.9.0"
   },
   "exports": {

@@ -112,6 +112,18 @@ folder/file selection tree for that workspace.
   still offers “打开新分支” and reports the failure. A “用安全快照恢复” / “Restore
   the safety snapshot” button undoes the restore.
 
+## DSH compatibility
+
+- `engines.dsh`: `>=0.2.2-rc.1 <0.4.0-0` — supports the DSH 0.2.2 line and the
+  DSH 0.3.x line (including 0.3.0 prereleases).
+- Verified against DSH **0.3.0-rc.2** on a real Host: plugin load, the
+  `timeback_*` tools, HTTP routes, turn snapshots, Session fork/rewind, file
+  restore and prune/archive. The DSH 0.3 client manifest also serves
+  `dsh-timeback/client.js`.
+- The 0.2.x API surface is kept compatible (title snapshots, Session store and
+  pre-step/tool hooks are handled in both shapes); the full 0.2.x live run was
+  not repeated for this release.
+
 ## Install
 
 Pick the profile you actually use (`web` for `dsh web`/browser, `desktop` for the
@@ -120,7 +132,7 @@ desktop app):
 ```bash
 # From npm (published: https://www.npmjs.com/package/dsh-timeback)
 dsh plugin --profile web add dsh-timeback
-dsh plugin --profile web add dsh-timeback@0.7.12   # pin a release
+dsh plugin --profile web add dsh-timeback@0.7.13   # pin a release
 
 # Straight from GitHub (no npm release needed)
 dsh plugin --profile web add github:<owner>/dsh-timeback

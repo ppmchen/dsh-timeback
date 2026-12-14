@@ -19,7 +19,7 @@
      因此本包发布名为 **`dsh-timeback`**（调研时 npm 404 = 可用），README 已声明与
      DeepSeek / TimeBack 均无关联。
    - 兼容范围：`engines.dsh` 必须覆盖 `0.2.2-rc.5`。本包声明
-     `">=0.2.2-rc.1 <0.3.0-0"`（DSH 的兼容检查对 prerelease 使用 `includePrerelease: true`，
+     `">=0.2.2-rc.1 <0.4.0-0"`（DSH 的兼容检查对 prerelease 使用 `includePrerelease: true`，
      该范围包含 rc.5），`engines.node` 与 DSH 一致为 `>=24.9.0`。
 
 ## 借鉴方许可证表（核心项目）

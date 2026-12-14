@@ -6,7 +6,7 @@
 ## 0. 仓库当前状态（已准备好的部分）
 
 - 仓库根目录就是插件包：`package.json` 里的 `dsh.bundle.patch` 指向 `cordis.patch.yml`，
-  `dsh.client` 声明浏览器半，`engines.dsh` 覆盖当前运行时 `0.2.2-rc.5`；
+  `dsh.client` 声明浏览器半，`engines.dsh` 覆盖当前运行时 `0.3.0-rc.2`；
 - 无需构建：`client.js` / `index.js` / `src/*.js` 都是可直接加载的 ESM/浏览器模块；
 - `npm test` 的 40 个测试只用 Node 内置 `node:test`，CI 工作流已放在 `.github/workflows/test.yml`；
 - `.gitignore` 排除了 `node_modules`、`*.tgz` 和临时文件；
@@ -151,7 +151,7 @@ DSH 没有官方中央商店；Discover 读取的是 format-1 JSON 索引，实�
              "version": "0.5.9",
              "publishTimestamp": 1796016000,
              "source": { "type": "npm" },
-             "engines": { "dsh": ">=0.2.2-rc.1 <0.3.0-0" }
+             "engines": { "dsh": ">=0.2.2-rc.1 <0.4.0-0" }
            }
          ]
        }
@@ -219,7 +219,7 @@ git tag v0.6.2 && git push origin v0.6.2
 
 - **别人装完看不到面板**：先重启宿主再硬刷新页面（浏览器半需要刷新才会加载新 bundle）；再确认装对了 profile；
 - **安装后插件没有 Host 行**：检查仓库根是否还有 `package.json` 的 `dsh.bundle.patch` 和 `cordis.patch.yml`；
-- **`engines.dsh` 不匹配**：DSH 安装时会拒绝；用 `>=0.2.2-rc.1 <0.3.0-0` 覆盖当前 rc 系列，升级 DSH 大版本时同步调整；
+- **`engines.dsh` 不匹配**：DSH 安装时会拒绝；用 `>=0.2.2-rc.1 <0.4.0-0` 覆盖 DSH 0.2.2 与 0.3.x，升级 DSH 大版本时同步调整；
 - **工作区默认不记录**：这是设计（隐私）；用户需在面板/工作区菜单/新会话行勾选；
 - **发布后市场要等 24 小时才显示可更新**：这是 pnpm 11/12 的供应链保护 `minimumReleaseAge`，默认 1440 分钟（24h）；dshmarket 会把过新的版本先标记为“等待”。管理员可在 profile 的 `pnpm-workspace.yaml` 放宽，例如 `minimumReleaseAge: 0`，或只豁免本插件：
   ```yaml
